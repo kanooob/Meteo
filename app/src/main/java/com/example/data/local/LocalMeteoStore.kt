@@ -1,0 +1,102 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppPreferences
+import com.example.model.City
+import com.example.model.TemperatureUnit
+import com.example.model.WeatherSnapshot
+import com.example.model.WindSpeedUnit
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.meteoDataStore: DataStore<Preferences> by preferencesDataStore(name = "meteo_local_store")
+
+/**
+ * Stockage local strictement privé à l'appareil :
+ * - préférences (°C/°F, km/h ou m/s, ville par défaut, animations)
+ * - liste des villes favorites
+ * - dernier cache météo réussi par ville (pour affichage hors ligne)
+ */
+class LocalMeteoStore(
+    private val context: Context,
+    private val moshi: Moshi
+) {
+    private val tempUnitKey = stringPreferencesKey("pref_temp_unit")
+    private val windUnitKey = stringPreferencesKey("pref_wind_unit")
+    private val defaultCityIdKey = stringPreferencesKey("pref_default_city_id")
+    private val animationsEnabledKey = booleanPreferencesKey("pref_animations_enabled")
+    private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
+    private val cachePrefix = "weather_cache_"
+
+    private val citiesListType = Types.newParameterizedType(List::class.java, City::class.java)
+    private val citiesAdapter = moshi.adapter<List<City>>(citiesListType)
+    private val snapshotAdapter = moshi.adapter(WeatherSnapshot::class.java)
+
+    val preferencesFlow: Flow<AppPreferences> = context.meteoDataStore.data.map { prefs ->
+        val tempUnit = prefs[tempUnitKey]?.let {
+            runCatching { TemperatureUnit.valueOf(it) }.getOrNull()
+        } ?: TemperatureUnit.CELSIUS
+
+        val windUnit = prefs[windUnitKey]?.let {
+            runCatching { WindSpeedUnit.valueOf(it) }.getOrNull()
+        } ?: WindSpeedUnit.KMH
+
+        AppPreferences(
+            temperatureUnit = tempUnit,
+            windSpeedUnit = windUnit,
+            defaultCityId = prefs[defaultCityIdKey] ?: City.PAU_ID,
+            animationsEnabled = prefs[animationsEnabledKey] ?: true
+        )
+    }
+
+    val citiesFlow: Flow<List<City>> = context.meteoDataStore.data.map { prefs ->
+        val raw = prefs[citiesJsonKey]
+        val parsed = if (raw.isNullOrBlank()) null else runCatching { citiesAdapter.fromJson(raw) }.getOrNull()
+        if (parsed.isNullOrEmpty()) listOf(City.DEFAULT_PAU) else parsed
+    }
+
+    suspend fun savePreferences(preferences: AppPreferences) {
+        context.meteoDataStore.edit { prefs ->
+            prefs[tempUnitKey] = preferences.temperatureUnit.name
+            prefs[windUnitKey] = preferences.windSpeedUnit.name
+            prefs[defaultCityIdKey] = preferences.defaultCityId
+            prefs[animationsEnabledKey] = preferences.animationsEnabled
+        }
+    }
+
+    suspend fun saveCities(cities: List<City>) {
+        val safeList = if (cities.isEmpty()) listOf(City.DEFAULT_PAU) else cities
+        context.meteoDataStore.edit { prefs ->
+            prefs[citiesJsonKey] = citiesAdapter.toJson(safeList)
+        }
+    }
+
+    suspend fun saveSnapshot(snapshot: WeatherSnapshot) {
+        val key = stringPreferencesKey("$cachePrefix${snapshot.cityId}")
+        context.meteoDataStore.edit { prefs ->
+            prefs[key] = snapshotAdapter.toJson(snapshot)
+        }
+    }
+
+    suspend fun readSnapshot(cityId: String): WeatherSnapshot? {
+        val key = stringPreferencesKey("$cachePrefix$cityId")
+        val raw = context.meteoDataStore.data.first()[key] ?: return null
+        return runCatching { snapshotAdapter.fromJson(raw) }.getOrNull()
+    }
+
+    suspend fun removeSnapshot(cityId: String) {
+        val key = stringPreferencesKey("$cachePrefix$cityId")
+        context.meteoDataStore.edit { prefs ->
+            prefs.remove(key)
+        }
+    }
+}

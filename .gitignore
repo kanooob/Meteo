@@ -1,0 +1,44 @@
+# Android / Gradle
+*.iml
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+.idea/misc.xml
+.idea/deploymentTargetDropDown.xml
+.idea/render.experimental.xml
+
+# Artefacts de build & signatures
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+debug.keystore
+output-metadata.json
+
+# Secrets & environnement local
+.env
+.env.local
+
+# Système
+.DS_Store
+Thumbs.db
+*~
+*.swp
+
+# Prévisualisation AI Studio
+.android-preview/

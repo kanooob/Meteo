@@ -1,0 +1,124 @@
+package com.example
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.WeatherViewModel
+import com.example.ui.screens.CitySearchSheet
+import com.example.ui.screens.FavoritesSheet
+import com.example.ui.screens.SettingsSheet
+import com.example.ui.screens.WeatherDashboardScreen
+import com.example.ui.theme.MeteoTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: WeatherViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+
+        setContent {
+            MeteoTheme {
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+                // Re-vérifie le mode économie d'énergie Android à chaque retour au premier plan
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    viewModel.refreshPowerSaveState()
+                }
+
+                // Demande de permission de géolocalisation uniquement sur action explicite de l'utilisateur
+                val locationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions()
+                ) { grants ->
+                    val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                        grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                    if (granted) {
+                        viewModel.fetchCurrentLocation()
+                    } else {
+                        viewModel.onLocationPermissionDenied()
+                    }
+                }
+
+                // Assure une mise à jour propre à l'ouverture si aucun état GPS n'est demandé
+                LaunchedEffect(Unit) {
+                    viewModel.refreshPowerSaveState()
+                }
+
+                WeatherDashboardScreen(
+                    uiState = uiState,
+                    onPageSelected = viewModel::onPageSelected,
+                    onRefresh = viewModel::refreshActiveCity,
+                    onRetryCity = viewModel::retryCity,
+                    onLocateClick = {
+                        if (viewModel.hasLocationPermission()) {
+                            viewModel.fetchCurrentLocation()
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
+                    onSearchClick = viewModel::openSearchSheet,
+                    onFavoritesClick = viewModel::openFavoritesSheet,
+                    onSettingsClick = viewModel::openSettingsSheet,
+                    onDismissBanner = viewModel::dismissBanner
+                )
+
+                if (uiState.isSearchSheetOpen) {
+                    CitySearchSheet(
+                        searchState = uiState.searchState,
+                        existingCityIds = uiState.cities.map { it.id }.toSet(),
+                        onQueryChange = viewModel::onSearchQueryChanged,
+                        onSelectCity = viewModel::addAndSelectCity,
+                        onDismiss = viewModel::closeSearchSheet
+                    )
+                }
+
+                if (uiState.isFavoritesSheetOpen) {
+                    FavoritesSheet(
+                        cities = uiState.cities,
+                        weatherByCityId = uiState.weatherByCityId,
+                        activeCityId = uiState.activeCity.id,
+                        defaultCityId = uiState.preferences.defaultCityId,
+                        tempUnit = uiState.preferences.temperatureUnit,
+                        onSelectCity = viewModel::selectFavoriteCity,
+                        onRemoveCity = viewModel::removeCity,
+                        onOpenSearch = viewModel::openSearchSheet,
+                        onDismiss = viewModel::closeFavoritesSheet
+                    )
+                }
+
+                if (uiState.isSettingsSheetOpen) {
+                    SettingsSheet(
+                        preferences = uiState.preferences,
+                        cities = uiState.cities,
+                        isPowerSaveMode = uiState.isPowerSaveMode,
+                        onTempUnitChange = viewModel::setTemperatureUnit,
+                        onWindUnitChange = viewModel::setWindSpeedUnit,
+                        onDefaultCityChange = viewModel::setDefaultCity,
+                        onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
+                        onDismiss = viewModel::closeSettingsSheet
+                    )
+                }
+            }
+        }
+    }
+}

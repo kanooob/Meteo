@@ -1,0 +1,6 @@
+{
+  "name": "Météo",
+  "description": "Application Android météo inspirée de la météo Samsung, propulsée par Open-Meteo avec fonds dynamiques animés en Compose Canvas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

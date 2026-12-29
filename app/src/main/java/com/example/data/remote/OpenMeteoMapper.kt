@@ -1,0 +1,102 @@
+package com.example.data.remote
+
+import com.example.model.City
+import com.example.model.CurrentWeather
+import com.example.model.DailyForecast
+import com.example.model.HourlyForecast
+import com.example.model.WeatherSceneSelector
+import com.example.model.WeatherSnapshot
+
+/**
+ * Transforme les réponses brutes Open-Meteo en modèles métier propres.
+ */
+object OpenMeteoMapper {
+
+    fun toSnapshot(
+        cityId: String,
+        dto: OpenMeteoForecastDto,
+        fetchedAtEpochMillis: Long
+    ): WeatherSnapshot {
+        val current = CurrentWeather(
+            timeIso = dto.current.time,
+            temperatureC = dto.current.temperature2m,
+            apparentTemperatureC = dto.current.apparentTemperature,
+            relativeHumidity = dto.current.relativeHumidity2m.coerceIn(0, 100),
+            weatherCode = dto.current.weatherCode,
+            windSpeedKmh = dto.current.windSpeed10m.coerceAtLeast(0.0),
+            windDirectionDeg = dto.current.windDirection10m,
+            windGustsKmh = dto.current.windGusts10m.coerceAtLeast(0.0),
+            pressureHpa = dto.current.pressureMsl,
+            isDay = dto.current.isDay == 1
+        )
+
+        val currentDateTime = WeatherSceneSelector.parseIsoLocal(dto.current.time)
+        val hourlyAll = dto.hourly.time.indices.mapNotNull { i ->
+            val time = dto.hourly.time.getOrNull(i) ?: return@mapNotNull null
+            val temp = dto.hourly.temperature2m.getOrNull(i) ?: return@mapNotNull null
+            val code = dto.hourly.weatherCode.getOrNull(i) ?: dto.current.weatherCode
+            val prob = dto.hourly.precipitationProbability.getOrNull(i) ?: 0
+            val precip = dto.hourly.precipitation.getOrNull(i) ?: 0.0
+            val isDayFlag = dto.hourly.isDay.getOrNull(i) ?: dto.current.isDay
+            HourlyForecast(
+                timeIso = time,
+                temperatureC = temp,
+                weatherCode = code,
+                precipitationProbability = prob.coerceIn(0, 100),
+                precipitationMm = precip.coerceAtLeast(0.0),
+                isDay = isDayFlag == 1
+            )
+        }
+
+        // Conserve les 48 prochaines heures à partir de l'heure courante de la ville.
+        val startIdx = if (currentDateTime != null) {
+            val truncatedCurrent = currentDateTime.withMinute(0).withSecond(0).withNano(0)
+            hourlyAll.indexOfFirst { entry ->
+                val dt = WeatherSceneSelector.parseIsoLocal(entry.timeIso)
+                dt != null && !dt.isBefore(truncatedCurrent)
+            }.coerceAtLeast(0)
+        } else {
+            0
+        }
+        val hourly48 = hourlyAll.drop(startIdx).take(48)
+
+        val daily10 = dto.daily.time.indices.take(10).mapNotNull { i ->
+            val date = dto.daily.time.getOrNull(i) ?: return@mapNotNull null
+            val max = dto.daily.temperature2mMax.getOrNull(i) ?: return@mapNotNull null
+            val min = dto.daily.temperature2mMin.getOrNull(i) ?: return@mapNotNull null
+            val code = dto.daily.weatherCode.getOrNull(i) ?: dto.current.weatherCode
+            DailyForecast(
+                dateIso = date,
+                weatherCode = code,
+                tempMaxC = max,
+                tempMinC = min,
+                sunriseIso = dto.daily.sunrise.getOrNull(i),
+                sunsetIso = dto.daily.sunset.getOrNull(i),
+                uvIndexMax = (dto.daily.uvIndexMax.getOrNull(i) ?: 0.0).coerceAtLeast(0.0),
+                precipitationProbabilityMax = (dto.daily.precipitationProbabilityMax.getOrNull(i) ?: 0).coerceIn(0, 100),
+                windSpeedMaxKmh = (dto.daily.windSpeed10mMax.getOrNull(i) ?: 0.0).coerceAtLeast(0.0)
+            )
+        }
+
+        return WeatherSnapshot(
+            cityId = cityId,
+            timezone = dto.timezone,
+            fetchedAtEpochMillis = fetchedAtEpochMillis,
+            current = current,
+            hourly = hourly48,
+            daily = daily10
+        )
+    }
+
+    fun toCity(dto: GeocodingResultDto): City {
+        return City(
+            id = City.buildId(dto.latitude, dto.longitude),
+            name = dto.name,
+            region = dto.admin1,
+            country = dto.country,
+            latitude = dto.latitude,
+            longitude = dto.longitude,
+            isCurrentLocation = false
+        )
+    }
+}

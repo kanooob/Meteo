@@ -1,0 +1,243 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.model.AppPreferences
+import com.example.model.City
+import com.example.model.TemperatureUnit
+import com.example.model.WindSpeedUnit
+import com.example.ui.theme.MeteoPrimary
+import com.example.ui.theme.RainAccent
+import com.example.ui.theme.TextSecondaryWhite
+import com.example.ui.theme.TextTertiaryWhite
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    preferences: AppPreferences,
+    cities: List<City>,
+    isPowerSaveMode: Boolean,
+    onTempUnitChange: (TemperatureUnit) -> Unit,
+    onWindUnitChange: (WindSpeedUnit) -> Unit,
+    onDefaultCityChange: (String) -> Unit,
+    onAnimationsEnabledChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF161F30),
+        contentColor = Color.White
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.action_settings),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = TextSecondaryWhite
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Unité de température
+            Text(
+                text = "Température",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TemperatureUnit.entries.forEach { unit ->
+                    FilterChip(
+                        selected = preferences.temperatureUnit == unit,
+                        onClick = { onTempUnitChange(unit) },
+                        label = { Text(unit.labelFr) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MeteoPrimary,
+                            selectedLabelColor = Color.White,
+                            labelColor = TextSecondaryWhite
+                        ),
+                        modifier = Modifier.testTag("unit_temp_${unit.name}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Unité de vent
+            Text(
+                text = "Vitesse du vent",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WindSpeedUnit.entries.forEach { unit ->
+                    FilterChip(
+                        selected = preferences.windSpeedUnit == unit,
+                        onClick = { onWindUnitChange(unit) },
+                        label = { Text(unit.symbol) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MeteoPrimary,
+                            selectedLabelColor = Color.White,
+                            labelColor = TextSecondaryWhite
+                        ),
+                        modifier = Modifier.testTag("unit_wind_${unit.name}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Animations du fond
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Animations du fond",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isPowerSaveMode) {
+                            "Suspendues automatiquement (mode économie d'énergie actif)"
+                        } else {
+                            "Pluie, neige, nuages et éclairages dynamiques en Compose Canvas"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isPowerSaveMode) Color(0xFFFFD86B) else TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = preferences.animationsEnabled,
+                    onCheckedChange = onAnimationsEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("animations_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Ville par défaut
+            Text(
+                text = "Ville par défaut au démarrage",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            cities.forEach { city ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onDefaultCityChange(city.id) }
+                        .padding(vertical = 6.dp)
+                ) {
+                    RadioButton(
+                        selected = preferences.defaultCityId == city.id,
+                        onClick = { onDefaultCityChange(city.id) },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = RainAccent,
+                            unselectedColor = TextTertiaryWhite
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = city.name + if (city.isCurrentLocation) " (Position GPS)" else "",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // À propos & Versioning SemVer synchronisé
+            Text(
+                text = "${stringResource(R.string.app_name)} — v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Source : Open-Meteo (sans clé API, sans compte, aucune télémétrie) • Licence MIT",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextTertiaryWhite
+            )
+        }
+    }
+}

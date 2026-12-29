@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Météo</string>
+    <string name="app_version">0.1.0</string>
+    <string name="default_city_name">Pau</string>
+    <string name="action_search_city">Rechercher une ville</string>
+    <string name="action_my_location">Ma position</string>
+    <string name="action_favorites">Villes favorites</string>
+    <string name="action_settings">Réglages</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_close">Fermer</string>
+    <string name="action_add">Ajouter</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="section_hourly">Prévisions 48 h</string>
+    <string name="section_daily">Prévisions 10 jours</string>
+    <string name="tile_wind">Vent</string>
+    <string name="tile_humidity">Humidité</string>
+    <string name="tile_uv">Indice UV</string>
+    <string name="tile_sun">Soleil</string>
+    <string name="tile_pressure">Pression</string>
+    <string name="tile_precipitation">Précipitations</string>
+    <string name="label_feels_like">Ressenti %1$s</string>
+    <string name="label_updated_at">Mis à jour à %1$s</string>
+    <string name="label_offline_cached">Hors ligne • mis à jour à %1$s</string>
+    <string name="label_now">Maint.</string>
+    <string name="label_today">Aujourd\'hui</string>
+    <string name="label_gusts">Rafales %1$s</string>
+    <string name="label_sunrise">Lever</string>
+    <string name="label_sunset">Coucher</string>
+    <string name="error_no_network">Aucune connexion internet. Vérifiez votre réseau et réessayez.</string>
+    <string name="error_location_denied">Accès à la position refusé. Affichage de la ville par défaut.</string>
+    <string name="error_location_unavailable">Position actuelle introuvable. Réessayez à l\'extérieur.</string>
+</resources>
