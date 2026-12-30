@@ -13,6 +13,7 @@ import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
+import com.example.model.AlertPhenomenon
 import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.CityAlertsCache
@@ -20,12 +21,14 @@ import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
+import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
+import com.example.model.WeatherVariant
 import com.example.model.WmoWeather
 import com.example.ui.background.NativeSceneRenderer
 import com.example.ui.background.ParticleEngine
@@ -56,7 +59,9 @@ class MeteoWallpaperService : WallpaperService() {
         val city: City,
         val wpPrefs: WallpaperPreferences,
         val tempUnit: TemperatureUnit,
-        val demoDisaster: DemoDisasterConfig?
+        val demoDisaster: DemoDisasterConfig?,
+        val demoWeatherVariant: WeatherVariant?,
+        val demoPhenomena: Set<ScenePhenomenon>
     )
 
     private data class WallpaperRenderState(
@@ -65,7 +70,9 @@ class MeteoWallpaperService : WallpaperService() {
         val alertsCache: CityAlertsCache?,
         val wallpaperPrefs: WallpaperPreferences,
         val tempUnit: TemperatureUnit,
-        val demoDisaster: DemoDisasterConfig?
+        val demoDisaster: DemoDisasterConfig?,
+        val demoWeatherVariant: WeatherVariant?,
+        val demoPhenomena: Set<ScenePhenomenon>
     )
 
     private inner class MeteoWallpaperEngine : Engine(), Choreographer.FrameCallback {
@@ -142,7 +149,14 @@ class MeteoWallpaperService : WallpaperService() {
                     ?: cities.firstOrNull { it.id == appPrefs.defaultCityId }
                     ?: cities.firstOrNull()
                     ?: City.DEFAULT_PAU
-                ResolvedWallpaperConfig(city, wpPrefs, appPrefs.temperatureUnit, appPrefs.demoDisaster)
+                ResolvedWallpaperConfig(
+                    city = city,
+                    wpPrefs = wpPrefs,
+                    tempUnit = appPrefs.temperatureUnit,
+                    demoDisaster = appPrefs.demoDisaster,
+                    demoWeatherVariant = appPrefs.demoWeatherVariant,
+                    demoPhenomena = appPrefs.demoPhenomena
+                )
             }.distinctUntilChanged()
 
             engineScope.launch {
@@ -158,7 +172,9 @@ class MeteoWallpaperService : WallpaperService() {
                                 alertsCache = alertsCache,
                                 wallpaperPrefs = config.wpPrefs,
                                 tempUnit = config.tempUnit,
-                                demoDisaster = config.demoDisaster
+                                demoDisaster = config.demoDisaster,
+                                demoWeatherVariant = config.demoWeatherVariant,
+                                demoPhenomena = config.demoPhenomena
                             )
                         }
                     }
@@ -172,9 +188,36 @@ class MeteoWallpaperService : WallpaperService() {
                         activeDemoDisaster = state.demoDisaster
 
                         val now = System.currentTimeMillis()
-                        val newScene = state.snapshot?.currentScene(now) ?: defaultScene()
+                        val realAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
+                        val demoAlertNow = state.demoDisaster?.let {
+                            DemoAlertFactory.build(it, state.city.name, now)
+                        }
+                        val effectiveAlertsNow = AlertUtils.mergeWithDemo(realAlertsNow, demoAlertNow)
+                        val hasWildfireOrSmoke = effectiveAlertsNow.any {
+                            it.phenomenon == AlertPhenomenon.WILDFIRE || it.phenomenon == AlertPhenomenon.AIR_QUALITY
+                        }
+                        val realTimeOfDay = state.snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
+                        val newScene = when {
+                            state.demoWeatherVariant != null -> state.demoWeatherVariant.toDemoScene(
+                                fallbackTimeOfDay = realTimeOfDay,
+                                extraPhenomena = state.demoPhenomena
+                            )
+                            state.snapshot != null -> {
+                                val base = state.snapshot.currentScene(
+                                    nowEpochMillis = now,
+                                    latitude = state.city.latitude,
+                                    hasWildfireOrSmokeAlert = hasWildfireOrSmoke
+                                )
+                                if (state.demoPhenomena.isNotEmpty()) {
+                                    base.copy(phenomena = base.phenomena + state.demoPhenomena)
+                                } else {
+                                    base
+                                }
+                            }
+                            else -> defaultScene().copy(phenomena = state.demoPhenomena)
+                        }
                         if (newScene.transitionKey != activeScene.transitionKey) {
-                            if (previousSnapshot != null && shouldAnimate()) {
+                            if ((previousSnapshot != null || state.demoWeatherVariant != null) && shouldAnimate()) {
                                 previousScene = activeScene
                                 transitionProgress = 0f
                             } else {
@@ -184,11 +227,6 @@ class MeteoWallpaperService : WallpaperService() {
                         }
                         activeScene = newScene
 
-                        val realAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
-                        val demoAlertNow = state.demoDisaster?.let {
-                            DemoAlertFactory.build(it, state.city.name, now)
-                        }
-                        val effectiveAlertsNow = AlertUtils.mergeWithDemo(realAlertsNow, demoAlertNow)
                         val newDisaster = DisasterOverlay.fromAlerts(
                             activeAlerts = effectiveAlertsNow,
                             enabled = state.wallpaperPrefs.showDisasterEffects
@@ -262,7 +300,18 @@ class MeteoWallpaperService : WallpaperService() {
 
             if (lastFrameNanos != 0L) {
                 val dt = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                particleEngine.step(dt, activeScene.windSpeedKmh)
+                val lightningBoost = when (activeScene.variant) {
+                    WeatherVariant.HEAVY_THUNDERSTORM, WeatherVariant.SEVERE_THUNDERSTORM -> 2.1f
+                    WeatherVariant.ISOLATED_THUNDERSTORMS -> 0.65f
+                    else -> 1.0f
+                }
+                particleEngine.step(
+                    dtSeconds = dt,
+                    windSpeedKmh = activeScene.windSpeedKmh,
+                    windDirectionDeg = activeScene.windDirectionDeg,
+                    windGustsKmh = activeScene.windGustsKmh,
+                    lightningFrequencyBoost = lightningBoost
+                )
                 if (transitionProgress < 1f) {
                     transitionProgress = (transitionProgress + dt / CROSSFADE_DURATION_SECONDS).coerceAtMost(1f)
                     if (transitionProgress >= 1f) {
@@ -344,7 +393,7 @@ class MeteoWallpaperService : WallpaperService() {
                         val snap = activeSnapshot
                         if (snap != null) {
                             val tempLabel = WeatherFormatter.formatTemp(snap.current.temperatureC, tempUnit)
-                            val condLabel = WmoWeather.fromCode(snap.current.weatherCode).labelFr
+                            val condLabel = activeScene.displayLabelFr(snap.current.weatherCode)
                             sceneRenderer.drawDiscreetWeatherOverlay(
                                 canvas = canvas,
                                 width = w,

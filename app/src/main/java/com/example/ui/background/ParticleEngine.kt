@@ -111,6 +111,19 @@ class ParticleEngine(seed: Int = 42) {
         )
     }
 
+    // Poussière / sable / gouttelettes en suspension (borné)
+    val dustParticles = Array(MAX_DUST) {
+        DustParticle(
+            x = random.nextFloat(),
+            y = random.nextFloat(),
+            size = 1.2f + random.nextFloat() * 2.8f,
+            speed = 0.08f + random.nextFloat() * 0.24f,
+            swayFreq = 0.9f + random.nextFloat() * 1.6f,
+            phase = random.nextFloat() * (2f * PI.toFloat()),
+            alpha = 0.22f + random.nextFloat() * 0.45f
+        )
+    }
+
     // État des éclairs (orage)
     var lightningAlpha: Float = 0f
         private set
@@ -119,6 +132,21 @@ class ParticleEngine(seed: Int = 42) {
     var lightningBoltSeed: Int = 1
         private set
     private var nextLightningInSec: Float = 3.2f
+
+    // État d'étoile filante occasionnelle (nuit très claire)
+    var shootingStarProgress: Float = -1f
+        private set
+    var shootingStarStartX: Float = 0.2f
+        private set
+    var shootingStarStartY: Float = 0.14f
+        private set
+    private var nextShootingStarInSec: Float = 5.5f
+
+    // Direction et rafales courantes (synchronisées avec la scène)
+    var windDirX: Float = 1f
+        private set
+    var gustFactor: Float = 0f
+        private set
 
     // État de secousse sismique brève et occasionnelle (jamais permanente)
     var tremorOffsetX: Float = 0f
@@ -134,25 +162,46 @@ class ParticleEngine(seed: Int = 42) {
     /**
      * Avance l'état de simulation de [dtSeconds] (borné pour éviter tout saut après une pause).
      */
-    fun step(dtSeconds: Float, windSpeedKmh: Double) {
+    fun step(
+        dtSeconds: Float,
+        windSpeedKmh: Double,
+        windDirectionDeg: Double = 270.0,
+        windGustsKmh: Double = windSpeedKmh,
+        lightningFrequencyBoost: Float = 1.0f
+    ) {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         elapsedSeconds += dt
 
-        val windFactor = (windSpeedKmh / 25.0).toFloat().coerceIn(0.15f, 3.0f)
-        val cloudSpeedBoost = 0.55f + windFactor * 0.9f
-        val windDrift = (0.04f + windFactor * 0.16f)
+        // Direction météorologique : le vent d'ouest (270°) souffle vers l'est (+1), vent d'est (90°) vers l'ouest (-1)
+        val rawDirX = -kotlin.math.sin(Math.toRadians(windDirectionDeg)).toFloat()
+        windDirX = if (kotlin.math.abs(rawDirX) < 0.22f) {
+            if (rawDirX >= 0f) 0.22f else -0.22f
+        } else {
+            rawDirX
+        }
+
+        // Onde de rafales visible lorsque windGustsKmh > windSpeedKmh
+        val gustSpread = (windGustsKmh - windSpeedKmh).coerceAtLeast(0.0).toFloat()
+        val rawGust = (gustSpread / 35f).coerceIn(0f, 1f)
+        val gustPulse = ((sin(elapsedSeconds * 0.9f) * 0.6f + sin(elapsedSeconds * 2.15f + 0.8f) * 0.4f) + 1f) * 0.5f
+        gustFactor = rawGust * gustPulse * gustPulse
+
+        val effectiveWindKmh = windSpeedKmh + gustSpread * gustPulse * 0.85f
+        val windFactor = (effectiveWindKmh / 25.0).toFloat().coerceIn(0.15f, 4.2f)
+        val cloudSpeedBoost = 0.55f + windFactor * 0.95f
+        val windDrift = (0.04f + windFactor * 0.17f) * windDirX
 
         // Nuages
         for (cloud in clouds) {
-            cloud.x += cloud.speed * cloudSpeedBoost * dt
-            if (cloud.x > 1.38f) {
-                cloud.x = -0.38f
-            }
+            cloud.x += cloud.speed * cloudSpeedBoost * windDirX * dt
+            if (cloud.x > 1.38f) cloud.x = -0.38f
+            if (cloud.x < -0.38f) cloud.x = 1.38f
         }
 
         // Brouillard
         for (band in fogBands) {
-            band.x += band.speed * (0.7f + windFactor * 0.5f) * dt
+            val signedSpeed = band.speed * (0.7f + windFactor * 0.5f)
+            band.x += signedSpeed * (if (kotlin.math.abs(rawDirX) > 0.45f) kotlin.math.sign(windDirX) else 1f) * dt
             if (band.x > 1.25f) band.x = -0.45f
             if (band.x < -0.55f) band.x = 1.18f
         }
@@ -166,13 +215,14 @@ class ParticleEngine(seed: Int = 42) {
                 drop.x = random.nextFloat() * 1.1f - 0.05f
             }
             if (drop.x > 1.12f) drop.x -= 1.2f
+            if (drop.x < -0.12f) drop.x += 1.2f
         }
 
         // Neige
         for (flake in snowFlakes) {
             flake.y += flake.speed * dt
             val sway = sin(elapsedSeconds * flake.swayFreq + flake.phase) * flake.swayAmp * dt * 2.2f
-            flake.x += sway + windDrift * 0.25f * dt
+            flake.x += sway + windDrift * 0.30f * dt
             if (flake.y > 1.05f) {
                 flake.y = -0.04f
                 flake.x = random.nextFloat()
@@ -190,18 +240,50 @@ class ParticleEngine(seed: Int = 42) {
                 hail.x = random.nextFloat()
             }
             if (hail.x > 1.08f) hail.x -= 1.15f
+            if (hail.x < -0.08f) hail.x += 1.15f
         }
 
-        // Éclairs occasionnels brefs et aléatoires
+        // Poussière / sable / gouttelettes en suspension
+        for (d in dustParticles) {
+            d.x += d.speed * (0.6f + windFactor * 0.9f) * windDirX * dt
+            d.y += sin(elapsedSeconds * d.swayFreq + d.phase) * 0.025f * dt
+            if (d.x > 1.08f) {
+                d.x = -0.08f
+                d.y = random.nextFloat()
+            } else if (d.x < -0.08f) {
+                d.x = 1.08f
+                d.y = random.nextFloat()
+            }
+            if (d.y > 1.04f) d.y = 0.04f
+            if (d.y < -0.04f) d.y = 0.96f
+        }
+
+        // Éclairs occasionnels brefs et aléatoires (fréquence modulée par le type d'orage)
         if (lightningAlpha > 0f) {
             lightningAlpha = (lightningAlpha - dt * 2.6f).coerceAtLeast(0f)
         }
-        nextLightningInSec -= dt
+        nextLightningInSec -= dt * lightningFrequencyBoost.coerceIn(0.4f, 3.0f)
         if (nextLightningInSec <= 0f) {
             lightningAlpha = 0.55f + random.nextFloat() * 0.35f
             lightningBoltX = 0.16f + random.nextFloat() * 0.68f
             lightningBoltSeed = random.nextInt(1, 9999)
             nextLightningInSec = 2.8f + random.nextFloat() * 6.5f
+        }
+
+        // Étoile filante occasionnelle (1 à la fois)
+        if (shootingStarProgress >= 0f) {
+            shootingStarProgress += dt * 1.15f
+            if (shootingStarProgress > 1f) {
+                shootingStarProgress = -1f
+                nextShootingStarInSec = 6.0f + random.nextFloat() * 8.0f
+            }
+        } else {
+            nextShootingStarInSec -= dt
+            if (nextShootingStarInSec <= 0f) {
+                shootingStarProgress = 0f
+                shootingStarStartX = 0.12f + random.nextFloat() * 0.62f
+                shootingStarStartY = 0.08f + random.nextFloat() * 0.24f
+            }
         }
 
         // Braises / cendres légères montant doucement depuis l'horizon
@@ -213,6 +295,7 @@ class ParticleEngine(seed: Int = 42) {
                 ember.x = random.nextFloat()
             }
             if (ember.x > 1.05f) ember.x -= 1.1f
+            if (ember.x < -0.05f) ember.x += 1.1f
         }
 
         // Secousse sismique très brève (0,38 s) et espacée (8 à 13 s), jamais permanente
@@ -296,6 +379,16 @@ class ParticleEngine(seed: Int = 42) {
         val alpha: Float
     )
 
+    data class DustParticle(
+        var x: Float,
+        var y: Float,
+        val size: Float,
+        val speed: Float,
+        val swayFreq: Float,
+        val phase: Float,
+        val alpha: Float
+    )
+
     companion object {
         const val MAX_STARS = 68
         const val MAX_CLOUDS = 12
@@ -304,6 +397,7 @@ class ParticleEngine(seed: Int = 42) {
         const val MAX_SNOW = 85
         const val MAX_HAIL = 56
         const val MAX_EMBERS = 24
+        const val MAX_DUST = 48
         private const val TREMOR_DURATION_SEC = 0.38f
     }
 }

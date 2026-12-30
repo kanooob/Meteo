@@ -18,14 +18,16 @@ interface OpenMeteoForecastApi {
     companion object {
         const val CURRENT_FIELDS =
             "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code," +
-                "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,is_day"
+                "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,is_day," +
+                "cloud_cover,precipitation,rain,showers,snowfall,dew_point_2m,visibility,cape"
 
         const val HOURLY_FIELDS =
-            "temperature_2m,weather_code,precipitation_probability,precipitation,is_day"
+            "temperature_2m,weather_code,precipitation_probability,precipitation,is_day," +
+                "cloud_cover,dew_point_2m,visibility,cape,rain,snowfall"
 
         const val DAILY_FIELDS =
             "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset," +
-                "uv_index_max,precipitation_probability_max,wind_speed_10m_max"
+                "uv_index_max,precipitation_probability_max,wind_speed_10m_max,precipitation_sum"
     }
 }
 

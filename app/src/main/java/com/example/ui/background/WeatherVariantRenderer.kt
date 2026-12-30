@@ -1,0 +1,828 @@
+package com.example.ui.background
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import com.example.model.ScenePhenomenon
+import com.example.model.TimeOfDay
+import com.example.model.WeatherScene
+import com.example.model.WeatherVariant
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Calques visuels spécifiques aux variantes fines météo et phénomènes atmosphériques
+ * (ciel, voiles, cirrus, ombres mobiles, sol glacé/craquelé/congères, haboob, spirales
+ * tropicales cat. 1-5, tornades, arc-en-ciel, halo, aurores boréales, étoiles filantes,
+ * rosée matinale, fumée d'incendie).
+ *
+ * Partagé entre l'application Jetpack Compose et le Live Wallpaper : aucune duplication.
+ */
+class WeatherVariantRenderer {
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+    private val rect = RectF()
+
+    fun skyColorsOverride(scene: WeatherScene): IntArray? {
+        val v = scene.variant ?: return null
+        val isNight = scene.timeOfDay == TimeOfDay.NIGHT
+        return when (v) {
+            WeatherVariant.SUNNY_BRIGHT -> if (isNight) null else intArrayOf(
+                0xFF0E5BB8.toInt(), 0xFF2386E8.toInt(), 0xFF69BEFA.toInt()
+            )
+            WeatherVariant.GREY -> if (isNight) {
+                intArrayOf(0xFF1C232B.toInt(), 0xFF29323C.toInt(), 0xFF39434F.toInt())
+            } else {
+                intArrayOf(0xFF56606B.toInt(), 0xFF6D7884.toInt(), 0xFF8A949E.toInt())
+            }
+            WeatherVariant.VEILED -> if (isNight) {
+                intArrayOf(0xFF141E33.toInt(), 0xFF24344E.toInt(), 0xFF384C68.toInt())
+            } else {
+                intArrayOf(0xFF4F76A3.toInt(), 0xFF7CA0C7.toInt(), 0xFFB0CBE3.toInt())
+            }
+            WeatherVariant.HEAVY_THUNDERSTORM, WeatherVariant.SEVERE_THUNDERSTORM -> intArrayOf(
+                0xFF0B0E18.toInt(), 0xFF171E2E.toInt(), 0xFF263047.toInt()
+            )
+            WeatherVariant.DRY_THUNDERSTORM -> intArrayOf(
+                0xFF241D2E.toInt(), 0xFF3E3042.toInt(), 0xFF5B4149.toInt()
+            )
+            WeatherVariant.FREEZING_FOG, WeatherVariant.HOAR_FROST, WeatherVariant.HARD_FROST -> if (isNight) {
+                intArrayOf(0xFF162436.toInt(), 0xFF253A52.toInt(), 0xFF3B5570.toInt())
+            } else {
+                intArrayOf(0xFF5F7C94.toInt(), 0xFF8AA8C0.toInt(), 0xFFBDD4E6.toInt())
+            }
+            WeatherVariant.COLD_WAVE, WeatherVariant.FREEZING_COLD -> intArrayOf(
+                0xFF274A6E.toInt(), 0xFF4A739B.toInt(), 0xFF88AECB.toInt()
+            )
+            WeatherVariant.HEAT_WAVE, WeatherVariant.SWELTERING_HEAT -> if (isNight) {
+                intArrayOf(0xFF291C2B.toInt(), 0xFF4B2B31.toInt(), 0xFF753E32.toInt())
+            } else {
+                intArrayOf(0xFF386EA3.toInt(), 0xFF9C846E.toInt(), 0xFFE5A464.toInt())
+            }
+            WeatherVariant.TORRID -> intArrayOf(
+                0xFF8A5635.toInt(), 0xFFC87E45.toInt(), 0xFFEBBA73.toInt()
+            )
+            WeatherVariant.DROUGHT, WeatherVariant.ARID -> if (isNight) null else intArrayOf(
+                0xFF4A75A1.toInt(), 0xFF9E927E.toInt(), 0xFFD9BC8C.toInt()
+            )
+            WeatherVariant.SANDSTORM, WeatherVariant.HABOOB -> intArrayOf(
+                0xFF5B3D24.toInt(), 0xFF9E6A3D.toInt(), 0xFFD29B63.toInt()
+            )
+            WeatherVariant.SAND_HAZE, WeatherVariant.DUST_CLOUD -> intArrayOf(
+                0xFF6B5D4D.toInt(), 0xFF9C8568.toInt(), 0xFFC9B08A.toInt()
+            )
+            WeatherVariant.WINTER_STORM, WeatherVariant.BLIZZARD -> intArrayOf(
+                0xFF394C60.toInt(), 0xFF607488.toInt(), 0xFF9EB0C0.toInt()
+            )
+            WeatherVariant.CYCLONE, WeatherVariant.TYPHOON,
+            WeatherVariant.HURRICANE_1, WeatherVariant.HURRICANE_2,
+            WeatherVariant.HURRICANE_3, WeatherVariant.HURRICANE_4, WeatherVariant.HURRICANE_5 -> intArrayOf(
+                0xFF101B29.toInt(), 0xFF1E2F42.toInt(), 0xFF2E445A.toInt()
+            )
+            WeatherVariant.VIOLENT_TORNADO, WeatherVariant.MULTIPLE_TORNADOES -> intArrayOf(
+                0xFF132224.toInt(), 0xFF233838.toInt(), 0xFF384F4A.toInt()
+            )
+            WeatherVariant.SATURATED, WeatherVariant.STIFLING, WeatherVariant.MUGGY -> if (isNight) null else intArrayOf(
+                0xFF476072.toInt(), 0xFF6F8897.toInt(), 0xFF9FB4BC.toInt()
+            )
+            else -> null
+        }
+    }
+
+    /** Teinte orange subtile quand fumée d'incendie lointain est active. */
+    fun drawAtmosphericPreEffects(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        scene: WeatherScene,
+        engine: ParticleEngine,
+        alpha: Float
+    ) {
+        if (alpha <= 0.005f) return
+        val time = engine.elapsedSeconds
+        val v = scene.variant
+
+        // Aurores boréales aux hautes latitudes par nuit claire
+        if (ScenePhenomenon.AURORA in scene.phenomena) {
+            drawAurora(canvas, width, height, time, alpha)
+        }
+
+        // Étoile filante occasionnelle
+        if (ScenePhenomenon.SHOOTING_STARS in scene.phenomena && engine.shootingStarProgress >= 0f) {
+            drawShootingStar(canvas, width, height, engine, alpha)
+        }
+
+        // Voile de cirrus fins pour temps voilé
+        if (v == WeatherVariant.VEILED) {
+            drawCirrusVeil(canvas, width, height, engine, alpha)
+        }
+
+        // Halo solaire ou lunaire 22°
+        if (ScenePhenomenon.SOLAR_HALO in scene.phenomena) {
+            val isNight = scene.timeOfDay == TimeOfDay.NIGHT
+            val cx = if (isNight) width * 0.78f else width * 0.80f
+            val cy = if (isNight) height * 0.16f else height * 0.15f
+            drawHaloRing(canvas, cx, cy, min(width, height) * 0.24f, isNight, alpha)
+        }
+
+        // Arc-en-ciel après averse avec soleil bas
+        if (ScenePhenomenon.RAINBOW in scene.phenomena) {
+            drawRainbow(canvas, width, height, alpha)
+        }
+
+        // Fumée d'incendie lointain teintant le ciel orange
+        if (ScenePhenomenon.WILDFIRE_SMOKE in scene.phenomena) {
+            drawWildfireSmokeTint(canvas, width, height, engine, alpha)
+        }
+    }
+
+    /** Effets de variante dessinés au-dessus des nuages/précipitations de base (voiles, sol, spirale, tornades). */
+    fun drawVariantEffects(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        scene: WeatherScene,
+        engine: ParticleEngine,
+        alpha: Float,
+        particleScale: Float
+    ) {
+        if (alpha <= 0.005f) return
+        val v = scene.variant
+        val time = engine.elapsedSeconds
+        val isNight = scene.timeOfDay == TimeOfDay.NIGHT
+
+        // Ombres mobiles de nuages passant devant le soleil
+        if (v == WeatherVariant.SUNNY_BREAKS || v == WeatherVariant.SUNNY_SLIGHT) {
+            val shadowX = ((time * 0.045f * engine.windDirX) % 1.4f + 1.4f) % 1.4f - 0.2f
+            fillPaint.shader = RadialGradient(
+                shadowX * width, height * 0.42f, width * 0.55f,
+                intArrayOf(
+                    NativeSceneRenderer.applyAlpha(0xFF162436.toInt(), 0.12f * alpha),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, width, height, fillPaint)
+            fillPaint.shader = null
+        }
+
+        // Sol spécifique lié à la durée sans pluie (sécheresse / aridité)
+        if (scene.dryIntensity > 0.2f && v != WeatherVariant.HABOOB && v != WeatherVariant.SANDSTORM) {
+            drawCrackedDryGround(canvas, width, height, isNight, scene.dryIntensity, alpha)
+        }
+
+        // Rosée matinale discrète
+        if (ScenePhenomenon.MORNING_DEW in scene.phenomena) {
+            drawMorningDew(canvas, width, height, time, alpha)
+        }
+
+        if (v == null) return
+
+        when (v) {
+            WeatherVariant.GREY -> {
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFF7B8590.toInt(), 0.14f * alpha)
+                canvas.drawRect(0f, 0f, width, height * 0.55f, fillPaint)
+            }
+            WeatherVariant.WET_SNOW -> {
+                drawSnowDriftsGround(canvas, width, height, isNight, heightFactor = 0.055f, melting = true, alpha = alpha)
+            }
+            WeatherVariant.SNOW_DRIFTS -> {
+                drawSnowDriftsGround(canvas, width, height, isNight, heightFactor = 0.11f, melting = false, alpha = alpha)
+            }
+            WeatherVariant.WINTER_STORM, WeatherVariant.BLIZZARD -> {
+                val veilAlpha = if (v == WeatherVariant.BLIZZARD) 0.30f else 0.18f
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFEBF2F8.toInt(), veilAlpha * alpha)
+                canvas.drawRect(0f, 0f, width, height, fillPaint)
+                drawSnowDriftsGround(canvas, width, height, isNight, heightFactor = 0.09f, melting = false, alpha = alpha)
+                drawWindStreaks(canvas, width, height, engine, 6, 0.28f * alpha, 0xFFF2F8FF.toInt())
+            }
+            WeatherVariant.FREEZING_RAIN, WeatherVariant.FREEZING_SLEET, WeatherVariant.SLEET -> {
+                drawBlackIceGround(canvas, width, height, time, mirror = false, alpha = alpha)
+            }
+            WeatherVariant.BLACK_ICE -> {
+                drawBlackIceGround(canvas, width, height, time, mirror = true, alpha = alpha)
+            }
+            WeatherVariant.HOAR_FROST, WeatherVariant.FROST, WeatherVariant.HARD_FROST, WeatherVariant.COLD_WAVE -> {
+                val intensity = when (v) {
+                    WeatherVariant.COLD_WAVE -> 0.85f
+                    WeatherVariant.HARD_FROST -> 0.78f
+                    WeatherVariant.HOAR_FROST -> 0.68f
+                    else -> 0.48f
+                }
+                drawFrostGround(canvas, width, height, time, intensity, alpha)
+            }
+            WeatherVariant.FREEZING_FOG -> {
+                drawFrostGround(canvas, width, height, time, 0.72f, alpha)
+                drawFogHalo(canvas, width, height, alpha * 0.6f)
+            }
+            WeatherVariant.DENSE_FOG -> {
+                fillPaint.color = NativeSceneRenderer.applyAlpha(
+                    if (isNight) 0xFF394654.toInt() else 0xFFD9E2E9.toInt(),
+                    0.34f * alpha
+                )
+                canvas.drawRect(0f, 0f, width, height, fillPaint)
+                drawFogHalo(canvas, width, height, alpha)
+            }
+            WeatherVariant.COASTAL_FOG -> {
+                fillPaint.shader = LinearGradient(
+                    0f, height * 0.40f, 0f, height,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        NativeSceneRenderer.applyAlpha(0xFFD5E4EE.toInt(), 0.28f * alpha),
+                        NativeSceneRenderer.applyAlpha(0xFFBED4E2.toInt(), 0.40f * alpha)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, height * 0.40f, width, height, fillPaint)
+                fillPaint.shader = null
+            }
+            WeatherVariant.MORNING_FOG -> {
+                fillPaint.shader = LinearGradient(
+                    0f, height * 0.50f, 0f, height,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        NativeSceneRenderer.applyAlpha(0xFFFFDFC4.toInt(), 0.22f * alpha),
+                        NativeSceneRenderer.applyAlpha(0xFFE7ECF0.toInt(), 0.30f * alpha)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, height * 0.50f, width, height, fillPaint)
+                fillPaint.shader = null
+            }
+            WeatherVariant.DRY_MIST -> {
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFE2CEB1.toInt(), 0.14f * alpha)
+                canvas.drawRect(0f, 0f, width, height, fillPaint)
+            }
+            WeatherVariant.HAIL_STORM -> {
+                drawBouncingHail(canvas, width, height, engine, alpha)
+            }
+            WeatherVariant.HEAT_WAVE, WeatherVariant.TORRID, WeatherVariant.SWELTERING_HEAT -> {
+                val strength = if (v == WeatherVariant.TORRID) 1.0f else if (v == WeatherVariant.HEAT_WAVE) 0.78f else 0.52f
+                drawHeatShimmer(canvas, width, height, time, strength, alpha)
+            }
+            WeatherVariant.MUGGY, WeatherVariant.STIFLING, WeatherVariant.SATURATED -> {
+                val density = when (v) {
+                    WeatherVariant.SATURATED -> 0.26f
+                    WeatherVariant.STIFLING -> 0.18f
+                    else -> 0.12f
+                }
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFDDECF2.toInt(), density * alpha)
+                canvas.drawRect(0f, 0f, width, height, fillPaint)
+                val dropCount = (28 * particleScale).toInt().coerceIn(8, engine.dustParticles.size)
+                drawDustParticles(canvas, width, height, engine, dropCount, 0xFFEAF7FF.toInt(), 0.45f * alpha)
+            }
+            WeatherVariant.SANDSTORM, WeatherVariant.SAND_HAZE, WeatherVariant.DUST_CLOUD -> {
+                val count = when (v) {
+                    WeatherVariant.SANDSTORM -> (ParticleEngine.MAX_DUST * particleScale).toInt().coerceIn(18, engine.dustParticles.size)
+                    WeatherVariant.DUST_CLOUD -> (34 * particleScale).toInt().coerceIn(12, engine.dustParticles.size)
+                    else -> (20 * particleScale).toInt().coerceIn(8, engine.dustParticles.size)
+                }
+                val hazeAlpha = when (v) {
+                    WeatherVariant.SANDSTORM -> 0.26f
+                    WeatherVariant.DUST_CLOUD -> 0.16f
+                    else -> 0.11f
+                }
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFCFA06A.toInt(), hazeAlpha * alpha)
+                canvas.drawRect(0f, 0f, width, height, fillPaint)
+                drawDustParticles(canvas, width, height, engine, count, 0xFFE6C28F.toInt(), 0.78f * alpha)
+            }
+            WeatherVariant.HABOOB -> {
+                drawHaboobWall(canvas, width, height, engine, time, particleScale, alpha)
+            }
+            WeatherVariant.STRONG_WIND, WeatherVariant.VIOLENT_WIND, WeatherVariant.GALE,
+            WeatherVariant.GUSTY, WeatherVariant.TEMPEST, WeatherVariant.LAND_WIND, WeatherVariant.WEST_WIND -> {
+                val streakCount = when (v) {
+                    WeatherVariant.TEMPEST, WeatherVariant.VIOLENT_WIND -> 8
+                    WeatherVariant.GALE, WeatherVariant.GUSTY -> 6
+                    else -> 4
+                }
+                val boost = if (v == WeatherVariant.GUSTY) 0.55f + engine.gustFactor * 0.9f else 1.0f
+                drawWindStreaks(canvas, width, height, engine, streakCount, (0.24f * boost * alpha).coerceAtMost(0.45f), 0xFFEAF5FF.toInt())
+            }
+            WeatherVariant.TROPICAL_DEPRESSION, WeatherVariant.TROPICAL_STORM,
+            WeatherVariant.CYCLONE, WeatherVariant.TYPHOON,
+            WeatherVariant.HURRICANE_1, WeatherVariant.HURRICANE_2,
+            WeatherVariant.HURRICANE_3, WeatherVariant.HURRICANE_4, WeatherVariant.HURRICANE_5 -> {
+                val level = when (v) {
+                    WeatherVariant.TROPICAL_DEPRESSION -> 0.35f
+                    WeatherVariant.TROPICAL_STORM -> 0.52f
+                    WeatherVariant.CYCLONE -> 0.76f
+                    WeatherVariant.TYPHOON -> 0.86f
+                    else -> 0.55f + v.hurricaneCategory * 0.09f
+                }
+                drawTropicalSpiral(canvas, width, height, time, level, alpha)
+            }
+            WeatherVariant.FUNNEL_CLOUD -> {
+                drawTornadoFunnel(canvas, width, height, width * 0.62f, topYFrac = 0.24f, bottomYFrac = 0.64f, scale = 0.75f, time = time, alpha = alpha)
+            }
+            WeatherVariant.WATERSPOUT -> {
+                drawWaterSurface(canvas, width, height, time, alpha)
+                drawTornadoFunnel(canvas, width, height, width * 0.66f, topYFrac = 0.24f, bottomYFrac = 0.88f, scale = 0.85f, time = time, alpha = alpha)
+            }
+            WeatherVariant.WEAK_TORNADO -> {
+                drawTornadoFunnel(canvas, width, height, width * 0.72f, topYFrac = 0.24f, bottomYFrac = 0.90f, scale = 0.80f, time = time, alpha = alpha)
+            }
+            WeatherVariant.VIOLENT_TORNADO -> {
+                drawTornadoFunnel(canvas, width, height, width * 0.68f, topYFrac = 0.22f, bottomYFrac = 0.92f, scale = 1.25f, time = time, alpha = alpha)
+                drawDustParticles(canvas, width, height, engine, 28, 0xFF8C7A68.toInt(), 0.6f * alpha)
+            }
+            WeatherVariant.MULTIPLE_TORNADOES -> {
+                drawTornadoFunnel(canvas, width, height, width * 0.28f, topYFrac = 0.26f, bottomYFrac = 0.88f, scale = 0.68f, time = time * 1.1f + 1.2f, alpha = alpha * 0.85f)
+                drawTornadoFunnel(canvas, width, height, width * 0.58f, topYFrac = 0.23f, bottomYFrac = 0.92f, scale = 1.05f, time = time, alpha = alpha)
+                drawTornadoFunnel(canvas, width, height, width * 0.82f, topYFrac = 0.28f, bottomYFrac = 0.85f, scale = 0.55f, time = time * 0.9f + 2.4f, alpha = alpha * 0.75f)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun drawCirrusVeil(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
+        val drift = (engine.elapsedSeconds * 0.008f * engine.windDirX) % 1f
+        strokePaint.strokeWidth = height * 0.018f
+        for (i in 0 until 5) {
+            val y = height * (0.10f + i * 0.075f)
+            val shift = ((drift + i * 0.22f) % 1.4f + 1.4f) % 1.4f - 0.2f
+            path.reset()
+            path.moveTo(shift * width - width * 0.3f, y)
+            path.cubicTo(
+                shift * width, y - height * 0.02f,
+                shift * width + width * 0.28f, y + height * 0.02f,
+                shift * width + width * 0.62f, y - height * 0.01f
+            )
+            strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFF2F7FC.toInt(), (0.10f + (i % 2) * 0.05f) * alpha)
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawHaloRing(canvas: Canvas, cx: Float, cy: Float, radius: Float, isNight: Boolean, alpha: Float) {
+        val color = if (isNight) 0xFFDCE8F8.toInt() else 0xFFFFF1CF.toInt()
+        strokePaint.color = NativeSceneRenderer.applyAlpha(color, 0.22f * alpha)
+        strokePaint.strokeWidth = 8f
+        canvas.drawCircle(cx, cy, radius, strokePaint)
+        strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFB5D8FF.toInt(), 0.12f * alpha)
+        strokePaint.strokeWidth = 3f
+        canvas.drawCircle(cx, cy, radius + 5f, strokePaint)
+    }
+
+    private fun drawRainbow(canvas: Canvas, width: Float, height: Float, alpha: Float) {
+        val cx = width * 0.5f
+        val cy = height * 0.88f
+        val baseR = min(width, height) * 0.62f
+        val colors = intArrayOf(
+            0xFFFF5E5B.toInt(), 0xFFFFA64D.toInt(), 0xFFFFE566.toInt(),
+            0xFF66E08A.toInt(), 0xFF5CB8FF.toInt(), 0xFF9E7BFF.toInt()
+        )
+        strokePaint.strokeWidth = 6.5f
+        colors.forEachIndexed { idx, col ->
+            val r = baseR - idx * 6.5f
+            rect.set(cx - r, cy - r, cx + r, cy + r)
+            strokePaint.color = NativeSceneRenderer.applyAlpha(col, 0.20f * alpha)
+            canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+        }
+    }
+
+    private fun drawAurora(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
+        val bands = listOf(0xFF39E6A4.toInt(), 0xFF57C6E8.toInt(), 0xFF9A6BFF.toInt())
+        bands.forEachIndexed { idx, col ->
+            val yBase = height * (0.20f + idx * 0.085f)
+            path.reset()
+            val steps = 20
+            for (s in 0..steps) {
+                val t = s / steps.toFloat()
+                val x = t * width
+                val y = yBase + sin(t * PI.toFloat() * 2.4f + time * (0.45f + idx * 0.12f) + idx) * height * 0.045f
+                if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            strokePaint.strokeWidth = height * 0.065f
+            strokePaint.color = NativeSceneRenderer.applyAlpha(col, (0.14f - idx * 0.02f) * alpha)
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawShootingStar(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
+        val p = engine.shootingStarProgress.coerceIn(0f, 1f)
+        val fade = sin(p * PI.toFloat())
+        val x1 = (engine.shootingStarStartX + p * 0.24f) * width
+        val y1 = (engine.shootingStarStartY + p * 0.12f) * height
+        val x0 = x1 - width * 0.09f
+        val y0 = y1 - height * 0.045f
+        strokePaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, 0.85f * fade * alpha)
+        strokePaint.strokeWidth = 2.4f
+        canvas.drawLine(x0, y0, x1, y1, strokePaint)
+        fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, fade * alpha)
+        canvas.drawCircle(x1, y1, 3.0f, fillPaint)
+    }
+
+    private fun drawWildfireSmokeTint(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(0xFF9C4A1E.toInt(), 0.24f * alpha),
+                NativeSceneRenderer.applyAlpha(0xFFD9722E.toInt(), 0.20f * alpha),
+                NativeSceneRenderer.applyAlpha(0xFF4A2A1A.toInt(), 0.26f * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+        fillPaint.shader = null
+        drawDustParticles(canvas, width, height, engine, 16, 0xFFFFB26B.toInt(), 0.35f * alpha)
+    }
+
+    private fun drawSnowDriftsGround(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        isNight: Boolean,
+        heightFactor: Float,
+        melting: Boolean,
+        alpha: Float
+    ) {
+        val baseY = height * (1f - heightFactor)
+        path.reset()
+        path.moveTo(0f, height)
+        path.lineTo(0f, baseY)
+        path.cubicTo(
+            width * 0.26f, baseY - height * 0.025f,
+            width * 0.54f, baseY + height * 0.02f,
+            width, baseY - height * 0.015f
+        )
+        path.lineTo(width, height)
+        path.close()
+        val topCol = when {
+            melting -> 0xFFB8C7D4.toInt()
+            isNight -> 0xFF9FB3CA.toInt()
+            else -> 0xFFF2F7FC.toInt()
+        }
+        val botCol = if (melting) 0xFF6B7F90.toInt() else 0xFFCDE0F0.toInt()
+        fillPaint.shader = LinearGradient(
+            0f, baseY - 20f, 0f, height,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(topCol, 0.72f * alpha),
+                NativeSceneRenderer.applyAlpha(botCol, 0.85f * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(path, fillPaint)
+        fillPaint.shader = null
+    }
+
+    private fun drawBlackIceGround(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        time: Float,
+        mirror: Boolean,
+        alpha: Float
+    ) {
+        val topY = height * 0.88f
+        val topCol = if (mirror) 0xFF1F2B38.toInt() else 0xFF8AB5D4.toInt()
+        val botCol = if (mirror) 0xFF0A111A.toInt() else 0xFF4F7896.toInt()
+        fillPaint.shader = LinearGradient(
+            0f, topY, 0f, height,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(topCol, (if (mirror) 0.72f else 0.48f) * alpha),
+                NativeSceneRenderer.applyAlpha(botCol, 0.86f * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, topY, width, height, fillPaint)
+        fillPaint.shader = null
+
+        strokePaint.strokeWidth = if (mirror) 2.2f else 1.8f
+        for (i in 0 until 7) {
+            val p = ((time * 0.14f + i * 0.17f) % 1f)
+            val x = p * width * 1.2f - width * 0.1f
+            val y = topY + (height - topY) * (0.20f + (i % 3) * 0.28f)
+            strokePaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, (if (mirror) 0.42f else 0.26f) * alpha)
+            canvas.drawLine(x, y, x + width * 0.16f, y - 4f, strokePaint)
+        }
+    }
+
+    private fun drawFrostGround(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        time: Float,
+        intensity: Float,
+        alpha: Float
+    ) {
+        val topY = height * (0.90f - intensity * 0.04f)
+        fillPaint.shader = LinearGradient(
+            0f, topY - 12f, 0f, height,
+            intArrayOf(
+                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFFEAF5FF.toInt(), (0.42f + intensity * 0.22f) * alpha),
+                NativeSceneRenderer.applyAlpha(0xFFC7DFEE.toInt(), (0.58f + intensity * 0.20f) * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, topY - 12f, width, height, fillPaint)
+        fillPaint.shader = null
+
+        // Scintillements discrets de givre
+        for (i in 0 until 14) {
+            val twinkle = 0.35f + 0.65f * ((sin(time * 2.1f + i * 1.7f) + 1f) * 0.5f)
+            val x = ((i * 73) % 100) / 100f * width
+            val y = topY + (((i * 29) % 100) / 100f) * (height - topY)
+            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, twinkle * intensity * 0.65f * alpha)
+            canvas.drawCircle(x, y, 2.2f, fillPaint)
+        }
+    }
+
+    private fun drawCrackedDryGround(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        isNight: Boolean,
+        dryIntensity: Float,
+        alpha: Float
+    ) {
+        val topY = height * (0.89f - dryIntensity * 0.04f)
+        val earthLight = if (isNight) 0xFF5A422B.toInt() else 0xFFB88C5A.toInt()
+        val earthDark = if (isNight) 0xFF322214.toInt() else 0xFF7B5733.toInt()
+        fillPaint.shader = LinearGradient(
+            0f, topY - 12f, 0f, height,
+            intArrayOf(
+                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(earthLight, (0.35f + dryIntensity * 0.30f) * alpha),
+                NativeSceneRenderer.applyAlpha(earthDark, (0.55f + dryIntensity * 0.28f) * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, topY - 12f, width, height, fillPaint)
+        fillPaint.shader = null
+
+        strokePaint.color = NativeSceneRenderer.applyAlpha(0xFF3A2414.toInt(), (0.28f + dryIntensity * 0.38f) * alpha)
+        strokePaint.strokeWidth = 1.6f + dryIntensity * 1.4f
+        val cracks = arrayOf(
+            floatArrayOf(0.08f, 0.92f, 0.22f, 0.95f, 0.16f, 0.99f),
+            floatArrayOf(0.22f, 0.95f, 0.38f, 0.92f, 0.44f, 0.98f),
+            floatArrayOf(0.56f, 0.96f, 0.68f, 0.91f, 0.80f, 0.95f, 0.92f, 0.90f)
+        )
+        val crackLimit = if (dryIntensity > 0.65f) cracks.size else 2
+        for (c in 0 until crackLimit) {
+            val pts = cracks[c]
+            path.reset()
+            path.moveTo(pts[0] * width, pts[1] * height)
+            var idx = 2
+            while (idx + 1 < pts.size) {
+                path.lineTo(pts[idx] * width, pts[idx + 1] * height)
+                idx += 2
+            }
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawMorningDew(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
+        val topY = height * 0.88f
+        for (i in 0 until 12) {
+            val shimmer = 0.45f + 0.55f * ((sin(time * 1.6f + i * 2.1f) + 1f) * 0.5f)
+            val x = ((i * 83 + 11) % 100) / 100f * width
+            val y = topY + (((i * 41) % 100) / 100f) * (height - topY) * 0.85f
+            fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFE0F7FF.toInt(), shimmer * 0.55f * alpha)
+            canvas.drawCircle(x, y, 2.8f + (i % 2) * 1.2f, fillPaint)
+        }
+    }
+
+    private fun drawFogHalo(canvas: Canvas, width: Float, height: Float, alpha: Float) {
+        val lamps = floatArrayOf(0.24f, 0.72f, 0.76f, 0.66f)
+        var i = 0
+        while (i + 1 < lamps.size) {
+            val cx = lamps[i] * width
+            val cy = lamps[i + 1] * height
+            val r = min(width, height) * 0.16f
+            fillPaint.shader = RadialGradient(
+                cx, cy, r,
+                intArrayOf(
+                    NativeSceneRenderer.applyAlpha(0xFFFFE5B8.toInt(), 0.24f * alpha),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, r, fillPaint)
+            fillPaint.shader = null
+            i += 2
+        }
+    }
+
+    private fun drawBouncingHail(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
+        val groundY = height * 0.94f
+        val count = min(18, engine.hailStones.size)
+        for (i in 0 until count) {
+            val h = engine.hailStones[i]
+            val bouncePhase = (engine.elapsedSeconds * 3.8f + i * 0.57f) % 1f
+            val bounceArc = abs(sin(bouncePhase * PI.toFloat())) * height * 0.032f
+            val cx = h.x * width
+            val cy = groundY - bounceArc
+            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, h.alpha * 0.78f * alpha)
+            canvas.drawCircle(cx, cy, h.size * 0.92f, fillPaint)
+        }
+    }
+
+    private fun drawHeatShimmer(canvas: Canvas, width: Float, height: Float, time: Float, strength: Float, alpha: Float) {
+        val hazeTop = height * 0.62f
+        fillPaint.shader = LinearGradient(
+            0f, hazeTop, 0f, height,
+            intArrayOf(
+                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0.18f * strength * alpha),
+                NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), 0.26f * strength * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, hazeTop, width, height, fillPaint)
+        fillPaint.shader = null
+
+        strokePaint.strokeWidth = 5f + strength * 3f
+        for (i in 0 until 5) {
+            val yBase = hazeTop + (height - hazeTop) * (0.20f + i * 0.18f)
+            path.reset()
+            val steps = 18
+            for (s in 0..steps) {
+                val x = (s / steps.toFloat()) * width
+                val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (4f + strength * 4f)
+                if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.12f * strength * alpha)
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawDustParticles(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        engine: ParticleEngine,
+        count: Int,
+        color: Int,
+        alpha: Float
+    ) {
+        val safeCount = count.coerceIn(0, engine.dustParticles.size)
+        for (i in 0 until safeCount) {
+            val d = engine.dustParticles[i]
+            fillPaint.color = NativeSceneRenderer.applyAlpha(color, d.alpha * alpha)
+            canvas.drawCircle(d.x * width, d.y * height, d.size, fillPaint)
+        }
+    }
+
+    private fun drawHaboobWall(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        engine: ParticleEngine,
+        time: Float,
+        particleScale: Float,
+        alpha: Float
+    ) {
+        val advance = ((time * 0.08f) % 1.0f) * 0.18f
+        val wallX = width * (0.68f - advance)
+        fillPaint.shader = LinearGradient(
+            wallX - width * 0.24f, 0f, width, 0f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFF9C5E2E.toInt(), 0.52f * alpha),
+                NativeSceneRenderer.applyAlpha(0xFF6B3A18.toInt(), 0.80f * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(wallX - width * 0.24f, height * 0.26f, width, height, fillPaint)
+        fillPaint.shader = null
+        val count = (ParticleEngine.MAX_DUST * particleScale).toInt().coerceIn(20, engine.dustParticles.size)
+        drawDustParticles(canvas, width, height, engine, count, 0xFFE3B178.toInt(), 0.82f * alpha)
+    }
+
+    private fun drawWindStreaks(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        engine: ParticleEngine,
+        count: Int,
+        alpha: Float,
+        color: Int
+    ) {
+        val time = engine.elapsedSeconds
+        val dir = engine.windDirX
+        strokePaint.strokeWidth = 2.2f
+        for (i in 0 until count) {
+            val raw = (time * 0.58f + i * 0.21f) % 1.4f - 0.2f
+            val progress = if (dir >= 0f) raw else (1f - raw)
+            val startX = progress * width
+            val len = width * (0.20f + (i % 2) * 0.10f) * if (dir >= 0f) 1f else -1f
+            val y = height * (0.26f + i * 0.085f)
+            val fade = (1f - abs(raw - 0.5f) * 1.4f).coerceIn(0f, 1f)
+            path.reset()
+            path.moveTo(startX, y)
+            path.cubicTo(
+                startX + len * 0.35f, y - 12f,
+                startX + len * 0.70f, y + 12f,
+                startX + len, y - 3f
+            )
+            strokePaint.color = NativeSceneRenderer.applyAlpha(color, fade * alpha)
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawTropicalSpiral(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        time: Float,
+        level: Float,
+        alpha: Float
+    ) {
+        val cx = width * 0.5f
+        val cy = height * 0.28f
+        val maxR = min(width, height) * (0.48f + level * 0.14f)
+        val arms = if (level >= 0.8f) 6 else 4
+        val speed = 0.45f + level * 0.95f
+        strokePaint.strokeWidth = 8f + level * 11f
+        for (arm in 0 until arms) {
+            path.reset()
+            val armOffset = (arm * 2.0 * PI / arms).toFloat()
+            val steps = 26
+            for (s in 0..steps) {
+                val frac = s / steps.toFloat()
+                val angle = armOffset + frac * (3.0f + level * 1.2f) - time * speed
+                val r = maxR * (0.10f + frac * 0.90f)
+                val x = cx + cos(angle) * r
+                val y = cy + sin(angle) * r * 0.54f
+                if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFDCEBF8.toInt(), (0.09f + level * 0.12f) * alpha)
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawWaterSurface(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
+        val waterTop = height * 0.85f
+        fillPaint.shader = LinearGradient(
+            0f, waterTop, 0f, height,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(0xFF205E7C.toInt(), 0.72f * alpha),
+                NativeSceneRenderer.applyAlpha(0xFF0B293D.toInt(), 0.90f * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, waterTop, width, height, fillPaint)
+        fillPaint.shader = null
+        strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFDFF4FF.toInt(), 0.30f * alpha)
+        strokePaint.strokeWidth = 2.2f
+        for (i in 0 until 3) {
+            val y = waterTop + (i + 1) * (height - waterTop) * 0.25f
+            val shift = sin(time * 2.0f + i) * 16f
+            canvas.drawLine(shift, y, width + shift, y, strokePaint)
+        }
+    }
+
+    private fun drawTornadoFunnel(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        anchorX: Float,
+        topYFrac: Float,
+        bottomYFrac: Float,
+        scale: Float,
+        time: Float,
+        alpha: Float
+    ) {
+        val topY = height * topYFrac
+        val bottomY = height * bottomYFrac
+        val rings = 18
+        for (i in 0..rings) {
+            val t = i / rings.toFloat()
+            val y = topY + (bottomY - topY) * t
+            val sway = sin(time * 2.3f + t * 4.8f) * width * (0.014f + 0.020f * (1f - t)) * scale
+            val cx = anchorX + sway + (1f - t) * width * 0.03f - t * width * 0.04f
+            val rx = width * (0.011f + (1f - t) * (1f - t) * 0.095f) * scale
+            val ry = rx * 0.32f
+            fillPaint.color = NativeSceneRenderer.applyAlpha(0xFF475560.toInt(), (0.18f + 0.20f * (1f - t)) * alpha)
+            rect.set(cx - rx, y - ry, cx + rx, y + ry)
+            canvas.drawOval(rect, fillPaint)
+        }
+    }
+}

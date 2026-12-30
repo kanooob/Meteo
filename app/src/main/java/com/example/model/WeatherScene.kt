@@ -38,11 +38,23 @@ data class WeatherScene(
     val intensity: Int, // 0..3
     val windSpeedKmh: Double,
     val windDirectionDeg: Double,
-    val cloudCoverage: Float // 0f..1f
+    val cloudCoverage: Float, // 0f..1f
+    val variant: WeatherVariant? = null,
+    val windGustsKmh: Double = windSpeedKmh,
+    val dryIntensity: Float = 0f,
+    val phenomena: Set<ScenePhenomenon> = emptySet()
 ) {
-    /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène change de nature. */
+    /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
-        get() = "${kind.name}_${timeOfDay.name}_$intensity"
+        get() {
+            val phenoKey = if (phenomena.isEmpty()) "" else "_" + phenomena.sortedBy { it.name }.joinToString(",") { it.name }
+            return "${kind.name}_${timeOfDay.name}_${intensity}_${variant?.name ?: "BASE"}$phenoKey"
+        }
+
+    /** Libellé français affiché sous la température : variante fine si justifiée, sinon libellé WMO. */
+    fun displayLabelFr(fallbackWeatherCode: Int): String {
+        return variant?.labelFr ?: WmoWeather.fromCode(fallbackWeatherCode).labelFr
+    }
 }
 
 /**

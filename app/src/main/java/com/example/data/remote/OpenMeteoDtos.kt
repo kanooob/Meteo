@@ -25,7 +25,15 @@ data class CurrentDto(
     @Json(name = "wind_direction_10m") val windDirection10m: Double,
     @Json(name = "wind_gusts_10m") val windGusts10m: Double,
     @Json(name = "pressure_msl") val pressureMsl: Double,
-    @Json(name = "is_day") val isDay: Int
+    @Json(name = "is_day") val isDay: Int,
+    @Json(name = "cloud_cover") val cloudCover: Int? = null,
+    @Json(name = "precipitation") val precipitation: Double? = null,
+    @Json(name = "rain") val rain: Double? = null,
+    @Json(name = "showers") val showers: Double? = null,
+    @Json(name = "snowfall") val snowfall: Double? = null,
+    @Json(name = "dew_point_2m") val dewPoint2m: Double? = null,
+    @Json(name = "visibility") val visibility: Double? = null,
+    @Json(name = "cape") val cape: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -35,7 +43,13 @@ data class HourlyDto(
     @Json(name = "weather_code") val weatherCode: List<Int> = emptyList(),
     @Json(name = "precipitation_probability") val precipitationProbability: List<Int?> = emptyList(),
     @Json(name = "precipitation") val precipitation: List<Double?> = emptyList(),
-    @Json(name = "is_day") val isDay: List<Int?> = emptyList()
+    @Json(name = "is_day") val isDay: List<Int?> = emptyList(),
+    @Json(name = "cloud_cover") val cloudCover: List<Int?> = emptyList(),
+    @Json(name = "dew_point_2m") val dewPoint2m: List<Double?> = emptyList(),
+    @Json(name = "visibility") val visibility: List<Double?> = emptyList(),
+    @Json(name = "cape") val cape: List<Double?> = emptyList(),
+    @Json(name = "rain") val rain: List<Double?> = emptyList(),
+    @Json(name = "snowfall") val snowfall: List<Double?> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -48,7 +62,8 @@ data class DailyDto(
     @Json(name = "sunset") val sunset: List<String?> = emptyList(),
     @Json(name = "uv_index_max") val uvIndexMax: List<Double?> = emptyList(),
     @Json(name = "precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
-    @Json(name = "wind_speed_10m_max") val windSpeed10mMax: List<Double?> = emptyList()
+    @Json(name = "wind_speed_10m_max") val windSpeed10mMax: List<Double?> = emptyList(),
+    @Json(name = "precipitation_sum") val precipitationSum: List<Double?> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)

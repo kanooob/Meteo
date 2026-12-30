@@ -124,6 +124,9 @@ class MainActivity : ComponentActivity() {
                         onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
                         onDisasterEffectsEnabledChange = viewModel::setDisasterEffectsEnabled,
                         onDemoDisasterChange = viewModel::setDemoDisaster,
+                        onDemoVariantChange = viewModel::setDemoWeatherVariant,
+                        onToggleDemoPhenomenon = viewModel::toggleDemoPhenomenon,
+                        onClearDemoVariants = viewModel::clearAllDemoVariants,
                         onDismiss = viewModel::closeSettingsSheet
                     )
                 }

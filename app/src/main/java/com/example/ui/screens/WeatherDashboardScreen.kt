@@ -62,12 +62,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AlertPhenomenon
 import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.CityWeatherState
 import com.example.model.DemoAlertFactory
 import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
+import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
 import com.example.model.WeatherAlert
@@ -75,6 +77,7 @@ import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
 import com.example.model.WeatherUiState
+import com.example.model.WeatherVariant
 import com.example.model.WindSpeedUnit
 import com.example.model.WmoWeather
 import com.example.ui.background.DynamicWeatherBackground
@@ -119,16 +122,6 @@ fun WeatherDashboardScreen(
     }
 
     val activeSnapshot = uiState.activeWeather.snapshot
-    val activeScene = remember(activeSnapshot, nowEpochMillis / 60_000L) {
-        activeSnapshot?.currentScene(nowEpochMillis) ?: WeatherScene(
-            kind = SceneKind.CLEAR_DAY,
-            timeOfDay = TimeOfDay.DAY,
-            intensity = 0,
-            windSpeedKmh = 8.0,
-            windDirectionDeg = 0.0,
-            cloudCoverage = 0.1f
-        )
-    }
     val realAlerts = remember(uiState.activeWeather.alertsCache, nowEpochMillis) {
         uiState.activeWeather.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
     }
@@ -139,6 +132,47 @@ fun WeatherDashboardScreen(
     }
     val activeAlerts = remember(realAlerts, demoAlert) {
         AlertUtils.mergeWithDemo(realAlerts, demoAlert)
+    }
+    val hasWildfireOrSmoke = remember(activeAlerts) {
+        activeAlerts.any { it.phenomenon == AlertPhenomenon.WILDFIRE || it.phenomenon == AlertPhenomenon.AIR_QUALITY }
+    }
+    val activeScene = remember(
+        activeSnapshot,
+        uiState.activeCity.latitude,
+        hasWildfireOrSmoke,
+        uiState.preferences.demoWeatherVariant,
+        uiState.preferences.demoPhenomena,
+        nowEpochMillis / 60_000L
+    ) {
+        val realTimeOfDay = activeSnapshot?.currentTimeOfDay(nowEpochMillis) ?: TimeOfDay.DAY
+        val demoVariant = uiState.preferences.demoWeatherVariant
+        when {
+            demoVariant != null -> demoVariant.toDemoScene(
+                fallbackTimeOfDay = realTimeOfDay,
+                extraPhenomena = uiState.preferences.demoPhenomena
+            )
+            activeSnapshot != null -> {
+                val realScene = activeSnapshot.currentScene(
+                    nowEpochMillis = nowEpochMillis,
+                    latitude = uiState.activeCity.latitude,
+                    hasWildfireOrSmokeAlert = hasWildfireOrSmoke
+                )
+                if (uiState.preferences.demoPhenomena.isNotEmpty()) {
+                    realScene.copy(phenomena = realScene.phenomena + uiState.preferences.demoPhenomena)
+                } else {
+                    realScene
+                }
+            }
+            else -> WeatherScene(
+                kind = SceneKind.CLEAR_DAY,
+                timeOfDay = TimeOfDay.DAY,
+                intensity = 0,
+                windSpeedKmh = 8.0,
+                windDirectionDeg = 0.0,
+                cloudCoverage = 0.1f,
+                phenomena = uiState.preferences.demoPhenomena
+            )
+        }
     }
     val activeDisaster = remember(activeAlerts, uiState.preferences.disasterEffectsEnabled) {
         DisasterOverlay.fromAlerts(activeAlerts, uiState.preferences.disasterEffectsEnabled)
@@ -257,6 +291,7 @@ fun WeatherDashboardScreen(
                         tempUnit = uiState.preferences.temperatureUnit,
                         windUnit = uiState.preferences.windSpeedUnit,
                         nowEpochMillis = nowEpochMillis,
+                        demoVariant = uiState.preferences.demoWeatherVariant,
                         onRetry = { onRetryCity(city) }
                     )
                 }
@@ -367,6 +402,7 @@ private fun CityWeatherPage(
     tempUnit: TemperatureUnit,
     windUnit: WindSpeedUnit,
     nowEpochMillis: Long,
+    demoVariant: WeatherVariant?,
     onRetry: () -> Unit
 ) {
     val snapshot = cityState.snapshot
@@ -388,7 +424,8 @@ private fun CityWeatherPage(
                     snapshot = snapshot,
                     isOfflineCached = cityState.isOfflineCached,
                     tempUnit = tempUnit,
-                    nowEpochMillis = nowEpochMillis
+                    nowEpochMillis = nowEpochMillis,
+                    demoVariant = demoVariant
                 )
             }
 
@@ -504,7 +541,8 @@ private fun HeroHeader(
     snapshot: WeatherSnapshot?,
     isOfflineCached: Boolean,
     tempUnit: TemperatureUnit,
-    nowEpochMillis: Long
+    nowEpochMillis: Long,
+    demoVariant: WeatherVariant?
 ) {
     val textShadow = Shadow(
         color = Color.Black.copy(alpha = 0.28f),
@@ -582,7 +620,12 @@ private fun HeroHeader(
         if (snapshot != null) {
             val current = snapshot.current
             val today = snapshot.daily.firstOrNull()
-            val wmoInfo = WmoWeather.fromCode(current.weatherCode)
+            val conditionLabel = remember(demoVariant, snapshot, city.latitude, nowEpochMillis / 60_000L) {
+                demoVariant?.labelFr ?: snapshot.currentScene(
+                    nowEpochMillis = nowEpochMillis,
+                    latitude = city.latitude
+                ).displayLabelFr(current.weatherCode)
+            }
 
             // Température monumentale (88 sp, fine, style Samsung)
             Text(
@@ -595,7 +638,7 @@ private fun HeroHeader(
                 color = Color.White
             )
 
-            // Condition météo avec icône vectorielle fine
+            // Condition météo avec icône vectorielle fine (reflet de la variante active)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
@@ -607,7 +650,7 @@ private fun HeroHeader(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = wmoInfo.labelFr,
+                    text = conditionLabel,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Normal,
@@ -615,6 +658,18 @@ private fun HeroHeader(
                     ),
                     color = Color.White
                 )
+                if (demoVariant != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.demo_badge_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFD86B),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.40f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))

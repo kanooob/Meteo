@@ -89,9 +89,22 @@ fun DynamicWeatherBackground(
     }
 
     // Boucle de simulation à 60 fps bornée au cycle de vie STARTED
-    LaunchedEffect(lifecycleOwner, animationsEnabled, activeScene.windSpeedKmh) {
+    LaunchedEffect(
+        lifecycleOwner,
+        animationsEnabled,
+        activeScene.windSpeedKmh,
+        activeScene.windDirectionDeg,
+        activeScene.windGustsKmh,
+        activeScene.variant
+    ) {
+        val lightningBoost = when (activeScene.variant) {
+            com.example.model.WeatherVariant.HEAVY_THUNDERSTORM,
+            com.example.model.WeatherVariant.SEVERE_THUNDERSTORM -> 2.1f
+            com.example.model.WeatherVariant.ISOLATED_THUNDERSTORMS -> 0.65f
+            else -> 1.0f
+        }
         if (!animationsEnabled) {
-            engine.step(0.016f, activeScene.windSpeedKmh)
+            engine.step(0.016f, activeScene.windSpeedKmh, activeScene.windDirectionDeg, activeScene.windGustsKmh, lightningBoost)
             frameTickNanos = System.nanoTime()
             return@LaunchedEffect
         }
@@ -102,7 +115,7 @@ fun DynamicWeatherBackground(
                 val frameNanos = withFrameNanos { it }
                 if (lastNanos != 0L) {
                     val dt = (frameNanos - lastNanos) / 1_000_000_000f
-                    engine.step(dt, activeScene.windSpeedKmh)
+                    engine.step(dt, activeScene.windSpeedKmh, activeScene.windDirectionDeg, activeScene.windGustsKmh, lightningBoost)
                     frameTickNanos = frameNanos
                 }
                 lastNanos = frameNanos

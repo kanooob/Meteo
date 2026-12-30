@@ -78,11 +78,13 @@ import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.ParticleIntensity
 import com.example.model.SceneKind
+import com.example.model.ScenePhenomenon
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
+import com.example.model.WeatherVariant
 import com.example.model.WmoWeather
 import com.example.ui.background.NativeSceneRenderer
 import com.example.ui.background.ParticleEngine
@@ -231,9 +233,12 @@ private fun WallpaperSettingsContent(
             // Aperçu en temps réel utilisant le même moteur unique NativeSceneRenderer
             WallpaperLivePreviewCard(
                 cityName = previewCity.name,
+                cityLatitude = previewCity.latitude,
                 snapshot = previewSnapshot,
                 alertsCache = previewAlertsCache,
                 demoDisaster = appPreferences.demoDisaster,
+                demoWeatherVariant = appPreferences.demoWeatherVariant,
+                demoPhenomena = appPreferences.demoPhenomena,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
                 isPowerSaveMode = isPowerSaveMode
@@ -528,9 +533,12 @@ private fun WallpaperSettingsContent(
 @Composable
 private fun WallpaperLivePreviewCard(
     cityName: String,
+    cityLatitude: Double,
     snapshot: WeatherSnapshot?,
     alertsCache: CityAlertsCache?,
     demoDisaster: DemoDisasterConfig?,
+    demoWeatherVariant: WeatherVariant?,
+    demoPhenomena: Set<ScenePhenomenon>,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
     isPowerSaveMode: Boolean
@@ -540,21 +548,35 @@ private fun WallpaperLivePreviewCard(
     val renderer = remember { NativeSceneRenderer() }
     var tick by remember { mutableLongStateOf(0L) }
 
-    val scene = remember(snapshot) {
-        snapshot?.currentScene() ?: WeatherScene(
-            kind = SceneKind.CLEAR_DAY,
-            timeOfDay = TimeOfDay.DAY,
-            intensity = 0,
-            windSpeedKmh = 10.0,
-            windDirectionDeg = 0.0,
-            cloudCoverage = 0.2f
-        )
+    val scene = remember(snapshot, cityLatitude, demoWeatherVariant, demoPhenomena) {
+        val tod = snapshot?.currentTimeOfDay() ?: TimeOfDay.DAY
+        when {
+            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena)
+            snapshot != null -> {
+                val real = snapshot.currentScene(latitude = cityLatitude)
+                if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
+            }
+            else -> WeatherScene(
+                kind = SceneKind.CLEAR_DAY,
+                timeOfDay = TimeOfDay.DAY,
+                intensity = 0,
+                windSpeedKmh = 10.0,
+                windDirectionDeg = 0.0,
+                cloudCoverage = 0.2f,
+                phenomena = demoPhenomena
+            )
+        }
     }
     val animate = wallpaperPrefs.animationsEnabled && !isPowerSaveMode
 
-    LaunchedEffect(lifecycleOwner, animate, scene.windSpeedKmh) {
+    LaunchedEffect(lifecycleOwner, animate, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, scene.variant) {
+        val boost = when (scene.variant) {
+            WeatherVariant.HEAVY_THUNDERSTORM, WeatherVariant.SEVERE_THUNDERSTORM -> 2.1f
+            WeatherVariant.ISOLATED_THUNDERSTORMS -> 0.65f
+            else -> 1.0f
+        }
         if (!animate) {
-            engine.step(0.016f, scene.windSpeedKmh)
+            engine.step(0.016f, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, boost)
             tick = System.nanoTime()
             return@LaunchedEffect
         }
@@ -563,7 +585,7 @@ private fun WallpaperLivePreviewCard(
             while (true) {
                 val now = withFrameNanos { it }
                 if (last != 0L) {
-                    engine.step((now - last) / 1_000_000_000f, scene.windSpeedKmh)
+                    engine.step((now - last) / 1_000_000_000f, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, boost)
                     tick = now
                 }
                 last = now
@@ -608,7 +630,7 @@ private fun WallpaperLivePreviewCard(
                             width = size.width,
                             height = size.height,
                             temperatureText = WeatherFormatter.formatTemp(snapshot.current.temperatureC, tempUnit),
-                            conditionText = WmoWeather.fromCode(snapshot.current.weatherCode).labelFr,
+                            conditionText = scene.displayLabelFr(snapshot.current.weatherCode),
                             cityText = cityName
                         )
                     }

@@ -27,7 +27,15 @@ object OpenMeteoMapper {
             windDirectionDeg = dto.current.windDirection10m,
             windGustsKmh = dto.current.windGusts10m.coerceAtLeast(0.0),
             pressureHpa = dto.current.pressureMsl,
-            isDay = dto.current.isDay == 1
+            isDay = dto.current.isDay == 1,
+            cloudCoverPercent = dto.current.cloudCover?.coerceIn(0, 100),
+            precipitationMm = dto.current.precipitation?.coerceAtLeast(0.0),
+            rainMm = dto.current.rain?.coerceAtLeast(0.0),
+            showersMm = dto.current.showers?.coerceAtLeast(0.0),
+            snowfallCm = dto.current.snowfall?.coerceAtLeast(0.0),
+            dewPointC = dto.current.dewPoint2m,
+            visibilityMeters = dto.current.visibility?.coerceAtLeast(0.0),
+            capeJkg = dto.current.cape?.coerceAtLeast(0.0)
         )
 
         val currentDateTime = WeatherSceneSelector.parseIsoLocal(dto.current.time)
@@ -44,7 +52,13 @@ object OpenMeteoMapper {
                 weatherCode = code,
                 precipitationProbability = prob.coerceIn(0, 100),
                 precipitationMm = precip.coerceAtLeast(0.0),
-                isDay = isDayFlag == 1
+                isDay = isDayFlag == 1,
+                cloudCoverPercent = dto.hourly.cloudCover.getOrNull(i)?.coerceIn(0, 100),
+                dewPointC = dto.hourly.dewPoint2m.getOrNull(i),
+                visibilityMeters = dto.hourly.visibility.getOrNull(i)?.coerceAtLeast(0.0),
+                capeJkg = dto.hourly.cape.getOrNull(i)?.coerceAtLeast(0.0),
+                rainMm = dto.hourly.rain.getOrNull(i)?.coerceAtLeast(0.0),
+                snowfallCm = dto.hourly.snowfall.getOrNull(i)?.coerceAtLeast(0.0)
             )
         }
 
@@ -74,7 +88,8 @@ object OpenMeteoMapper {
                 sunsetIso = dto.daily.sunset.getOrNull(i),
                 uvIndexMax = (dto.daily.uvIndexMax.getOrNull(i) ?: 0.0).coerceAtLeast(0.0),
                 precipitationProbabilityMax = (dto.daily.precipitationProbabilityMax.getOrNull(i) ?: 0).coerceIn(0, 100),
-                windSpeedMaxKmh = (dto.daily.windSpeed10mMax.getOrNull(i) ?: 0.0).coerceAtLeast(0.0)
+                windSpeedMaxKmh = (dto.daily.windSpeed10mMax.getOrNull(i) ?: 0.0).coerceAtLeast(0.0),
+                precipitationSumMm = dto.daily.precipitationSum.getOrNull(i)?.coerceAtLeast(0.0)
             )
         }
 

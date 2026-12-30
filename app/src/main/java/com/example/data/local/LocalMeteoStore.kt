@@ -14,9 +14,11 @@ import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.DemoDisasterConfig
 import com.example.model.ParticleIntensity
+import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherSnapshot
+import com.example.model.WeatherVariant
 import com.example.model.WindSpeedUnit
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -45,6 +47,8 @@ class LocalMeteoStore(
     private val demoDisasterEnabledKey = booleanPreferencesKey("pref_demo_disaster_enabled")
     private val demoDisasterPhenomenonKey = stringPreferencesKey("pref_demo_disaster_phenomenon")
     private val demoDisasterSeverityKey = stringPreferencesKey("pref_demo_disaster_severity")
+    private val demoVariantNameKey = stringPreferencesKey("pref_demo_weather_variant")
+    private val demoPhenomenaKey = stringPreferencesKey("pref_demo_phenomena")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -85,13 +89,27 @@ class LocalMeteoStore(
             null
         }
 
+        val demoVariant = prefs[demoVariantNameKey]?.takeIf { it.isNotBlank() }?.let {
+            runCatching { WeatherVariant.valueOf(it) }.getOrNull()
+        }
+        val demoPhenomena = prefs[demoPhenomenaKey]
+            ?.split(",")
+            ?.mapNotNull { token ->
+                val clean = token.trim()
+                if (clean.isEmpty()) null else runCatching { ScenePhenomenon.valueOf(clean) }.getOrNull()
+            }
+            ?.toSet()
+            ?: emptySet()
+
         AppPreferences(
             temperatureUnit = tempUnit,
             windSpeedUnit = windUnit,
             defaultCityId = prefs[defaultCityIdKey] ?: City.PAU_ID,
             animationsEnabled = prefs[animationsEnabledKey] ?: true,
             disasterEffectsEnabled = prefs[disasterEffectsEnabledKey] ?: true,
-            demoDisaster = demoDisaster
+            demoDisaster = demoDisaster,
+            demoWeatherVariant = demoVariant,
+            demoPhenomena = demoPhenomena
         )
     }
 
@@ -130,6 +148,17 @@ class LocalMeteoStore(
                 prefs[demoDisasterEnabledKey] = true
                 prefs[demoDisasterPhenomenonKey] = demo.phenomenon.name
                 prefs[demoDisasterSeverityKey] = demo.severity.name
+            }
+            val variant = preferences.demoWeatherVariant
+            if (variant == null) {
+                prefs.remove(demoVariantNameKey)
+            } else {
+                prefs[demoVariantNameKey] = variant.name
+            }
+            if (preferences.demoPhenomena.isEmpty()) {
+                prefs.remove(demoPhenomenaKey)
+            } else {
+                prefs[demoPhenomenaKey] = preferences.demoPhenomena.joinToString(",") { it.name }
             }
         }
     }

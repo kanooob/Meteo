@@ -18,7 +18,9 @@ data class AppPreferences(
     val defaultCityId: String = City.PAU_ID,
     val animationsEnabled: Boolean = true,
     val disasterEffectsEnabled: Boolean = true,
-    val demoDisaster: DemoDisasterConfig? = null
+    val demoDisaster: DemoDisasterConfig? = null,
+    val demoWeatherVariant: WeatherVariant? = null,
+    val demoPhenomena: Set<ScenePhenomenon> = emptySet()
 )
 
 object WeatherFormatter {

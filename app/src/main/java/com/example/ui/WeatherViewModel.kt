@@ -15,9 +15,11 @@ import com.example.model.CityAlertsCache
 import com.example.model.CityWeatherState
 import com.example.model.DemoDisasterConfig
 import com.example.model.SearchUiState
+import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.WeatherAlert
 import com.example.model.WeatherUiState
+import com.example.model.WeatherVariant
 import com.example.model.WindSpeedUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -436,6 +438,25 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun disableDemoDisaster() {
         setDemoDisaster(null)
+    }
+
+    fun setDemoWeatherVariant(variant: WeatherVariant?) {
+        updatePreferences { it.copy(demoWeatherVariant = variant) }
+    }
+
+    fun toggleDemoPhenomenon(phenomenon: ScenePhenomenon) {
+        updatePreferences { prefs ->
+            val updated = if (phenomenon in prefs.demoPhenomena) {
+                prefs.demoPhenomena - phenomenon
+            } else {
+                prefs.demoPhenomena + phenomenon
+            }
+            prefs.copy(demoPhenomena = updated)
+        }
+    }
+
+    fun clearAllDemoVariants() {
+        updatePreferences { it.copy(demoWeatherVariant = null, demoPhenomena = emptySet()) }
     }
 
     fun openAlertDetail(alert: WeatherAlert) {
