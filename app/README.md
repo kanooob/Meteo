@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.5.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.7.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -11,7 +11,7 @@ Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compo
   - **Scène combinée catastrophe + météo** (partagée entre l'application et le fond d'écran animé) : la météo courante reste visible dans le ciel pendant que l'alerte active s'affiche au sol ou à l'horizon (eau montante ondulante avec reflets pour inondation/crue/submersion, vague massive pour tsunami, entonnoir rotatif pour tornade, fissures et brève secousse occasionnelle pour séisme, lueur orange et fumée pour feu de forêt, spirale nuageuse et pluie oblique pour cyclone, panache volcanique, neige/verglas au sol, voile de chaleur pour canicule, sol craquelé pour sécheresse, poudreuse pour avalanche, rafales de vent, brume/pollution).
   - Intensité proportionnelle au niveau d'alerte (`Jaune`, `Orange`, `Rouge`, `Violet`), transitions en fondu indépendantes de 1,5 s à l'apparition, au changement de niveau ou à la disparition de l'alerte.
   - Réglage dédié **Effets catastrophe dans la scène** dans l'app et dans les paramètres du fond d'écran (activé par défaut ; le bandeau/la pastille d'alerte reste affiché même si l'effet visuel est désactivé).
-  - Moteur graphique unique partagé entre l'application et le fond d'écran animé système, rafraîchissement optimisé par **WorkManager** (45 min, réutilisation du cache local < 30 min).
+  - Moteur graphique unique partagé entre l'application et le fond d'écran animé système, rafraîchissement optimisé par **WorkManager** (30 min, réutilisation du cache local < 20 min, et vérification au déverrouillage).
 - **Vigilances météo, alertes et catastrophes naturelles officielles (sans clé API)** :
   - Sources publiques combinées selon la zone de la ville :
     - **MeteoAlarm (EUMETNET)** pour l'Europe (vent, pluie-inondation, orages, neige-verglas, canicule, grand froid, avalanches, vagues-submersion, feux de forêt).
@@ -30,11 +30,18 @@ Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compo
 - **Interface épurée** : en-tête plein écran, prévisions 48 h et 10 jours, tuiles Vent, Humidité, Indice UV, Soleil, Pression, Précipitations, recherche mondiale, favoris, réglages °C/°F et km/h ou m/s.
 - **Confidentialité** : aucune télémétrie, aucun compte, aucune clé API.
 
-## Résumé des changements (v0.5.0)
+## Résumé des changements (v0.7.0)
 
-- **Matching MeteoAlarm par département / subdivision administrative** : récupération et stockage de `admin2` et `admin3` depuis Open-Meteo (plus `subAdminArea` en géolocalisation GPS), correspondance **exacte normalisée** (accents, tirets, apostrophes, casse, préfixe « Département du/de la/des » et listes séparées par virgules/points-virgules) entre `areaDesc` et `admin1`/`admin2`/`admin3` sans correspondance floue. Migration douce : les villes déjà sauvegardées sans `admin2` continuent de fonctionner et se complètent automatiquement à la recherche ou au rafraîchissement.
-- **Mode démo des catastrophes (100 % local)** : nouvelle section **Développeur / Démo** dans les réglages permettant de simuler les 12 types (inondation, tornade, tsunami, séisme, volcan, cyclone, feu de forêt, canicule, sécheresse, neige-verglas, vent violent, orage violent) sur 3 niveaux (`Jaune`, `Orange`, `Rouge`). Étiquetage explicite `DÉMO` dans le bandeau, le détail et la pastille du fond d'écran animé ; priorité stricte conservée pour les vraies alertes actives ; désactivation en un tap ; aucun envoi réseau.
-- **Tests unitaires** enrichis pour `Brest`/`Finistère`, `Lyon`/`Rhône`, `Calais`/`Pas-de-Calais`, villes hors département, accents/tirets, autres pays MeteoAlarm (`admin1`/`admin2`/`admin3`), migration douce JSON et mode démo.
+- **Correction des bugs graphiques du moteur partagé (app + fond d'écran)** :
+  - Chaque frame efface et repeint 100 % de la surface en opaque avant tout élément ; réinitialisation stricte des `Paint` partagés (alpha, shader, style, strokeWidth, shadowLayer, textAlign, typeface, xfermode) pour éviter toute fuite d'opacité entre frames.
+  - Fondus enchaînés (scènes et catastrophes) composés en opaque : ancienne scène dessinée à 100 %, nouvelle superposée via calque hors écran (`saveLayerAlpha`), supprimant les traces persistantes du double/triple buffering `lockHardwareCanvas()`.
+  - Overscan automatique pendant la secousse sismique pour empêcher les bords de révéler l'ancien buffer.
+  - Adoucissement des dégradés et masques (`GREY`, haboob, verglas, surface d'eau, flash orageux lointain, croissant de lune via `DST_OUT`) afin d'éliminer les bords rectangulaires nets.
+  - Recyclage propre des particules avec garde-fous `.isFinite()`.
+- **Mise à jour automatique renforcée** :
+  - **Fond d'écran** : `WorkManager` passé à **30 minutes** (politique `UPDATE`), seuil de fraîcheur à **20 minutes**, tâche immédiate dédupliquée (`KEEP`), vérification au déverrouillage et boucle légère 60 s uniquement quand visible pour expirer les alertes et suivre lever/coucher en fondu.
+  - **Application** : rafraîchissement automatique silencieux météo + alertes au retour au premier plan (`ON_RESUME`) et au changement de page si les données ont plus de 20 min, appels parallèles attendus ensemble avec déduplication par ville, mise à jour immédiate de l'horloge solaire/alertes à la reprise, et rafraîchissement du fond déclenché au changement de ville par défaut.
+- **Note versioning** : le dépôt était déjà en `0.6.0` dans `app/build.gradle.kts` et `strings.xml` ; ce lot passe en **`0.7.0`** (`MINOR` SemVer : correctifs graphiques + amélioration rétrocompatible de l'actualisation automatique).
 
 ## Comment tester
 
@@ -66,14 +73,16 @@ Les tests couvrent :
 
 ## Versioning (SemVer)
 
-- **`0.5.0`** *(actuelle — bump `MINOR`)* : matching MeteoAlarm par `admin2`/`admin3` (accents, tirets, migration douce) et mode démo local des 12 catastrophes dans l'app et le fond d'écran animé.
+- **`0.7.0`** *(actuelle — bump `MINOR`)* : correction complète du rendu opaque (suppression des traces/traits/rectangles, overscan séisme, reset des `Paint`), fondus hors écran et mise à jour automatique météo + alertes (30 min WorkManager, déverrouillage, reprise d'app, déduplication).
+- **`0.6.0`** : variantes météo détaillées et mode démo des variantes/phénomènes dans l'app et le fond d'écran.
+- **`0.5.0`** : matching MeteoAlarm par `admin2`/`admin3` (accents, tirets, migration douce) et mode démo local des 12 catastrophes dans l'app et le fond d'écran animé.
 - **`0.4.0`** : scène combinée catastrophe + météo (app et Live Wallpaper) avec fondus indépendants et réglages dédiés, intégration ReliefWeb (OCHA), renforcement des cas limites solaires et nouveaux tests unitaires.
 - **`0.3.0`** : ajout rétrocompatible des vigilances météo / alertes / catastrophes officielles multi-sources (MeteoAlarm, NWS, GDACS, USGS), correction du lever/coucher du soleil multi-fuseaux et tests unitaires.
 - **`0.2.0`** : ajout du fond d'écran animé système (`WallpaperService`), moteur graphique unifié, WorkManager (45 min) et écran de réglages du fond.
 - **`0.1.0`** : première version fonctionnelle complète (Open-Meteo, cache local, GPS frais, fond dynamique animé, interface complète et tests unitaires).
 
 Règle d'auto-évaluation appliquée :
-- `PATCH` (`0.4.x`) : corrections de bugs, ajustements visuels ou traductions.
+- `PATCH` (`0.7.x`) : corrections de bugs, ajustements visuels ou traductions.
 - `MINOR` (`0.x.0`) : nouvelles fonctionnalités rétrocompatibles.
 - `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou refonte majeure du format de cache.
 

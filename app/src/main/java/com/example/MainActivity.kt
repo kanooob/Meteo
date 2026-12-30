@@ -37,9 +37,10 @@ class MainActivity : ComponentActivity() {
             MeteoTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-                // Re-vérifie le mode économie d'énergie Android à chaque retour au premier plan
+                // Re-vérifie le mode économie d'énergie et rafraîchit météo + alertes si périmées au retour au premier plan
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.refreshPowerSaveState()
+                    viewModel.refreshIfStale()
                 }
 
                 // Demande de permission de géolocalisation uniquement sur action explicite de l'utilisateur

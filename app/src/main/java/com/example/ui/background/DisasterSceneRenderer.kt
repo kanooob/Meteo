@@ -13,6 +13,8 @@ import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WeatherScene
+import com.example.ui.background.NativeSceneRenderer.Companion.resetFill
+import com.example.ui.background.NativeSceneRenderer.Companion.resetStroke
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -53,13 +55,14 @@ class DisasterSceneRenderer {
         val time = engine.elapsedSeconds
         val isNight = weatherScene.timeOfDay == TimeOfDay.NIGHT
 
-        when (overlay.phenomenon) {
-            AlertPhenomenon.FLOOD,
-            AlertPhenomenon.FLASH_FLOOD,
-            AlertPhenomenon.COASTAL_FLOOD -> drawFloodWater(
-                canvas, width, height, weatherScene, time, severity, effectiveAlpha,
-                choppy = overlay.phenomenon != AlertPhenomenon.FLOOD
-            )
+        try {
+            when (overlay.phenomenon) {
+                AlertPhenomenon.FLOOD,
+                AlertPhenomenon.FLASH_FLOOD,
+                AlertPhenomenon.COASTAL_FLOOD -> drawFloodWater(
+                    canvas, width, height, weatherScene, time, severity, effectiveAlpha,
+                    choppy = overlay.phenomenon != AlertPhenomenon.FLOOD
+                )
 
             AlertPhenomenon.TSUNAMI -> drawTsunamiWave(
                 canvas, width, height, isNight, time, severity, effectiveAlpha
@@ -122,7 +125,11 @@ class DisasterSceneRenderer {
                 polluted = overlay.phenomenon == AlertPhenomenon.AIR_QUALITY
             )
 
-            AlertPhenomenon.OTHER -> Unit
+                AlertPhenomenon.OTHER -> Unit
+            }
+        } finally {
+            fillPaint.resetFill()
+            strokePaint.resetStroke()
         }
     }
 
@@ -166,6 +173,7 @@ class DisasterSceneRenderer {
 
         // Vague arrière plus douce
         buildWavePath(path, null, width, height, baseY - waveAmp * 0.55f, waveAmp * 0.72f, time * speed * 0.7f, 2.3f, 1.4f)
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, baseY - waveAmp, 0f, height,
             intArrayOf(
@@ -176,10 +184,11 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(path, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Vague principale avant avec crête d'écume
         buildWavePath(path, crestPath, width, height, baseY, waveAmp, time * speed, 3.0f, 0f)
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, baseY - waveAmp, 0f, height,
             intArrayOf(
@@ -190,11 +199,11 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(path, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Ligne d'écume fine
+        strokePaint.resetStroke(2.4f + severity * 2.0f)
         strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFE3F4FF.toInt(), (0.28f + severity * 0.24f) * alpha)
-        strokePaint.strokeWidth = 2.4f + severity * 2.0f
         canvas.drawPath(crestPath, strokePaint)
 
         // Reflets horizontaux du soleil/lune/ciel sur la surface de l'eau
@@ -216,6 +225,7 @@ class DisasterSceneRenderer {
             strokePaint.color = NativeSceneRenderer.applyAlpha(reflectionColor, (0.08f + shimmer * 0.18f) * alpha)
             canvas.drawLine(cx - segWidth * 0.5f, y, cx + segWidth * 0.5f, y, strokePaint)
         }
+        strokePaint.resetStroke()
     }
 
     /** Vague massive stylisée à l'horizon pour les alertes tsunami. */
@@ -257,6 +267,7 @@ class DisasterSceneRenderer {
 
         val topCol = if (isNight) 0xFF1A4B63.toInt() else 0xFF1F6A87.toInt()
         val deepCol = if (isNight) 0xFF071624.toInt() else 0xFF0B2A3F.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, crestY, 0f, height,
             intArrayOf(
@@ -267,7 +278,7 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(path, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Écume de crête lumineuse
         crestPath.reset()
@@ -277,14 +288,17 @@ class DisasterSceneRenderer {
             crestX + width * 0.06f, crestY - height * 0.004f,
             crestX + width * 0.11f, crestY + height * 0.042f
         )
+        strokePaint.resetStroke(3.5f + severity * 3.5f)
         strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFEAF7FF.toInt(), (0.45f + severity * 0.30f) * alpha)
-        strokePaint.strokeWidth = 3.5f + severity * 3.5f
         canvas.drawPath(crestPath, strokePaint)
+        strokePaint.resetStroke()
 
         // Mousse secondaire en avant-plan
         buildWavePath(path, null, width, height, height * (0.93f - severity * 0.04f), 8f + severity * 7f, time * 1.9f, 2.6f, 0.8f)
+        fillPaint.resetFill()
         fillPaint.color = NativeSceneRenderer.applyAlpha(deepCol, 0.65f * alpha)
         canvas.drawPath(path, fillPaint)
+        fillPaint.resetFill()
     }
 
     /** Entonnoir rotatif au loin avec voile d'orage pour les alertes tornade. */
@@ -299,6 +313,7 @@ class DisasterSceneRenderer {
     ) {
         // Légère teinte orageuse gris-vert au loin si le ciel est dégagé
         if (weatherScene.kind != SceneKind.THUNDERSTORM) {
+            fillPaint.resetFill()
             fillPaint.shader = LinearGradient(
                 0f, 0f, 0f, height * 0.65f,
                 intArrayOf(
@@ -309,7 +324,7 @@ class DisasterSceneRenderer {
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(0f, 0f, width, height * 0.65f, fillPaint)
-            fillPaint.shader = null
+            fillPaint.resetFill()
         }
 
         val anchorX = width * 0.78f
@@ -319,6 +334,8 @@ class DisasterSceneRenderer {
         val baseFunnelColor = 0xFF4A5662.toInt()
         val highlightColor = 0xFFB8C4CF.toInt()
 
+        fillPaint.resetFill()
+        strokePaint.resetStroke(1.6f)
         for (i in 0..rings) {
             val t = i / rings.toFloat() // 0 = haut (large), 1 = bas (fin)
             val y = topY + (bottomY - topY) * t
@@ -338,16 +355,17 @@ class DisasterSceneRenderer {
             // Reflet de rotation
             val rotX = cx + cos(time * 5.5f + i * 0.9f) * rx * 0.35f
             strokePaint.color = NativeSceneRenderer.applyAlpha(highlightColor, 0.16f * severity * alpha)
-            strokePaint.strokeWidth = 1.6f
             canvas.drawArc(
                 rotX - rx * 0.55f, y - ry, rotX + rx * 0.55f, y + ry,
                 20f, 140f, false, strokePaint
             )
         }
+        strokePaint.resetStroke()
 
         // Nuage de poussière discret à la base de l'entonnoir
         val baseX = anchorX - width * 0.05f + sin(time * 2.2f + 5f) * width * 0.015f
         val dustRadius = width * (0.08f + severity * 0.06f)
+        fillPaint.resetFill()
         fillPaint.shader = RadialGradient(
             baseX, bottomY, dustRadius,
             intArrayOf(
@@ -358,7 +376,7 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(baseX, bottomY, dustRadius, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
     }
 
     /** Sol fissuré subtil au bas de l'écran pour les séismes récents. */
@@ -372,6 +390,7 @@ class DisasterSceneRenderer {
     ) {
         val groundTop = height * 0.87f
         val groundColor = if (isNight) 0xFF1E1B1A.toInt() else 0xFF3E352F.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, groundTop - 16f, 0f, height,
             intArrayOf(
@@ -383,13 +402,12 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, groundTop - 16f, width, height, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Fissures minérales nettes mais sobres
         val crackColor = if (isNight) 0xFF0A0908.toInt() else 0xFF1C1612.toInt()
         val glowColor = 0xFFD99A6C.toInt()
-        strokePaint.color = NativeSceneRenderer.applyAlpha(crackColor, (0.48f + severity * 0.34f) * alpha)
-        strokePaint.strokeWidth = 2.0f + severity * 1.8f
+        strokePaint.resetStroke(2.0f + severity * 1.8f)
 
         val cracks = arrayOf(
             floatArrayOf(0.18f, 0.90f, 0.27f, 0.93f, 0.33f, 0.91f, 0.42f, 0.98f),
@@ -405,15 +423,16 @@ class DisasterSceneRenderer {
                 path.lineTo(pts[idx] * width, pts[idx + 1] * height)
                 idx += 2
             }
+            strokePaint.color = NativeSceneRenderer.applyAlpha(crackColor, (0.48f + severity * 0.34f) * alpha)
+            strokePaint.strokeWidth = 2.0f + severity * 1.8f
             canvas.drawPath(path, strokePaint)
 
             // Liseré de poussière claire
             strokePaint.color = NativeSceneRenderer.applyAlpha(glowColor, 0.14f * severity * alpha)
             strokePaint.strokeWidth = 1.1f
             canvas.drawPath(path, strokePaint)
-            strokePaint.color = NativeSceneRenderer.applyAlpha(crackColor, (0.48f + severity * 0.34f) * alpha)
-            strokePaint.strokeWidth = 2.0f + severity * 1.8f
         }
+        strokePaint.resetStroke()
     }
 
     /** Lueur orange à l'horizon, panaches de fumée et quelques braises pour les feux de forêt. */
@@ -428,6 +447,7 @@ class DisasterSceneRenderer {
     ) {
         val pulse = 0.88f + 0.12f * sin(time * 2.1f)
         val glowRadius = width * (0.85f + severity * 0.35f)
+        fillPaint.resetFill()
         fillPaint.shader = RadialGradient(
             width * 0.5f, height * 0.98f, glowRadius,
             intArrayOf(
@@ -439,7 +459,7 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, height * 0.42f, width, height, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Volutes de fumée douce montant de l'horizon
         val smokeCount = 5
@@ -449,6 +469,7 @@ class DisasterSceneRenderer {
             val cy = height * (0.94f - phase * 0.38f)
             val r = width * (0.14f + phase * 0.12f)
             val smokeAlpha = (1f - phase) * (0.14f + severity * 0.12f) * alpha
+            fillPaint.resetFill()
             fillPaint.shader = RadialGradient(
                 cx, cy, r,
                 intArrayOf(
@@ -459,17 +480,20 @@ class DisasterSceneRenderer {
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(cx, cy, r, fillPaint)
-            fillPaint.shader = null
+            fillPaint.resetFill()
         }
 
         // Quelques braises orangées flottantes
         val emberCount = (ParticleEngine.MAX_EMBERS * severity).toInt().coerceIn(5, engine.embers.size)
+        fillPaint.resetFill()
         for (i in 0 until emberCount) {
             val e = engine.embers[i]
+            if (!e.x.isFinite() || !e.y.isFinite()) continue
             val sway = sin(time * e.swayFreq + e.phase) * width * 0.015f
             fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFFFB74D.toInt(), e.alpha * severity * alpha)
             canvas.drawCircle(e.x * width + sway, e.y * height, e.size, fillPaint)
         }
+        fillPaint.resetFill()
     }
 
     /** Spirale nuageuse en rotation et pluie oblique soutenue pour les cyclones / ouragans / typhons. */
@@ -488,7 +512,7 @@ class DisasterSceneRenderer {
         val maxR = min(width, height) * 0.55f
 
         // Bras spiraux translucides
-        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.resetStroke(10f + severity * 8f)
         val arms = 4
         for (arm in 0 until arms) {
             path.reset()
@@ -506,7 +530,6 @@ class DisasterSceneRenderer {
                 0xFFD4E4F2.toInt(),
                 (0.08f + severity * 0.12f) * alpha
             )
-            strokePaint.strokeWidth = 10f + severity * 8f
             canvas.drawPath(path, strokePaint)
         }
 
@@ -517,12 +540,14 @@ class DisasterSceneRenderer {
             strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFD9EEFF.toInt(), (0.28f + severity * 0.28f) * alpha)
             for (i in 0 until dropCount) {
                 val d = engine.rainDrops[i]
+                if (!d.x.isFinite() || !d.y.isFinite()) continue
                 val x1 = d.x * width
                 val y1 = d.y * height
                 strokePaint.strokeWidth = d.thickness * 1.1f
                 canvas.drawLine(x1, y1, x1 + slant * width, y1 + d.length * height * 1.35f, strokePaint)
             }
         }
+        strokePaint.resetStroke()
     }
 
     /** Silhouette volcanique, lueur de lave et panache de fumée/cendres. */
@@ -547,6 +572,7 @@ class DisasterSceneRenderer {
             val px = peakX + windDir * phase * width * 0.42f + sin(time + i) * 10f
             val py = peakY - phase * height * 0.34f
             val pr = width * (0.045f + phase * 0.15f)
+            fillPaint.resetFill()
             fillPaint.shader = RadialGradient(
                 px, py, pr,
                 intArrayOf(
@@ -557,11 +583,12 @@ class DisasterSceneRenderer {
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(px, py, pr, fillPaint)
-            fillPaint.shader = null
+            fillPaint.resetFill()
         }
 
         // Lueur magmatique subtile au sommet/horizon
         val glowR = width * (0.26f + severity * 0.14f)
+        fillPaint.resetFill()
         fillPaint.shader = RadialGradient(
             peakX, peakY, glowR,
             intArrayOf(
@@ -572,7 +599,7 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(peakX, peakY, glowR, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Cône volcanique sobre au loin
         path.reset()
@@ -581,6 +608,7 @@ class DisasterSceneRenderer {
         path.lineTo(peakX + width * 0.045f, peakY)
         path.quadTo(peakX + width * 0.12f, peakY + height * 0.10f, peakX + width * 0.36f, baseY)
         path.close()
+        fillPaint.resetFill()
         fillPaint.color = NativeSceneRenderer.applyAlpha(0xFF231C1B.toInt(), (0.58f + severity * 0.26f) * alpha)
         canvas.drawPath(path, fillPaint)
 
@@ -588,10 +616,12 @@ class DisasterSceneRenderer {
         val count = (16 * severity).toInt().coerceIn(4, engine.embers.size)
         for (i in 0 until count) {
             val e = engine.embers[i]
+            if (!e.x.isFinite() || !e.y.isFinite()) continue
             val col = if (i % 3 == 0) 0xFFFF8A4C.toInt() else 0xFFB0A6A2.toInt()
             fillPaint.color = NativeSceneRenderer.applyAlpha(col, e.alpha * 0.7f * severity * alpha)
             canvas.drawCircle(e.x * width, e.y * height, e.size * 0.85f, fillPaint)
         }
+        fillPaint.resetFill()
     }
 
     /** Couche de neige au sol + flocons légers si la météo n'en affiche pas déjà. */
@@ -619,6 +649,7 @@ class DisasterSceneRenderer {
 
         val topSnow = if (isNight) 0xFF9EB4CE.toInt() else 0xFFF2F7FC.toInt()
         val bottomSnow = if (isNight) 0xFF6B819B.toInt() else 0xFFD4E2F0.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, snowY - 18f, 0f, height,
             intArrayOf(
@@ -629,15 +660,17 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(path, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         if (weatherScene.kind != SceneKind.SNOW) {
             val flakeCount = (30 * severity).toInt().coerceIn(10, engine.snowFlakes.size)
             for (i in 0 until flakeCount) {
                 val f = engine.snowFlakes[i]
+                if (!f.x.isFinite() || !f.y.isFinite()) continue
                 fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, f.alpha * 0.65f * alpha)
                 canvas.drawCircle(f.x * width, f.y * height, f.radius * 0.85f, fillPaint)
             }
+            fillPaint.resetFill()
         }
     }
 
@@ -654,21 +687,23 @@ class DisasterSceneRenderer {
         val iceTop = height * (0.90f - severity * 0.04f)
         val topCol = if (isNight) 0xFF7CA7CC.toInt() else 0xFFC5E6FA.toInt()
         val botCol = if (isNight) 0xFF3E6182.toInt() else 0xFF83B8DB.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
-            0f, iceTop, 0f, height,
+            0f, iceTop - 16f, 0f, height,
             intArrayOf(
+                Color.TRANSPARENT,
                 NativeSceneRenderer.applyAlpha(topCol, (0.40f + severity * 0.25f) * alpha),
                 NativeSceneRenderer.applyAlpha(botCol, (0.65f + severity * 0.20f) * alpha)
             ),
             null,
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, iceTop, width, height, fillPaint)
-        fillPaint.shader = null
+        canvas.drawRect(0f, iceTop - 16f, width, height, fillPaint)
+        fillPaint.resetFill()
 
         // Reflets cristallins glissants
         val sheenCount = 6
-        strokePaint.strokeWidth = 2.5f
+        strokePaint.resetStroke(2.5f)
         for (i in 0 until sheenCount) {
             val progress = ((time * 0.16f + i * 0.19f) % 1f)
             val x = progress * width * 1.2f - width * 0.1f
@@ -677,6 +712,7 @@ class DisasterSceneRenderer {
             strokePaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, (0.22f + severity * 0.24f) * alpha)
             canvas.drawLine(x, y, x + len, y - 6f, strokePaint)
         }
+        strokePaint.resetStroke()
     }
 
     /** Voile de chaleur ondulant à l'horizon pour les alertes canicule. */
@@ -691,6 +727,7 @@ class DisasterSceneRenderer {
     ) {
         val hazeTop = height * (0.66f - severity * 0.08f)
         val warmCol = if (isNight) 0xFFD9783B.toInt() else 0xFFFFB24D.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, hazeTop, 0f, height,
             intArrayOf(
@@ -702,10 +739,10 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, hazeTop, width, height, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         // Rubans ondulants de mirage thermique
-        strokePaint.strokeWidth = 6f + severity * 4f
+        strokePaint.resetStroke(6f + severity * 4f)
         for (i in 0 until 5) {
             val yBase = hazeTop + (height - hazeTop) * (0.20f + i * 0.18f)
             path.reset()
@@ -718,6 +755,7 @@ class DisasterSceneRenderer {
             strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), (0.09f + severity * 0.08f) * alpha)
             canvas.drawPath(path, strokePaint)
         }
+        strokePaint.resetStroke()
     }
 
     /** Sol sec et craquelé pour les alertes sécheresse. */
@@ -732,6 +770,7 @@ class DisasterSceneRenderer {
         val groundTop = height * (0.87f - severity * 0.03f)
         val earthLight = if (isNight) 0xFF5A422B.toInt() else 0xFFB08454.toInt()
         val earthDark = if (isNight) 0xFF332316.toInt() else 0xFF7D5836.toInt()
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, groundTop - 18f, 0f, height,
             intArrayOf(
@@ -743,10 +782,10 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, groundTop - 18f, width, height, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
+        strokePaint.resetStroke(1.8f + severity * 1.1f)
         strokePaint.color = NativeSceneRenderer.applyAlpha(0xFF3A2414.toInt(), (0.34f + severity * 0.30f) * alpha)
-        strokePaint.strokeWidth = 1.8f + severity * 1.1f
         val net = arrayOf(
             floatArrayOf(0.08f, 0.91f, 0.20f, 0.94f, 0.15f, 0.99f),
             floatArrayOf(0.20f, 0.94f, 0.34f, 0.92f, 0.41f, 0.98f),
@@ -764,6 +803,7 @@ class DisasterSceneRenderer {
             }
             canvas.drawPath(path, strokePaint)
         }
+        strokePaint.resetStroke()
     }
 
     /** Versant enneigé et nuage de poudreuse en bas à gauche pour les alertes avalanche. */
@@ -782,6 +822,7 @@ class DisasterSceneRenderer {
         path.quadTo(width * 0.26f, height * 0.84f, width * 0.56f, height)
         path.lineTo(0f, height)
         path.close()
+        fillPaint.resetFill()
         fillPaint.color = NativeSceneRenderer.applyAlpha(ridgeCol, (0.52f + severity * 0.24f) * alpha)
         canvas.drawPath(path, fillPaint)
 
@@ -790,6 +831,7 @@ class DisasterSceneRenderer {
             val cx = width * (0.10f + phase * 0.36f)
             val cy = height * (0.80f + phase * 0.16f)
             val r = width * (0.06f + phase * 0.08f)
+            fillPaint.resetFill()
             fillPaint.shader = RadialGradient(
                 cx, cy, r,
                 intArrayOf(
@@ -800,7 +842,7 @@ class DisasterSceneRenderer {
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(cx, cy, r, fillPaint)
-            fillPaint.shader = null
+            fillPaint.resetFill()
         }
     }
 
@@ -815,7 +857,7 @@ class DisasterSceneRenderer {
         intense: Boolean
     ) {
         val count = if (intense) 6 else 4
-        strokePaint.strokeWidth = 2.0f + severity * 1.4f
+        strokePaint.resetStroke(2.0f + severity * 1.4f)
         for (i in 0 until count) {
             val speed = if (intense) 0.65f else 0.42f
             val progress = (time * speed + i * 0.23f) % 1.4f - 0.2f
@@ -836,6 +878,7 @@ class DisasterSceneRenderer {
             )
             canvas.drawPath(path, strokePaint)
         }
+        strokePaint.resetStroke()
     }
 
     /** Enclume sombre discrète en haut + lueur d'éclair si le ciel n'est pas déjà orageux. */
@@ -849,6 +892,7 @@ class DisasterSceneRenderer {
         alpha: Float
     ) {
         if (weatherScene.kind == SceneKind.THUNDERSTORM) return
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, height * 0.42f,
             intArrayOf(
@@ -859,14 +903,20 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width, height * 0.42f, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         if (engine.lightningAlpha > 0.08f) {
-            fillPaint.color = NativeSceneRenderer.applyAlpha(
-                0xFFE2EEFF.toInt(),
-                engine.lightningAlpha * 0.18f * severity * alpha
+            fillPaint.shader = LinearGradient(
+                0f, 0f, 0f, height * 0.65f,
+                intArrayOf(
+                    NativeSceneRenderer.applyAlpha(0xFFE2EEFF.toInt(), engine.lightningAlpha * 0.18f * severity * alpha),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
             )
-            canvas.drawRect(0f, 0f, width, height * 0.55f, fillPaint)
+            canvas.drawRect(0f, 0f, width, height * 0.65f, fillPaint)
+            fillPaint.resetFill()
         }
     }
 
@@ -882,6 +932,7 @@ class DisasterSceneRenderer {
     ) {
         val hazeColor = if (polluted) 0xFFB8A386.toInt() else 0xFFD9E3EC.toInt()
         val top = height * (0.64f - severity * 0.08f)
+        fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, top, 0f, height,
             intArrayOf(
@@ -893,7 +944,7 @@ class DisasterSceneRenderer {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, top, width, height, fillPaint)
-        fillPaint.shader = null
+        fillPaint.resetFill()
 
         for (i in 0 until 3) {
             val cx = width * (((time * 0.025f + i * 0.38f) % 1.4f) - 0.2f)
@@ -904,6 +955,7 @@ class DisasterSceneRenderer {
             rect.set(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
             canvas.drawOval(rect, fillPaint)
         }
+        fillPaint.resetFill()
     }
 
     private fun buildWavePath(

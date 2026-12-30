@@ -194,28 +194,31 @@ class ParticleEngine(seed: Int = 42) {
         // Nuages
         for (cloud in clouds) {
             cloud.x += cloud.speed * cloudSpeedBoost * windDirX * dt
-            if (cloud.x > 1.38f) cloud.x = -0.38f
-            if (cloud.x < -0.38f) cloud.x = 1.38f
+            if (!cloud.x.isFinite() || cloud.x > 1.38f) cloud.x = -0.38f
+            else if (cloud.x < -0.38f) cloud.x = 1.38f
         }
 
         // Brouillard
         for (band in fogBands) {
             val signedSpeed = band.speed * (0.7f + windFactor * 0.5f)
             band.x += signedSpeed * (if (kotlin.math.abs(rawDirX) > 0.45f) kotlin.math.sign(windDirX) else 1f) * dt
-            if (band.x > 1.25f) band.x = -0.45f
-            if (band.x < -0.55f) band.x = 1.18f
+            if (!band.x.isFinite() || band.x > 1.25f) band.x = -0.45f
+            else if (band.x < -0.55f) band.x = 1.18f
         }
 
         // Pluie
         for (drop in rainDrops) {
             drop.y += drop.speed * dt
             drop.x += drop.speed * windDrift * dt
-            if (drop.y > 1.06f) {
+            if (!drop.y.isFinite() || drop.y > 1.06f) {
                 drop.y = -0.06f
                 drop.x = random.nextFloat() * 1.1f - 0.05f
+            } else if (drop.y < -0.15f) {
+                drop.y = -0.06f
             }
-            if (drop.x > 1.12f) drop.x -= 1.2f
-            if (drop.x < -0.12f) drop.x += 1.2f
+            if (!drop.x.isFinite()) drop.x = random.nextFloat()
+            else if (drop.x > 1.12f) drop.x -= 1.2f
+            else if (drop.x < -0.12f) drop.x += 1.2f
         }
 
         // Neige
@@ -223,39 +226,41 @@ class ParticleEngine(seed: Int = 42) {
             flake.y += flake.speed * dt
             val sway = sin(elapsedSeconds * flake.swayFreq + flake.phase) * flake.swayAmp * dt * 2.2f
             flake.x += sway + windDrift * 0.30f * dt
-            if (flake.y > 1.05f) {
+            if (!flake.y.isFinite() || flake.y > 1.05f) {
                 flake.y = -0.04f
                 flake.x = random.nextFloat()
             }
-            if (flake.x > 1.05f) flake.x -= 1.1f
-            if (flake.x < -0.05f) flake.x += 1.1f
+            if (!flake.x.isFinite()) flake.x = random.nextFloat()
+            else if (flake.x > 1.05f) flake.x -= 1.1f
+            else if (flake.x < -0.05f) flake.x += 1.1f
         }
 
         // Grêle
         for (hail in hailStones) {
             hail.y += hail.speed * dt
             hail.x += hail.speed * windDrift * 0.7f * dt
-            if (hail.y > 1.05f) {
+            if (!hail.y.isFinite() || hail.y > 1.05f) {
                 hail.y = -0.05f
                 hail.x = random.nextFloat()
             }
-            if (hail.x > 1.08f) hail.x -= 1.15f
-            if (hail.x < -0.08f) hail.x += 1.15f
+            if (!hail.x.isFinite()) hail.x = random.nextFloat()
+            else if (hail.x > 1.08f) hail.x -= 1.15f
+            else if (hail.x < -0.08f) hail.x += 1.15f
         }
 
         // Poussière / sable / gouttelettes en suspension
         for (d in dustParticles) {
             d.x += d.speed * (0.6f + windFactor * 0.9f) * windDirX * dt
             d.y += sin(elapsedSeconds * d.swayFreq + d.phase) * 0.025f * dt
-            if (d.x > 1.08f) {
+            if (!d.x.isFinite() || d.x > 1.08f) {
                 d.x = -0.08f
                 d.y = random.nextFloat()
             } else if (d.x < -0.08f) {
                 d.x = 1.08f
                 d.y = random.nextFloat()
             }
-            if (d.y > 1.04f) d.y = 0.04f
-            if (d.y < -0.04f) d.y = 0.96f
+            if (!d.y.isFinite() || d.y > 1.04f) d.y = 0.04f
+            else if (d.y < -0.04f) d.y = 0.96f
         }
 
         // Éclairs occasionnels brefs et aléatoires (fréquence modulée par le type d'orage)
@@ -290,12 +295,13 @@ class ParticleEngine(seed: Int = 42) {
         for (ember in embers) {
             ember.y -= ember.speed * dt
             ember.x += windDrift * 0.08f * dt
-            if (ember.y < 0.44f) {
+            if (!ember.y.isFinite() || ember.y < 0.44f) {
                 ember.y = 0.96f + random.nextFloat() * 0.06f
                 ember.x = random.nextFloat()
             }
-            if (ember.x > 1.05f) ember.x -= 1.1f
-            if (ember.x < -0.05f) ember.x += 1.1f
+            if (!ember.x.isFinite()) ember.x = random.nextFloat()
+            else if (ember.x > 1.05f) ember.x -= 1.1f
+            else if (ember.x < -0.05f) ember.x += 1.1f
         }
 
         // Secousse sismique très brève (0,38 s) et espacée (8 à 13 s), jamais permanente

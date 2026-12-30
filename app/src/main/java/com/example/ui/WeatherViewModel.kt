@@ -21,7 +21,10 @@ import com.example.model.WeatherAlert
 import com.example.model.WeatherUiState
 import com.example.model.WeatherVariant
 import com.example.model.WindSpeedUnit
+import com.example.wallpaper.WallpaperWeatherWorker
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +48,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var isBootstrapped = false
+    private val inFlightCityIds = mutableSetOf<String>()
 
     init {
         refreshPowerSaveState()
@@ -78,11 +83,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     weatherByCityId = cachedStates
                 )
             }
+            isBootstrapped = true
 
             // Rafraîchit la ville active en priorité puis les autres favorites en arrière-plan.
             val active = savedCities.getOrNull(defaultIdx)
             if (active != null) {
-                fetchCityWeather(active, isPullRefresh = false)
+                launch { fetchCityWeather(active, isPullRefresh = false) }
             }
             savedCities.forEachIndexed { idx, city ->
                 if (idx != defaultIdx) {
@@ -98,6 +104,30 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(isPowerSaveMode = powerSave) }
     }
 
+    /**
+     * Vérifie au retour au premier plan si la météo ou les alertes de la ville active sont périmées
+     * (> 20 min) et lance un rafraîchissement silencieux en arrière-plan sans bloquer l'interface.
+     */
+    fun refreshIfStale() {
+        if (!isBootstrapped) return
+        val city = _uiState.value.activeCity
+        val state = _uiState.value.weatherByCityId[city.id]
+        val now = System.currentTimeMillis()
+        if (isCityDataStale(state, now) && city.id !in inFlightCityIds) {
+            viewModelScope.launch {
+                fetchCityWeather(city, isPullRefresh = state?.snapshot != null)
+            }
+        }
+    }
+
+    private fun isCityDataStale(state: CityWeatherState?, nowEpochMillis: Long): Boolean {
+        val snapshot = state?.snapshot ?: return true
+        val alerts = state.alertsCache ?: return true
+        val weatherAge = nowEpochMillis - snapshot.fetchedAtEpochMillis
+        val alertsAge = nowEpochMillis - alerts.fetchedAtEpochMillis
+        return weatherAge > AUTO_REFRESH_MAX_AGE_MS || alertsAge > AUTO_REFRESH_MAX_AGE_MS
+    }
+
     fun hasLocationPermission(): Boolean = locationHelper.hasLocationPermission()
 
     fun onPageSelected(index: Int) {
@@ -106,8 +136,11 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(selectedCityIndex = index) }
         val city = cities[index]
         val state = _uiState.value.weatherByCityId[city.id]
-        if (state?.snapshot == null && state?.isLoading != true) {
-            viewModelScope.launch { fetchCityWeather(city, isPullRefresh = false) }
+        val now = System.currentTimeMillis()
+        if (isCityDataStale(state, now) && state?.isLoading != true && city.id !in inFlightCityIds) {
+            viewModelScope.launch {
+                fetchCityWeather(city, isPullRefresh = state?.snapshot != null)
+            }
         }
     }
 
@@ -127,87 +160,101 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun fetchCityWeather(city: City, isPullRefresh: Boolean) {
-        // Lance la migration douce admin2/admin3 (si absente) puis la récupération des alertes en parallèle
-        viewModelScope.launch {
-            val resolvedCity = if (city.admin2.isNullOrBlank() && !city.isCurrentLocation) {
-                val enriched = repository.enrichCityAdminIfMissing(city)
-                if (enriched != city) {
-                    val updatedList = _uiState.value.cities.map { if (it.id == enriched.id) enriched else it }
-                    repository.saveCities(updatedList)
-                    _uiState.update { state ->
-                        val entry = state.weatherByCityId[enriched.id] ?: CityWeatherState(city = enriched)
-                        state.copy(
-                            cities = updatedList,
-                            weatherByCityId = state.weatherByCityId + (enriched.id to entry.copy(city = enriched))
-                        )
-                    }
-                }
-                enriched
-            } else {
-                city
-            }
-            val alertsCache = repository.fetchAlerts(resolvedCity)
+        if (!inFlightCityIds.add(city.id)) return
+        try {
             _uiState.update { state ->
-                val entry = state.weatherByCityId[resolvedCity.id] ?: CityWeatherState(city = resolvedCity)
+                val currentEntry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
                 state.copy(
-                    weatherByCityId = state.weatherByCityId + (resolvedCity.id to entry.copy(
-                        city = resolvedCity,
-                        alertsCache = alertsCache
+                    weatherByCityId = state.weatherByCityId + (city.id to currentEntry.copy(
+                        city = currentEntry.city,
+                        isLoading = !isPullRefresh && currentEntry.snapshot == null,
+                        errorMessage = null
                     ))
                 )
             }
-        }
 
-        _uiState.update { state ->
-            val currentEntry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
-            state.copy(
-                weatherByCityId = state.weatherByCityId + (city.id to currentEntry.copy(
-                    city = currentEntry.city,
-                    isLoading = !isPullRefresh && currentEntry.snapshot == null,
-                    errorMessage = null
-                ))
-            )
-        }
+            coroutineScope {
+                val alertsDeferred = async {
+                    val resolvedCity = if (city.admin2.isNullOrBlank() && !city.isCurrentLocation) {
+                        val enriched = repository.enrichCityAdminIfMissing(city)
+                        if (enriched != city) {
+                            val updatedList = _uiState.value.cities.map { if (it.id == enriched.id) enriched else it }
+                            repository.saveCities(updatedList)
+                            _uiState.update { state ->
+                                val entry = state.weatherByCityId[enriched.id] ?: CityWeatherState(city = enriched)
+                                state.copy(
+                                    cities = updatedList,
+                                    weatherByCityId = state.weatherByCityId + (enriched.id to entry.copy(city = enriched))
+                                )
+                            }
+                        }
+                        enriched
+                    } else {
+                        city
+                    }
+                    val alertsCache = repository.fetchAlerts(resolvedCity)
+                    _uiState.update { state ->
+                        val entry = state.weatherByCityId[resolvedCity.id] ?: CityWeatherState(city = resolvedCity)
+                        state.copy(
+                            weatherByCityId = state.weatherByCityId + (resolvedCity.id to entry.copy(
+                                city = resolvedCity,
+                                alertsCache = alertsCache
+                            ))
+                        )
+                    }
+                    resolvedCity to alertsCache
+                }
 
-        val updatedEntry = when (val result = repository.fetchWeather(city)) {
-            is WeatherLoadResult.Fresh -> CityWeatherState(
-                city = city,
-                snapshot = result.snapshot,
-                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
-                isLoading = false,
-                isOfflineCached = false,
-                errorMessage = null
-            )
+                val weatherDeferred = async {
+                    repository.fetchWeather(city)
+                }
 
-            is WeatherLoadResult.CachedFallback -> CityWeatherState(
-                city = city,
-                snapshot = result.snapshot,
-                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
-                isLoading = false,
-                isOfflineCached = true,
-                errorMessage = result.errorMessage
-            )
+                val result = weatherDeferred.await()
+                val updatedEntry = when (result) {
+                    is WeatherLoadResult.Fresh -> CityWeatherState(
+                        city = city,
+                        snapshot = result.snapshot,
+                        alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
+                        isLoading = false,
+                        isOfflineCached = false,
+                        errorMessage = null
+                    )
 
-            is WeatherLoadResult.Failure -> CityWeatherState(
-                city = city,
-                snapshot = null,
-                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
-                isLoading = false,
-                isOfflineCached = false,
-                errorMessage = result.errorMessage
-            )
-        }
+                    is WeatherLoadResult.CachedFallback -> CityWeatherState(
+                        city = city,
+                        snapshot = result.snapshot,
+                        alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
+                        isLoading = false,
+                        isOfflineCached = true,
+                        errorMessage = result.errorMessage
+                    )
 
-        _uiState.update { state ->
-            val currentEntry = state.weatherByCityId[city.id]
-            val latestAlerts: CityAlertsCache? = currentEntry?.alertsCache ?: updatedEntry.alertsCache
-            val latestCity = currentEntry?.city ?: city
-            state.copy(
-                weatherByCityId = state.weatherByCityId + (city.id to updatedEntry.copy(
-                    city = latestCity,
-                    alertsCache = latestAlerts
-                ))
-            )
+                    is WeatherLoadResult.Failure -> CityWeatherState(
+                        city = city,
+                        snapshot = null,
+                        alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
+                        isLoading = false,
+                        isOfflineCached = false,
+                        errorMessage = result.errorMessage
+                    )
+                }
+
+                _uiState.update { state ->
+                    val currentEntry = state.weatherByCityId[city.id]
+                    val latestAlerts: CityAlertsCache? = currentEntry?.alertsCache ?: updatedEntry.alertsCache
+                    val latestCity = currentEntry?.city ?: city
+                    state.copy(
+                        weatherByCityId = state.weatherByCityId + (city.id to updatedEntry.copy(
+                            city = latestCity,
+                            alertsCache = latestAlerts
+                        ))
+                    )
+                }
+
+                alertsDeferred.await()
+            }
+        } finally {
+            inFlightCityIds.remove(city.id)
         }
     }
 
@@ -419,6 +466,17 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun setDefaultCity(cityId: String) {
         updatePreferences { it.copy(defaultCityId = cityId) }
+        val state = _uiState.value.weatherByCityId[cityId]
+        val city = _uiState.value.cities.firstOrNull { it.id == cityId }
+        val now = System.currentTimeMillis()
+        if (isCityDataStale(state, now)) {
+            if (city != null && city.id !in inFlightCityIds) {
+                viewModelScope.launch {
+                    fetchCityWeather(city, isPullRefresh = state?.snapshot != null)
+                }
+            }
+            WallpaperWeatherWorker.triggerImmediateIfStale(getApplication())
+        }
     }
 
     fun setAnimationsEnabled(enabled: Boolean) {
@@ -477,5 +535,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(preferences = updated) }
             repository.savePreferences(updated)
         }
+    }
+
+    companion object {
+        const val AUTO_REFRESH_MAX_AGE_MS = WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS
     }
 }

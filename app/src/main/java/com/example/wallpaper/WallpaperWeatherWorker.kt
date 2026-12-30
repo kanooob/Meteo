@@ -19,9 +19,9 @@ import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
- * Tâche périodique différée (WorkManager) rafraîchissant la météo de la ville du fond d'écran
- * toutes les 45 minutes maximum. Réutilise le cache local de l'app s'il est encore récent
- * (< 30 min) afin d'économiser batterie et données mobiles.
+ * Tâche périodique différée (WorkManager) rafraîchissant la météo et les alertes de la ville
+ * du fond d'écran toutes les 30 minutes. Réutilise le cache local de l'app s'il est encore
+ * récent (< 20 min) afin d'économiser batterie et données mobiles.
  */
 class WallpaperWeatherWorker(
     appContext: Context,
@@ -42,7 +42,7 @@ class WallpaperWeatherWorker(
         val store = LocalMeteoStore(applicationContext, client.moshi)
         val targetCity = store.resolveWallpaperCity()
 
-        // Réutilise le cache local de l'app s'il a moins de 30 minutes
+        // Réutilise le cache local de l'app s'il a moins de 20 minutes
         val cached = store.readSnapshot(targetCity.id)
         val cachedAlerts = store.readAlertsCache(targetCity.id)
         val now = System.currentTimeMillis()
@@ -55,6 +55,7 @@ class WallpaperWeatherWorker(
         val alertsClient = AlertsClient()
         var effectiveCity = targetCity
         var weatherOk = weatherFresh
+        var alertsOk = alertsFresh
 
         if (effectiveCity.admin2.isNullOrBlank() && !effectiveCity.isCurrentLocation) {
             runCatching {
@@ -85,25 +86,27 @@ class WallpaperWeatherWorker(
             }
         }
 
-        // Même rythme que la météo : pas de requêtes supplémentaires agressives
+        // Même rythme que la météo : conserve la dernière donnée datée si aucune source n'est joignable
         if (!alertsFresh) {
             runCatching {
                 val freshAlerts = alertsClient.fetchAlertsForCity(effectiveCity, now)
                 if (freshAlerts.anySourceReached || cachedAlerts == null) {
                     store.saveAlertsCache(freshAlerts)
+                    alertsOk = freshAlerts.anySourceReached
                 }
             }
         }
 
-        return if (weatherOk || runAttemptCount >= 2) Result.success() else Result.retry()
+        return if ((weatherOk && alertsOk) || runAttemptCount >= 2) Result.success() else Result.retry()
     }
 
     companion object {
         const val UNIQUE_PERIODIC_WORK = "meteo_wallpaper_weather_refresh"
-        const val FRESH_CACHE_MAX_AGE_MS = 30L * 60L * 1000L // 30 minutes
-        private const val PERIODIC_INTERVAL_MINUTES = 45L
+        const val UNIQUE_IMMEDIATE_WORK = "meteo_wallpaper_immediate_refresh"
+        const val FRESH_CACHE_MAX_AGE_MS = 20L * 60L * 1000L // 20 minutes
+        const val PERIODIC_INTERVAL_MINUTES = 30L
 
-        /** Planifie la mise à jour périodique (45 min, réseau requis, batterie non faible). */
+        /** Planifie la mise à jour périodique (30 min, réseau requis, batterie non faible). */
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -120,12 +123,12 @@ class WallpaperWeatherWorker(
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC_WORK,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }
 
-        /** Déclenche une mise à jour ponctuelle si le cache est expiré (ex. changement de ville). */
+        /** Déclenche une mise à jour ponctuelle unique si le cache est expiré (ex. déverrouillage ou changement de ville). */
         fun triggerImmediateIfStale(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -133,12 +136,18 @@ class WallpaperWeatherWorker(
             val request = OneTimeWorkRequestBuilder<WallpaperWeatherWorker>()
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueue(request)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_IMMEDIATE_WORK,
+                androidx.work.ExistingWorkPolicy.KEEP,
+                request
+            )
         }
 
-        /** Annule la tâche périodique lorsque le fond d'écran animé n'est plus actif. */
+        /** Annule les tâches lorsque le fond d'écran animé n'est plus actif. */
         fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC_WORK)
+            val wm = WorkManager.getInstance(context)
+            wm.cancelUniqueWork(UNIQUE_PERIODIC_WORK)
+            wm.cancelUniqueWork(UNIQUE_IMMEDIATE_WORK)
         }
     }
 }

@@ -35,12 +35,15 @@ import com.example.ui.background.ParticleEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -103,9 +106,14 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeCityName = City.DEFAULT_PAU.name
         private var activeSnapshot: WeatherSnapshot? = null
         private var activeAlertsCache: CityAlertsCache? = null
+        private var activeCityLatitude = City.DEFAULT_PAU.latitude
         private var tempUnit = TemperatureUnit.CELSIUS
         private var wallpaperPrefs = WallpaperPreferences()
         private var activeDemoDisaster: DemoDisasterConfig? = null
+        private var activeDemoWeatherVariant: WeatherVariant? = null
+        private var activeDemoPhenomena: Set<ScenePhenomenon> = emptySet()
+        private var hasReceivedInitialState = false
+        private var visibilityTickerJob: Job? = null
 
         private val powerSaveReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -179,79 +187,127 @@ class MeteoWallpaperService : WallpaperService() {
                         }
                     }
                     .collect { state ->
-                        val previousSnapshot = activeSnapshot
                         activeCityName = state.city.name
+                        activeCityLatitude = state.city.latitude
                         activeSnapshot = state.snapshot
                         activeAlertsCache = state.alertsCache
                         wallpaperPrefs = state.wallpaperPrefs
                         tempUnit = state.tempUnit
                         activeDemoDisaster = state.demoDisaster
+                        activeDemoWeatherVariant = state.demoWeatherVariant
+                        activeDemoPhenomena = state.demoPhenomena
 
                         val now = System.currentTimeMillis()
-                        val realAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
-                        val demoAlertNow = state.demoDisaster?.let {
-                            DemoAlertFactory.build(it, state.city.name, now)
-                        }
-                        val effectiveAlertsNow = AlertUtils.mergeWithDemo(realAlertsNow, demoAlertNow)
-                        val hasWildfireOrSmoke = effectiveAlertsNow.any {
-                            it.phenomenon == AlertPhenomenon.WILDFIRE || it.phenomenon == AlertPhenomenon.AIR_QUALITY
-                        }
-                        val realTimeOfDay = state.snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
-                        val newScene = when {
-                            state.demoWeatherVariant != null -> state.demoWeatherVariant.toDemoScene(
-                                fallbackTimeOfDay = realTimeOfDay,
-                                extraPhenomena = state.demoPhenomena
-                            )
-                            state.snapshot != null -> {
-                                val base = state.snapshot.currentScene(
-                                    nowEpochMillis = now,
-                                    latitude = state.city.latitude,
-                                    hasWildfireOrSmokeAlert = hasWildfireOrSmoke
-                                )
-                                if (state.demoPhenomena.isNotEmpty()) {
-                                    base.copy(phenomena = base.phenomena + state.demoPhenomena)
-                                } else {
-                                    base
-                                }
-                            }
-                            else -> defaultScene().copy(phenomena = state.demoPhenomena)
-                        }
-                        if (newScene.transitionKey != activeScene.transitionKey) {
-                            if ((previousSnapshot != null || state.demoWeatherVariant != null) && shouldAnimate()) {
-                                previousScene = activeScene
-                                transitionProgress = 0f
-                            } else {
-                                previousScene = null
-                                transitionProgress = 1f
-                            }
-                        }
-                        activeScene = newScene
+                        recomputeSceneAndDisaster(now = now, allowCrossfade = true)
+                        hasReceivedInitialState = true
 
-                        val newDisaster = DisasterOverlay.fromAlerts(
-                            activeAlerts = effectiveAlertsNow,
-                            enabled = state.wallpaperPrefs.showDisasterEffects
-                        )
-                        if (newDisaster?.transitionKey != activeDisaster?.transitionKey) {
-                            if (shouldAnimate()) {
-                                previousDisaster = activeDisaster
-                                disasterTransitionProgress = 0f
-                            } else {
-                                previousDisaster = null
-                                disasterTransitionProgress = 1f
-                            }
-                        }
-                        activeDisaster = newDisaster
-
-                        // Si aucun cache pour la ville ou cache trop vieux (> 30 min), déclenche WorkManager
-                        val snapshotAge = state.snapshot?.let { now - it.fetchedAtEpochMillis } ?: Long.MAX_VALUE
-                        if (snapshotAge > WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS && !isPreview) {
-                            WallpaperWeatherWorker.triggerImmediateIfStale(this@MeteoWallpaperService)
-                        }
+                        // Si aucun cache ou cache météo/alertes périmé (> 20 min), rafraîchit via WorkManager
+                        checkStalenessAndRefresh(now)
 
                         updateAnimationLoop()
                         drawSingleFrame()
                     }
             }
+        }
+
+        private fun recomputeSceneAndDisaster(now: Long, allowCrossfade: Boolean) {
+            val realAlertsNow = activeAlertsCache?.activeAlerts(now).orEmpty()
+            val demoAlertNow = activeDemoDisaster?.let {
+                DemoAlertFactory.build(it, activeCityName, now)
+            }
+            val effectiveAlertsNow = AlertUtils.mergeWithDemo(realAlertsNow, demoAlertNow)
+            val hasWildfireOrSmoke = effectiveAlertsNow.any {
+                it.phenomenon == AlertPhenomenon.WILDFIRE || it.phenomenon == AlertPhenomenon.AIR_QUALITY
+            }
+            val realTimeOfDay = activeSnapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
+            val demoVariant = activeDemoWeatherVariant
+            val snap = activeSnapshot
+            val newScene = when {
+                demoVariant != null -> demoVariant.toDemoScene(
+                    fallbackTimeOfDay = realTimeOfDay,
+                    extraPhenomena = activeDemoPhenomena
+                )
+                snap != null -> {
+                    val base = snap.currentScene(
+                        nowEpochMillis = now,
+                        latitude = activeCityLatitude,
+                        hasWildfireOrSmokeAlert = hasWildfireOrSmoke
+                    )
+                    if (activeDemoPhenomena.isNotEmpty()) {
+                        base.copy(phenomena = base.phenomena + activeDemoPhenomena)
+                    } else {
+                        base
+                    }
+                }
+                else -> defaultScene().copy(phenomena = activeDemoPhenomena)
+            }
+
+            val canCrossfade = hasReceivedInitialState && allowCrossfade && isVisible && shouldAnimate()
+            if (newScene.transitionKey != activeScene.transitionKey) {
+                if (canCrossfade) {
+                    previousScene = activeScene
+                    transitionProgress = 0f
+                } else {
+                    previousScene = null
+                    transitionProgress = 1f
+                }
+            }
+            activeScene = newScene
+
+            val newDisaster = DisasterOverlay.fromAlerts(
+                activeAlerts = effectiveAlertsNow,
+                enabled = wallpaperPrefs.showDisasterEffects
+            )
+            if (newDisaster?.transitionKey != activeDisaster?.transitionKey) {
+                if (canCrossfade) {
+                    previousDisaster = activeDisaster
+                    disasterTransitionProgress = 0f
+                } else {
+                    previousDisaster = null
+                    disasterTransitionProgress = 1f
+                }
+            }
+            activeDisaster = newDisaster
+        }
+
+        private fun checkStalenessAndRefresh(now: Long) {
+            if (isPreview) return
+            val snapshotAge = activeSnapshot?.let { now - it.fetchedAtEpochMillis } ?: Long.MAX_VALUE
+            val alertsAge = activeAlertsCache?.let { now - it.fetchedAtEpochMillis } ?: Long.MAX_VALUE
+            if (snapshotAge > WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS ||
+                alertsAge > WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS
+            ) {
+                WallpaperWeatherWorker.triggerImmediateIfStale(this@MeteoWallpaperService)
+            }
+        }
+
+        private fun startVisibilityTicker() {
+            visibilityTickerJob?.cancel()
+            visibilityTickerJob = engineScope.launch {
+                while (isActive && isVisible) {
+                    delay(VISIBILITY_TICK_MS)
+                    if (!isVisible) break
+                    val now = System.currentTimeMillis()
+                    if (hasReceivedInitialState) {
+                        recomputeSceneAndDisaster(now = now, allowCrossfade = true)
+                        checkStalenessAndRefresh(now)
+                        updateAnimationLoop()
+                        drawSingleFrame()
+                    }
+                }
+            }
+        }
+
+        private fun stopVisibilityTicker() {
+            visibilityTickerJob?.cancel()
+            visibilityTickerJob = null
+        }
+
+        private fun snapPendingTransitions() {
+            previousScene = null
+            transitionProgress = 1f
+            previousDisaster = null
+            disasterTransitionProgress = 1f
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder?) {
@@ -274,7 +330,18 @@ class MeteoWallpaperService : WallpaperService() {
             if (visible) {
                 isPowerSaveMode = powerManager?.isPowerSaveMode == true
                 lastFrameNanos = 0L
+                val now = System.currentTimeMillis()
+                if (hasReceivedInitialState) {
+                    // Réévalue immédiatement les alertes expirées / phases solaires au déverrouillage
+                    recomputeSceneAndDisaster(now = now, allowCrossfade = true)
+                    // Si périmé (> 20 min), rafraîchit en arrière-plan tout en gardant la scène affichée
+                    checkStalenessAndRefresh(now)
+                }
+                startVisibilityTicker()
                 drawSingleFrame()
+            } else {
+                stopVisibilityTicker()
+                snapPendingTransitions()
             }
             updateAnimationLoop()
         }
@@ -282,10 +349,12 @@ class MeteoWallpaperService : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
             super.onSurfaceDestroyed(holder)
             surfaceReady = false
+            stopVisibilityTicker()
             stopFrameLoop()
         }
 
         override fun onDestroy() {
+            stopVisibilityTicker()
             stopFrameLoop()
             runCatching { unregisterReceiver(powerSaveReceiver) }
             engineScope.cancel()
@@ -450,5 +519,6 @@ class MeteoWallpaperService : WallpaperService() {
 
     companion object {
         private const val CROSSFADE_DURATION_SECONDS = 1.5f
+        private const val VISIBILITY_TICK_MS = 60_000L
     }
 }

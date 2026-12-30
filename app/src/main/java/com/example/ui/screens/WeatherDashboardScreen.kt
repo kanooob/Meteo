@@ -112,8 +112,11 @@ fun WeatherDashboardScreen(
     onAlertClick: (WeatherAlert) -> Unit,
     onDisableDemo: () -> Unit = {}
 ) {
-    // Horloge légère (1 tick/min) pour expirer automatiquement les alertes et synchroniser lever/coucher du soleil
+    // Horloge légère (1 tick/min + mise à jour immédiate au retour au premier plan) pour expirer les alertes et synchroniser lever/coucher
     var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        nowEpochMillis = System.currentTimeMillis()
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000L)

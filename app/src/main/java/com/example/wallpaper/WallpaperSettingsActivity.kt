@@ -521,7 +521,7 @@ private fun WallpaperSettingsContent(
 
             Spacer(modifier = Modifier.height(18.dp))
             Text(
-                text = "Actualisation météo en arrière-plan toutes les 45 minutes maximum (WorkManager), en réutilisant le cache local s'il est récent.",
+                text = "Actualisation météo et alertes en arrière-plan toutes les 30 minutes (WorkManager) et au déverrouillage si les données ont plus de 20 minutes.",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextTertiaryWhite
             )
