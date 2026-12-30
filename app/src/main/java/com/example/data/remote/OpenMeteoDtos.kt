@@ -8,6 +8,7 @@ data class OpenMeteoForecastDto(
     @Json(name = "latitude") val latitude: Double,
     @Json(name = "longitude") val longitude: Double,
     @Json(name = "timezone") val timezone: String = "auto",
+    @Json(name = "utc_offset_seconds") val utcOffsetSeconds: Int? = null,
     @Json(name = "current") val current: CurrentDto,
     @Json(name = "hourly") val hourly: HourlyDto,
     @Json(name = "daily") val daily: DailyDto

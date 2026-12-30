@@ -17,5 +17,6 @@ data class WallpaperPreferences(
     val cityIdOverride: String? = null,
     val animationsEnabled: Boolean = true,
     val showDiscreetInfo: Boolean = false,
+    val showAlerts: Boolean = true,
     val particleIntensity: ParticleIntensity = ParticleIntensity.NORMAL
 )

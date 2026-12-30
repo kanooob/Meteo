@@ -309,7 +309,7 @@ fun SettingsSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Source : Open-Meteo (sans clé API, sans compte, aucune télémétrie) • Licence MIT",
+                text = "Sources : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, USGS (sans clé API, sans télémétrie) • Licence MIT",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextTertiaryWhite
             )

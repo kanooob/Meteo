@@ -11,9 +11,11 @@ import com.example.data.repository.WeatherLoadResult
 import com.example.data.repository.WeatherRepository
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.CityAlertsCache
 import com.example.model.CityWeatherState
 import com.example.model.SearchUiState
 import com.example.model.TemperatureUnit
+import com.example.model.WeatherAlert
 import com.example.model.WeatherUiState
 import com.example.model.WindSpeedUnit
 import kotlinx.coroutines.Job
@@ -55,9 +57,11 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             // Précharge immédiatement le cache local de chaque ville pour éviter tout écran vide.
             val cachedStates = savedCities.associate { city ->
                 val cached = repository.loadCachedWeather(city.id)
+                val cachedAlerts = repository.loadCachedAlerts(city.id)
                 city.id to CityWeatherState(
                     city = city,
                     snapshot = cached,
+                    alertsCache = cachedAlerts,
                     isLoading = cached == null,
                     isOfflineCached = cached != null
                 )
@@ -120,6 +124,17 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun fetchCityWeather(city: City, isPullRefresh: Boolean) {
+        // Lance la récupération des alertes en parallèle sans retarder l'affichage météo
+        viewModelScope.launch {
+            val alertsCache = repository.fetchAlerts(city)
+            _uiState.update { state ->
+                val entry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
+                state.copy(
+                    weatherByCityId = state.weatherByCityId + (city.id to entry.copy(alertsCache = alertsCache))
+                )
+            }
+        }
+
         _uiState.update { state ->
             val currentEntry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
             state.copy(
@@ -135,6 +150,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             is WeatherLoadResult.Fresh -> CityWeatherState(
                 city = city,
                 snapshot = result.snapshot,
+                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
                 isLoading = false,
                 isOfflineCached = false,
                 errorMessage = null
@@ -143,6 +159,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             is WeatherLoadResult.CachedFallback -> CityWeatherState(
                 city = city,
                 snapshot = result.snapshot,
+                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
                 isLoading = false,
                 isOfflineCached = true,
                 errorMessage = result.errorMessage
@@ -151,6 +168,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             is WeatherLoadResult.Failure -> CityWeatherState(
                 city = city,
                 snapshot = null,
+                alertsCache = _uiState.value.weatherByCityId[city.id]?.alertsCache,
                 isLoading = false,
                 isOfflineCached = false,
                 errorMessage = result.errorMessage
@@ -158,8 +176,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         }
 
         _uiState.update { state ->
+            val latestAlerts: CityAlertsCache? = state.weatherByCityId[city.id]?.alertsCache ?: updatedEntry.alertsCache
             state.copy(
-                weatherByCityId = state.weatherByCityId + (city.id to updatedEntry)
+                weatherByCityId = state.weatherByCityId + (city.id to updatedEntry.copy(alertsCache = latestAlerts))
             )
         }
     }
@@ -360,6 +379,14 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun setAnimationsEnabled(enabled: Boolean) {
         updatePreferences { it.copy(animationsEnabled = enabled) }
+    }
+
+    fun openAlertDetail(alert: WeatherAlert) {
+        _uiState.update { it.copy(selectedAlertForDetail = alert) }
+    }
+
+    fun closeAlertDetail() {
+        _uiState.update { it.copy(selectedAlertForDetail = null) }
     }
 
     fun dismissBanner() {

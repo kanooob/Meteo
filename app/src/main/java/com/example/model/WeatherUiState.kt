@@ -6,6 +6,7 @@ package com.example.model
 data class CityWeatherState(
     val city: City,
     val snapshot: WeatherSnapshot? = null,
+    val alertsCache: CityAlertsCache? = null,
     val isLoading: Boolean = false,
     val isOfflineCached: Boolean = false,
     val errorMessage: String? = null
@@ -36,7 +37,8 @@ data class WeatherUiState(
     val searchState: SearchUiState = SearchUiState(),
     val isSearchSheetOpen: Boolean = false,
     val isFavoritesSheetOpen: Boolean = false,
-    val isSettingsSheetOpen: Boolean = false
+    val isSettingsSheetOpen: Boolean = false,
+    val selectedAlertForDetail: WeatherAlert? = null
 ) {
     val activeCity: City
         get() = cities.getOrNull(selectedCityIndex) ?: cities.firstOrNull() ?: City.DEFAULT_PAU

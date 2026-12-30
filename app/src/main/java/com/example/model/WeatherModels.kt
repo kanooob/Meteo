@@ -9,37 +9,34 @@ import com.squareup.moshi.JsonClass
 data class WeatherSnapshot(
     val cityId: String,
     val timezone: String,
+    val utcOffsetSeconds: Int? = null,
     val fetchedAtEpochMillis: Long,
     val current: CurrentWeather,
     val hourly: List<HourlyForecast>,
     val daily: List<DailyForecast>
 ) {
-    fun currentTimeOfDay(): TimeOfDay {
-        val today = daily.firstOrNull()
-        return WeatherSceneSelector.computeTimeOfDay(
-            currentIso = current.timeIso,
-            sunriseIso = today?.sunriseIso,
-            sunsetIso = today?.sunsetIso,
-            fallbackIsDay = current.isDay
+    fun sunStatus(nowEpochMillis: Long = System.currentTimeMillis()): SunStatus {
+        return SunCalculator.computeStatus(
+            snapshot = this,
+            nowEpochMillis = nowEpochMillis
         )
     }
 
-    fun currentScene(): WeatherScene {
+    fun currentTimeOfDay(nowEpochMillis: Long = System.currentTimeMillis()): TimeOfDay {
+        return sunStatus(nowEpochMillis).timeOfDay
+    }
+
+    fun currentScene(nowEpochMillis: Long = System.currentTimeMillis()): WeatherScene {
         return WeatherSceneSelector.selectScene(
             weatherCode = current.weatherCode,
-            timeOfDay = currentTimeOfDay(),
+            timeOfDay = currentTimeOfDay(nowEpochMillis),
             windSpeedKmh = current.windSpeedKmh,
             windDirectionDeg = current.windDirectionDeg
         )
     }
 
-    fun sunProgress(): Float {
-        val today = daily.firstOrNull()
-        return WeatherSceneSelector.computeSunProgress(
-            currentIso = current.timeIso,
-            sunriseIso = today?.sunriseIso,
-            sunsetIso = today?.sunsetIso
-        )
+    fun sunProgress(nowEpochMillis: Long = System.currentTimeMillis()): Float {
+        return sunStatus(nowEpochMillis).progress
     }
 }
 

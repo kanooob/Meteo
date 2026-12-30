@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.local.LocalMeteoStore
+import com.example.data.remote.AlertsClient
 import com.example.data.remote.OpenMeteoClient
 import com.example.data.remote.OpenMeteoMapper
 import java.util.concurrent.TimeUnit
@@ -42,26 +43,44 @@ class WallpaperWeatherWorker(
 
         // Réutilise le cache local de l'app s'il a moins de 30 minutes
         val cached = store.readSnapshot(targetCity.id)
+        val cachedAlerts = store.readAlertsCache(targetCity.id)
         val now = System.currentTimeMillis()
-        if (cached != null && (now - cached.fetchedAtEpochMillis) < FRESH_CACHE_MAX_AGE_MS) {
+        val weatherFresh = cached != null && (now - cached.fetchedAtEpochMillis) < FRESH_CACHE_MAX_AGE_MS
+        val alertsFresh = cachedAlerts != null && (now - cachedAlerts.fetchedAtEpochMillis) < FRESH_CACHE_MAX_AGE_MS
+        if (weatherFresh && alertsFresh) {
             return Result.success()
         }
 
-        return try {
-            val dto = client.forecastApi.getForecast(
-                latitude = targetCity.latitude,
-                longitude = targetCity.longitude
-            )
-            val snapshot = OpenMeteoMapper.toSnapshot(
-                cityId = targetCity.id,
-                dto = dto,
-                fetchedAtEpochMillis = now
-            )
-            store.saveSnapshot(snapshot)
-            Result.success()
-        } catch (_: Exception) {
-            if (runAttemptCount < 2) Result.retry() else Result.success()
+        val alertsClient = AlertsClient()
+        var weatherOk = weatherFresh
+
+        if (!weatherFresh) {
+            runCatching {
+                val dto = client.forecastApi.getForecast(
+                    latitude = targetCity.latitude,
+                    longitude = targetCity.longitude
+                )
+                val snapshot = OpenMeteoMapper.toSnapshot(
+                    cityId = targetCity.id,
+                    dto = dto,
+                    fetchedAtEpochMillis = now
+                )
+                store.saveSnapshot(snapshot)
+                weatherOk = true
+            }
         }
+
+        // Même rythme que la météo : pas de requêtes supplémentaires agressives
+        if (!alertsFresh) {
+            runCatching {
+                val freshAlerts = alertsClient.fetchAlertsForCity(targetCity, now)
+                if (freshAlerts.anySourceReached || cachedAlerts == null) {
+                    store.saveAlertsCache(freshAlerts)
+                }
+            }
+        }
+
+        return if (weatherOk || runAttemptCount >= 2) Result.success() else Result.retry()
     }
 
     companion object {

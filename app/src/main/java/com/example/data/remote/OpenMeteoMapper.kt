@@ -81,6 +81,7 @@ object OpenMeteoMapper {
         return WeatherSnapshot(
             cityId = cityId,
             timezone = dto.timezone,
+            utcOffsetSeconds = dto.utcOffsetSeconds,
             fetchedAtEpochMillis = fetchedAtEpochMillis,
             current = current,
             hourly = hourly48,

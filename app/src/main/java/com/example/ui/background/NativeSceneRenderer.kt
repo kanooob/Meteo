@@ -203,6 +203,72 @@ class NativeSceneRenderer {
         canvas.drawText(subText, width * 0.5f, topY + 26f * density, overlaySubPaint)
     }
 
+    /**
+     * Dessine une pastille d'alerte discrète (couleur du niveau + phénomène en petit)
+     * sur le fond d'écran animé sans gêner les icônes de l'écran d'accueil.
+     */
+    fun drawDiscreetAlertBadge(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        severityColorArgb: Int,
+        labelText: String,
+        belowDiscreetInfo: Boolean
+    ) {
+        if (width <= 0f || height <= 0f || labelText.isBlank()) return
+        val density = min(width, height) / 360f
+        val textSize = (11.5f * density).coerceIn(13f, 38f)
+
+        overlaySubPaint.textSize = textSize
+        overlaySubPaint.textAlign = Paint.Align.LEFT
+        overlaySubPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        overlaySubPaint.clearShadowLayer()
+
+        val textWidth = overlaySubPaint.measureText(labelText)
+        val dotRadius = textSize * 0.34f
+        val hPad = textSize * 0.95f
+        val gap = textSize * 0.55f
+        val pillWidth = hPad + dotRadius * 2f + gap + textWidth + hPad
+        val pillHeight = textSize * 2.0f
+
+        val centerY = if (belowDiscreetInfo) {
+            height * 0.145f + 56f * density
+        } else {
+            height * 0.092f
+        }
+        val left = (width - pillWidth) * 0.5f
+        val top = centerY - pillHeight * 0.5f
+        val cornerRadius = pillHeight * 0.5f
+
+        scratchRect.set(left, top, left + pillWidth, top + pillHeight)
+
+        // Fond sombre translucide discret
+        fillPaint.color = applyAlpha(0xFF0A101E.toInt(), 0.58f)
+        canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, fillPaint)
+
+        // Fin contour coloré au niveau de gravité
+        strokePaint.color = applyAlpha(severityColorArgb, 0.85f)
+        strokePaint.strokeWidth = (1.1f * density).coerceIn(1.5f, 4f)
+        canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, strokePaint)
+
+        // Pastille de gravité
+        val dotCx = left + hPad + dotRadius
+        val dotCy = centerY
+        fillPaint.color = severityColorArgb
+        canvas.drawCircle(dotCx, dotCy, dotRadius, fillPaint)
+
+        // Libellé court
+        val textX = dotCx + dotRadius + gap
+        val fm = overlaySubPaint.fontMetrics
+        val textBaseline = centerY - (fm.ascent + fm.descent) * 0.5f
+        overlaySubPaint.color = applyAlpha(Color.WHITE, 0.94f)
+        canvas.drawText(labelText, textX, textBaseline, overlaySubPaint)
+
+        // Restaure l'alignement par défaut pour les autres textes overlay
+        overlaySubPaint.textAlign = Paint.Align.CENTER
+        overlaySubPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+
     private fun drawScene(
         canvas: Canvas,
         width: Float,

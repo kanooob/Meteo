@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -37,6 +38,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.SunPhase
+import com.example.model.SunStatus
+import com.example.model.TimeOfDay
 import com.example.model.WeatherFormatter
 import com.example.model.WeatherSnapshot
 import com.example.model.WindSpeedUnit
@@ -61,6 +65,7 @@ import kotlin.math.sin
 fun WeatherDetailGrid(
     snapshot: WeatherSnapshot,
     windUnit: WindSpeedUnit,
+    nowEpochMillis: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier
 ) {
     val current = snapshot.current
@@ -109,9 +114,7 @@ fun WeatherDetailGrid(
                     .fillMaxHeight()
             )
             SunArcTile(
-                sunriseIso = today?.sunriseIso,
-                sunsetIso = today?.sunsetIso,
-                progress = snapshot.sunProgress(),
+                sunStatus = snapshot.sunStatus(nowEpochMillis),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -296,13 +299,25 @@ private fun UvTile(uvIndexMax: Double, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SunArcTile(
-    sunriseIso: String?,
-    sunsetIso: String?,
-    progress: Float,
+    sunStatus: SunStatus,
     modifier: Modifier = Modifier
 ) {
-    val sunriseLabel = sunriseIso?.let { WeatherFormatter.formatHourLabel(it) } ?: "--:--"
-    val sunsetLabel = sunsetIso?.let { WeatherFormatter.formatHourLabel(it) } ?: "--:--"
+    val isNightOrOutsideDay = sunStatus.phase == SunPhase.BEFORE_SUNRISE ||
+        sunStatus.phase == SunPhase.AFTER_SUNSET
+    val statusCaption = when {
+        sunStatus.phase == SunPhase.UNAVAILABLE -> "Données solaires indisponibles"
+        sunStatus.phase == SunPhase.BEFORE_SUNRISE && sunStatus.timeOfDay == TimeOfDay.DAWN ->
+            "Aube • Lever ${sunStatus.nextSunriseLabel ?: sunStatus.sunriseLabel}"
+        sunStatus.phase == SunPhase.BEFORE_SUNRISE ->
+            "Nuit • Lever ${sunStatus.nextSunriseLabel ?: sunStatus.sunriseLabel}"
+        sunStatus.phase == SunPhase.AFTER_SUNSET && sunStatus.timeOfDay == TimeOfDay.DUSK ->
+            "Crépuscule • Lever ${sunStatus.nextSunriseLabel ?: "--:--"}"
+        sunStatus.phase == SunPhase.AFTER_SUNSET ->
+            "Nuit • Prochain lever ${sunStatus.nextSunriseLabel ?: "--:--"}"
+        sunStatus.isDifferentFromDeviceTimezone ->
+            "${sunStatus.cityLocalTimeLabel} (${sunStatus.timezoneOffsetLabel})"
+        else -> "Jour en cours"
+    }
 
     GlassCard(modifier = modifier, contentPadding = 16.dp) {
         TileHeader(icon = Icons.Rounded.WbTwilight, title = stringResource(R.string.tile_sun))
@@ -314,9 +329,9 @@ private fun SunArcTile(
         ) {
             val w = size.width
             val h = size.height
-            val horizonY = h * 0.80f
+            val horizonY = h * 0.78f
             val arcRadiusX = w * 0.42f
-            val arcRadiusY = h * 0.66f
+            val arcRadiusY = h * 0.62f
             val centerX = w * 0.5f
 
             // Ligne d'horizon
@@ -328,7 +343,7 @@ private fun SunArcTile(
                 cap = StrokeCap.Round
             )
 
-            // Arc complet
+            // Arc complet (pointillé discret la nuit, plein le jour)
             val arcPath = Path().apply {
                 val steps = 36
                 for (i in 0..steps) {
@@ -339,47 +354,85 @@ private fun SunArcTile(
                     if (i == 0) moveTo(x, y) else lineTo(x, y)
                 }
             }
-            drawPath(
-                path = arcPath,
-                color = Color.White.copy(alpha = 0.28f),
-                style = Stroke(width = 3f, cap = StrokeCap.Round)
-            )
-
-            // Arc parcouru
-            val clamped = progress.coerceIn(0f, 1f)
-            val sunAngle = PI * (1.0 - clamped)
-            val sunX = centerX + cos(sunAngle).toFloat() * arcRadiusX
-            val sunY = horizonY - sin(sunAngle).toFloat() * arcRadiusY
-
-            val progressPath = Path().apply {
-                val steps = 24
-                for (i in 0..steps) {
-                    val t = (i / steps.toFloat()) * clamped
-                    val angle = PI * (1.0 - t)
-                    val x = centerX + cos(angle).toFloat() * arcRadiusX
-                    val y = horizonY - sin(angle).toFloat() * arcRadiusY
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
-                }
+            val dashEffect = if (isNightOrOutsideDay) {
+                PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+            } else {
+                null
             }
             drawPath(
-                path = progressPath,
-                color = SunGold,
-                style = Stroke(width = 4f, cap = StrokeCap.Round)
+                path = arcPath,
+                color = Color.White.copy(alpha = if (isNightOrOutsideDay) 0.20f else 0.28f),
+                style = Stroke(width = 3f, cap = StrokeCap.Round, pathEffect = dashEffect)
             )
 
-            // Halo et disque solaire sur l'arc
-            drawCircle(
-                color = SunGold.copy(alpha = 0.32f),
-                radius = 12f,
-                center = Offset(sunX, sunY)
-            )
-            drawCircle(
-                color = Color(0xFFFFF6D1),
-                radius = 6f,
-                center = Offset(sunX, sunY)
-            )
+            when (sunStatus.phase) {
+                SunPhase.DAYLIGHT -> {
+                    val clamped = sunStatus.progress.coerceIn(0f, 1f)
+                    val sunAngle = PI * (1.0 - clamped)
+                    val sunX = centerX + cos(sunAngle).toFloat() * arcRadiusX
+                    val sunY = horizonY - sin(sunAngle).toFloat() * arcRadiusY
+
+                    val progressPath = Path().apply {
+                        val steps = 24
+                        for (i in 0..steps) {
+                            val t = (i / steps.toFloat()) * clamped
+                            val angle = PI * (1.0 - t)
+                            val x = centerX + cos(angle).toFloat() * arcRadiusX
+                            val y = horizonY - sin(angle).toFloat() * arcRadiusY
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                    }
+                    drawPath(
+                        path = progressPath,
+                        color = SunGold,
+                        style = Stroke(width = 4f, cap = StrokeCap.Round)
+                    )
+                    drawCircle(
+                        color = SunGold.copy(alpha = 0.34f),
+                        radius = 12f,
+                        center = Offset(sunX, sunY)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFF6D1),
+                        radius = 6f,
+                        center = Offset(sunX, sunY)
+                    )
+                }
+
+                SunPhase.BEFORE_SUNRISE, SunPhase.AFTER_SUNSET -> {
+                    // Indicateur discret sous l'horizon (aucun soleil de jour affiché la nuit)
+                    val markerX = if (sunStatus.phase == SunPhase.BEFORE_SUNRISE) {
+                        centerX - arcRadiusX
+                    } else {
+                        centerX + arcRadiusX
+                    }
+                    val markerY = horizonY + 8f
+                    val glowColor = when (sunStatus.timeOfDay) {
+                        TimeOfDay.DAWN, TimeOfDay.DUSK -> Color(0xFFFFA56B)
+                        else -> Color(0xFF9DB9E8)
+                    }
+                    drawCircle(
+                        color = glowColor.copy(alpha = 0.28f),
+                        radius = 10f,
+                        center = Offset(markerX, markerY)
+                    )
+                    drawCircle(
+                        color = glowColor,
+                        radius = 4.5f,
+                        center = Offset(markerX, markerY)
+                    )
+                }
+
+                SunPhase.UNAVAILABLE -> Unit
+            }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = statusCaption,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isNightOrOutsideDay) TextSecondaryWhite else TextTertiaryWhite,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
@@ -391,7 +444,7 @@ private fun SunArcTile(
                     color = TextTertiaryWhite
                 )
                 Text(
-                    text = sunriseLabel,
+                    text = sunStatus.sunriseLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
@@ -404,7 +457,7 @@ private fun SunArcTile(
                     color = TextTertiaryWhite
                 )
                 Text(
-                    text = sunsetLabel,
+                    text = sunStatus.sunsetLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White

@@ -67,6 +67,7 @@ import com.example.model.CityWeatherState
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
+import com.example.model.WeatherAlert
 import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
@@ -74,6 +75,7 @@ import com.example.model.WeatherUiState
 import com.example.model.WindSpeedUnit
 import com.example.model.WmoWeather
 import com.example.ui.background.DynamicWeatherBackground
+import com.example.ui.components.AlertBannerStack
 import com.example.ui.components.DailyForecastCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.HourlyForecastCard
@@ -83,7 +85,11 @@ import com.example.ui.theme.MeteoPrimary
 import com.example.ui.theme.RainAccent
 import com.example.ui.theme.TextSecondaryWhite
 import com.example.ui.theme.TextTertiaryWhite
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,11 +102,21 @@ fun WeatherDashboardScreen(
     onSearchClick: () -> Unit,
     onFavoritesClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    onDismissBanner: () -> Unit
+    onDismissBanner: () -> Unit,
+    onAlertClick: (WeatherAlert) -> Unit
 ) {
+    // Horloge légère (1 tick/min) pour expirer automatiquement les alertes et synchroniser lever/coucher du soleil
+    var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowEpochMillis = System.currentTimeMillis()
+        }
+    }
+
     val activeSnapshot = uiState.activeWeather.snapshot
-    val activeScene = remember(activeSnapshot) {
-        activeSnapshot?.currentScene() ?: WeatherScene(
+    val activeScene = remember(activeSnapshot, nowEpochMillis / 60_000L) {
+        activeSnapshot?.currentScene(nowEpochMillis) ?: WeatherScene(
             kind = SceneKind.CLEAR_DAY,
             timeOfDay = TimeOfDay.DAY,
             intensity = 0,
@@ -108,6 +124,9 @@ fun WeatherDashboardScreen(
             windDirectionDeg = 0.0,
             cloudCoverage = 0.1f
         )
+    }
+    val activeAlerts = remember(uiState.activeWeather.alertsCache, nowEpochMillis) {
+        uiState.activeWeather.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
     }
 
     val pagerState = rememberPagerState(
@@ -190,6 +209,20 @@ fun WeatherDashboardScreen(
                 }
             }
 
+            // Bandeau d'alertes météo / catastrophes officielles bien visible en haut de l'écran principal
+            AnimatedVisibility(
+                visible = activeAlerts.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                AlertBannerStack(
+                    alerts = activeAlerts,
+                    timezoneId = activeSnapshot?.timezone,
+                    utcOffsetSeconds = activeSnapshot?.utcOffsetSeconds,
+                    onAlertClick = onAlertClick
+                )
+            }
+
             // Carrousel horizontal des villes favorites avec pull-to-refresh
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
@@ -206,6 +239,7 @@ fun WeatherDashboardScreen(
                         cityState = cityState,
                         tempUnit = uiState.preferences.temperatureUnit,
                         windUnit = uiState.preferences.windSpeedUnit,
+                        nowEpochMillis = nowEpochMillis,
                         onRetry = { onRetryCity(city) }
                     )
                 }
@@ -315,6 +349,7 @@ private fun CityWeatherPage(
     cityState: CityWeatherState,
     tempUnit: TemperatureUnit,
     windUnit: WindSpeedUnit,
+    nowEpochMillis: Long,
     onRetry: () -> Unit
 ) {
     val snapshot = cityState.snapshot
@@ -357,12 +392,13 @@ private fun CityWeatherPage(
                     item(key = "details_${cityState.city.id}") {
                         WeatherDetailGrid(
                             snapshot = snapshot,
-                            windUnit = windUnit
+                            windUnit = windUnit,
+                            nowEpochMillis = nowEpochMillis
                         )
                     }
                     item(key = "attribution_${cityState.city.id}") {
                         Text(
-                            text = "Données météo : Open-Meteo (api.open-meteo.com)",
+                            text = "Météo : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, USGS",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextTertiaryWhite,
                             textAlign = TextAlign.Center,

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.CityAlertsCache
 import com.example.model.ParticleIntensity
 import com.example.model.TemperatureUnit
 import com.example.model.WallpaperPreferences
@@ -43,13 +44,16 @@ class LocalMeteoStore(
     private val wpCityOverrideKey = stringPreferencesKey("wp_city_override")
     private val wpAnimationsEnabledKey = booleanPreferencesKey("wp_animations_enabled")
     private val wpShowInfoKey = booleanPreferencesKey("wp_show_discreet_info")
+    private val wpShowAlertsKey = booleanPreferencesKey("wp_show_alerts")
     private val wpParticleIntensityKey = stringPreferencesKey("wp_particle_intensity")
 
     private val cachePrefix = "weather_cache_"
+    private val alertsCachePrefix = "alerts_cache_"
 
     private val citiesListType = Types.newParameterizedType(List::class.java, City::class.java)
     private val citiesAdapter = moshi.adapter<List<City>>(citiesListType)
     private val snapshotAdapter = moshi.adapter(WeatherSnapshot::class.java)
+    private val alertsCacheAdapter = moshi.adapter(CityAlertsCache::class.java)
 
     val preferencesFlow: Flow<AppPreferences> = context.meteoDataStore.data.map { prefs ->
         val tempUnit = prefs[tempUnitKey]?.let {
@@ -77,6 +81,7 @@ class LocalMeteoStore(
             cityIdOverride = prefs[wpCityOverrideKey]?.takeIf { it.isNotBlank() },
             animationsEnabled = prefs[wpAnimationsEnabledKey] ?: true,
             showDiscreetInfo = prefs[wpShowInfoKey] ?: false,
+            showAlerts = prefs[wpShowAlertsKey] ?: true,
             particleIntensity = intensity
         )
     }
@@ -105,6 +110,7 @@ class LocalMeteoStore(
             }
             prefs[wpAnimationsEnabledKey] = preferences.animationsEnabled
             prefs[wpShowInfoKey] = preferences.showDiscreetInfo
+            prefs[wpShowAlertsKey] = preferences.showAlerts
             prefs[wpParticleIntensityKey] = preferences.particleIntensity.name
         }
     }
@@ -138,10 +144,34 @@ class LocalMeteoStore(
         }
     }
 
-    suspend fun removeSnapshot(cityId: String) {
-        val key = stringPreferencesKey("$cachePrefix$cityId")
+    suspend fun saveAlertsCache(cache: CityAlertsCache) {
+        val key = stringPreferencesKey("$alertsCachePrefix${cache.cityId}")
         context.meteoDataStore.edit { prefs ->
-            prefs.remove(key)
+            prefs[key] = alertsCacheAdapter.toJson(cache)
+        }
+    }
+
+    suspend fun readAlertsCache(cityId: String): CityAlertsCache? {
+        val key = stringPreferencesKey("$alertsCachePrefix$cityId")
+        val raw = context.meteoDataStore.data.first()[key] ?: return null
+        return runCatching { alertsCacheAdapter.fromJson(raw) }.getOrNull()
+    }
+
+    /** Flux réactif des alertes en cache pour [cityId]. */
+    fun alertsCacheFlow(cityId: String): Flow<CityAlertsCache?> {
+        val key = stringPreferencesKey("$alertsCachePrefix$cityId")
+        return context.meteoDataStore.data.map { prefs ->
+            val raw = prefs[key] ?: return@map null
+            runCatching { alertsCacheAdapter.fromJson(raw) }.getOrNull()
+        }
+    }
+
+    suspend fun removeSnapshot(cityId: String) {
+        val weatherKey = stringPreferencesKey("$cachePrefix$cityId")
+        val alertsKey = stringPreferencesKey("$alertsCachePrefix$cityId")
+        context.meteoDataStore.edit { prefs ->
+            prefs.remove(weatherKey)
+            prefs.remove(alertsKey)
         }
     }
 

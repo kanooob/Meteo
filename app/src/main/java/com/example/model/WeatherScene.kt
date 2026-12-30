@@ -2,7 +2,6 @@ package com.example.model
 
 import java.time.Duration
 import java.time.LocalDateTime
-import java.time.format.DateTimeParseException
 
 /**
  * Moment de la journée calculé depuis le lever et le coucher du soleil locaux de la ville.
@@ -67,7 +66,7 @@ object WeatherSceneSelector {
         val current = parseIsoLocal(currentIso) ?: return if (fallbackIsDay) TimeOfDay.DAY else TimeOfDay.NIGHT
         val sunrise = sunriseIso?.let(::parseIsoLocal)
         val sunset = sunsetIso?.let(::parseIsoLocal)
-        if (sunrise == null || sunset == null) {
+        if (sunrise == null || sunset == null || !sunset.isAfter(sunrise)) {
             return if (fallbackIsDay) TimeOfDay.DAY else TimeOfDay.NIGHT
         }
 
@@ -86,7 +85,6 @@ object WeatherSceneSelector {
 
     /**
      * Calcule la progression du soleil entre lever (0f) et coucher (1f).
-     * Retourne null si hors plage de parsing.
      */
     fun computeSunProgress(
         currentIso: String,
@@ -96,9 +94,10 @@ object WeatherSceneSelector {
         val current = parseIsoLocal(currentIso) ?: return 0.5f
         val sunrise = sunriseIso?.let(::parseIsoLocal) ?: return 0.5f
         val sunset = sunsetIso?.let(::parseIsoLocal) ?: return 0.5f
-        val totalMinutes = Duration.between(sunrise, sunset).toMinutes().coerceAtLeast(1L).toFloat()
-        val elapsedMinutes = Duration.between(sunrise, current).toMinutes().toFloat()
-        return (elapsedMinutes / totalMinutes).coerceIn(0f, 1f)
+        if (!sunset.isAfter(sunrise)) return 0.5f
+        val totalSeconds = Duration.between(sunrise, sunset).seconds.coerceAtLeast(1L).toFloat()
+        val elapsedSeconds = Duration.between(sunrise, current).seconds.toFloat()
+        return (elapsedSeconds / totalSeconds).coerceIn(0f, 1f)
     }
 
     fun selectScene(
@@ -155,12 +154,5 @@ object WeatherSceneSelector {
         )
     }
 
-    fun parseIsoLocal(iso: String): LocalDateTime? {
-        return try {
-            val cleaned = if (iso.length >= 16) iso.substring(0, 16) else iso
-            LocalDateTime.parse(cleaned)
-        } catch (_: DateTimeParseException) {
-            null
-        }
-    }
+    fun parseIsoLocal(iso: String): LocalDateTime? = SunCalculator.parseLocalDateTime(iso)
 }

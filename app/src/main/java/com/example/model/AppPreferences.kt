@@ -42,7 +42,11 @@ object WeatherFormatter {
         }
     }
 
-    fun formatHourLabel(isoTime: String): String {
+    fun formatHourLabel(isoTime: String, timezoneId: String? = null, utcOffsetSeconds: Int? = null): String {
+        if (!timezoneId.isNullOrBlank()) {
+            val zone = SunCalculator.resolveZoneId(timezoneId, utcOffsetSeconds)
+            return SunCalculator.formatHourInZone(isoTime, zone)
+        }
         return if (isoTime.length >= 16) isoTime.substring(11, 16) else isoTime
     }
 

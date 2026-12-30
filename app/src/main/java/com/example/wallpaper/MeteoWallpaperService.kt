@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
 import com.example.model.City
+import com.example.model.CityAlertsCache
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
@@ -50,6 +51,7 @@ class MeteoWallpaperService : WallpaperService() {
     private data class WallpaperRenderState(
         val city: City,
         val snapshot: WeatherSnapshot?,
+        val alertsCache: CityAlertsCache?,
         val wallpaperPrefs: WallpaperPreferences,
         val tempUnit: TemperatureUnit
     )
@@ -78,6 +80,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var transitionProgress = 1f
         private var activeCityName = City.DEFAULT_PAU.name
         private var activeSnapshot: WeatherSnapshot? = null
+        private var activeAlertsCache: CityAlertsCache? = null
         private var tempUnit = TemperatureUnit.CELSIUS
         private var wallpaperPrefs = WallpaperPreferences()
 
@@ -129,18 +132,22 @@ class MeteoWallpaperService : WallpaperService() {
             engineScope.launch {
                 resolvedCityFlow
                     .flatMapLatest { (city, wpPrefs, unit) ->
-                        store.snapshotFlow(city.id).map { snapshot ->
-                            WallpaperRenderState(city, snapshot, wpPrefs, unit)
+                        combine(
+                            store.snapshotFlow(city.id),
+                            store.alertsCacheFlow(city.id)
+                        ) { snapshot, alertsCache ->
+                            WallpaperRenderState(city, snapshot, alertsCache, wpPrefs, unit)
                         }
                     }
                     .collect { state ->
                         val previousSnapshot = activeSnapshot
                         activeCityName = state.city.name
                         activeSnapshot = state.snapshot
+                        activeAlertsCache = state.alertsCache
                         wallpaperPrefs = state.wallpaperPrefs
                         tempUnit = state.tempUnit
 
-                        val newScene = state.snapshot?.currentScene() ?: defaultScene()
+                        val newScene = state.snapshot?.currentScene(System.currentTimeMillis()) ?: defaultScene()
                         if (newScene.transitionKey != activeScene.transitionKey) {
                             if (previousSnapshot != null && shouldAnimate()) {
                                 previousScene = activeScene
@@ -292,6 +299,24 @@ class MeteoWallpaperService : WallpaperService() {
                                 temperatureText = tempLabel,
                                 conditionText = condLabel,
                                 cityText = activeCityName
+                            )
+                        }
+                    }
+
+                    // Indicateur discret d'alerte météo active (activé par défaut)
+                    if (wallpaperPrefs.showAlerts) {
+                        val activeAlerts = activeAlertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
+                        val topAlert = activeAlerts.firstOrNull()
+                        if (topAlert != null) {
+                            val extra = if (activeAlerts.size > 1) " (+${activeAlerts.size - 1})" else ""
+                            val label = "${topAlert.severity.labelFr} • ${topAlert.phenomenon.shortLabelFr}$extra"
+                            sceneRenderer.drawDiscreetAlertBadge(
+                                canvas = canvas,
+                                width = w,
+                                height = h,
+                                severityColorArgb = topAlert.severity.accentColorArgb.toInt(),
+                                labelText = label,
+                                belowDiscreetInfo = wallpaperPrefs.showDiscreetInfo && activeSnapshot != null
                             )
                         }
                     }

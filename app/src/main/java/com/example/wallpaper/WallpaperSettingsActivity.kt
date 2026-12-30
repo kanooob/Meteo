@@ -71,6 +71,7 @@ import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.CityAlertsCache
 import com.example.model.ParticleIntensity
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
@@ -131,11 +132,14 @@ class WallpaperSettingsActivity : ComponentActivity() {
                             ?: list.firstOrNull()
                             ?: City.DEFAULT_PAU
                     }.flatMapLatest { city ->
-                        store.snapshotFlow(city.id).map { snap -> city to snap }
+                        combine(
+                            store.snapshotFlow(city.id),
+                            store.alertsCacheFlow(city.id)
+                        ) { snap, alerts -> Triple(city, snap, alerts) }
                     }
                 }
-                val previewPair by previewStateFlow.collectAsStateWithLifecycle(
-                    initialValue = City.DEFAULT_PAU to null
+                val previewTriple by previewStateFlow.collectAsStateWithLifecycle(
+                    initialValue = Triple(City.DEFAULT_PAU, null, null)
                 )
 
                 val scope = rememberCoroutineScope()
@@ -145,8 +149,9 @@ class WallpaperSettingsActivity : ComponentActivity() {
                     appPreferences = appPrefs,
                     wallpaperPreferences = wpPrefs,
                     cities = cities,
-                    previewCity = previewPair.first,
-                    previewSnapshot = previewPair.second,
+                    previewCity = previewTriple.first,
+                    previewSnapshot = previewTriple.second,
+                    previewAlertsCache = previewTriple.third,
                     isPowerSaveMode = isPowerSave,
                     onUpdatePreferences = { updated ->
                         scope.launch {
@@ -169,6 +174,7 @@ private fun WallpaperSettingsContent(
     cities: List<City>,
     previewCity: City,
     previewSnapshot: WeatherSnapshot?,
+    previewAlertsCache: CityAlertsCache?,
     isPowerSaveMode: Boolean,
     onUpdatePreferences: (WallpaperPreferences) -> Unit,
     onApplyWallpaper: () -> Unit,
@@ -222,6 +228,7 @@ private fun WallpaperSettingsContent(
             WallpaperLivePreviewCard(
                 cityName = previewCity.name,
                 snapshot = previewSnapshot,
+                alertsCache = previewAlertsCache,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
                 isPowerSaveMode = isPowerSaveMode
@@ -325,6 +332,40 @@ private fun WallpaperSettingsContent(
                         checkedTrackColor = MeteoPrimary
                     ),
                     modifier = Modifier.testTag("wp_info_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Indicateur d'alerte météo discret (activé par défaut)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wallpaper_setting_alerts),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Pastille colorée discrète lorsqu'une vigilance ou alerte est active",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.showAlerts,
+                    onCheckedChange = { show ->
+                        onUpdatePreferences(wallpaperPreferences.copy(showAlerts = show))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_alerts_toggle")
                 )
             }
 
@@ -449,6 +490,7 @@ private fun WallpaperSettingsContent(
 private fun WallpaperLivePreviewCard(
     cityName: String,
     snapshot: WeatherSnapshot?,
+    alertsCache: CityAlertsCache?,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
     isPowerSaveMode: Boolean
@@ -520,6 +562,21 @@ private fun WallpaperLivePreviewCard(
                             conditionText = WmoWeather.fromCode(snapshot.current.weatherCode).labelFr,
                             cityText = cityName
                         )
+                    }
+                    if (wallpaperPrefs.showAlerts) {
+                        val activeAlerts = alertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
+                        val top = activeAlerts.firstOrNull()
+                        if (top != null) {
+                            val extra = if (activeAlerts.size > 1) " (+${activeAlerts.size - 1})" else ""
+                            renderer.drawDiscreetAlertBadge(
+                                canvas = canvas.nativeCanvas,
+                                width = size.width,
+                                height = size.height,
+                                severityColorArgb = top.severity.accentColorArgb.toInt(),
+                                labelText = "${top.severity.labelFr} • ${top.phenomenon.shortLabelFr}$extra",
+                                belowDiscreetInfo = wallpaperPrefs.showDiscreetInfo && snapshot != null
+                            )
+                        }
                     }
                 }
             }

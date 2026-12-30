@@ -1,10 +1,12 @@
 package com.example.data.repository
 
 import com.example.data.local.LocalMeteoStore
+import com.example.data.remote.AlertsClient
 import com.example.data.remote.OpenMeteoClient
 import com.example.data.remote.OpenMeteoMapper
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.CityAlertsCache
 import com.example.model.WeatherSnapshot
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
@@ -18,17 +20,38 @@ sealed class WeatherLoadResult {
 }
 
 /**
- * Dépôt unique orchestrant Open-Meteo et le cache local hors ligne.
+ * Dépôt unique orchestrant Open-Meteo, les sources publiques d'alertes et le cache local hors ligne.
  */
 class WeatherRepository(
     private val client: OpenMeteoClient,
-    private val store: LocalMeteoStore
+    private val store: LocalMeteoStore,
+    private val alertsClient: AlertsClient = AlertsClient()
 ) {
     val preferencesFlow: Flow<AppPreferences> = store.preferencesFlow
     val citiesFlow: Flow<List<City>> = store.citiesFlow
 
     suspend fun loadCachedWeather(cityId: String): WeatherSnapshot? {
         return store.readSnapshot(cityId)
+    }
+
+    suspend fun loadCachedAlerts(cityId: String): CityAlertsCache? {
+        return store.readAlertsCache(cityId)
+    }
+
+    suspend fun fetchAlerts(city: City): CityAlertsCache {
+        val previous = store.readAlertsCache(city.id)
+        val fresh = alertsClient.fetchAlertsForCity(city)
+        // Si aucune source applicable n'a pu être jointe, conserve les dernières alertes datées
+        // sans prétendre « aucune alerte » comme un fait.
+        return if (!fresh.anySourceReached && previous != null) {
+            previous.copy(
+                sourceStatuses = fresh.sourceStatuses,
+                anySourceReached = false
+            )
+        } else {
+            store.saveAlertsCache(fresh)
+            fresh
+        }
     }
 
     suspend fun fetchWeather(city: City): WeatherLoadResult {

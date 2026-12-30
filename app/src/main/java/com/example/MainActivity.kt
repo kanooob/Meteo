@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.WeatherViewModel
+import com.example.ui.components.AlertDetailSheet
 import com.example.ui.screens.CitySearchSheet
 import com.example.ui.screens.FavoritesSheet
 import com.example.ui.screens.SettingsSheet
@@ -79,7 +80,8 @@ class MainActivity : ComponentActivity() {
                     onSearchClick = viewModel::openSearchSheet,
                     onFavoritesClick = viewModel::openFavoritesSheet,
                     onSettingsClick = viewModel::openSettingsSheet,
-                    onDismissBanner = viewModel::dismissBanner
+                    onDismissBanner = viewModel::dismissBanner,
+                    onAlertClick = viewModel::openAlertDetail
                 )
 
                 if (uiState.isSearchSheetOpen) {
@@ -116,6 +118,17 @@ class MainActivity : ComponentActivity() {
                         onDefaultCityChange = viewModel::setDefaultCity,
                         onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
                         onDismiss = viewModel::closeSettingsSheet
+                    )
+                }
+
+                uiState.selectedAlertForDetail?.let { alert ->
+                    val snapshot = uiState.activeWeather.snapshot
+                    AlertDetailSheet(
+                        alert = alert,
+                        alertsCache = uiState.activeWeather.alertsCache,
+                        timezoneId = snapshot?.timezone,
+                        utcOffsetSeconds = snapshot?.utcOffsetSeconds,
+                        onDismiss = viewModel::closeAlertDetail
                     )
                 }
             }
