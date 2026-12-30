@@ -207,9 +207,9 @@ class NativeSceneRenderer {
     private val subTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val badgeTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
-    private val disasterRenderer = DisasterSceneRenderer()
-    private val variantRenderer = WeatherVariantRenderer()
     private val atmosphericTextures = AtmosphericTextures()
+    private val disasterRenderer = DisasterSceneRenderer(atmosphericTextures)
+    private val variantRenderer = WeatherVariantRenderer()
     private val atmosphericDrawer = AtmosphericSceneDrawer(atmosphericTextures)
     private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
@@ -891,13 +891,16 @@ class NativeSceneRenderer {
         val count = (engine.fogBands.size * particleScale).toInt().coerceIn(3, engine.fogBands.size)
         for (i in 0 until count) {
             val band = engine.fogBands[i]
+            val halfPx = ParticleEngine.fogHalfWidthNorm(band) * width
+            val cx = band.x * width
+            if (cx + halfPx < 0f || cx - halfPx > width) continue
             val rx = width * band.widthFraction * 0.65f
             val ry = height * band.heightFraction * 0.85f
             atmosphericTextures.drawTintedPuff(
                 canvas = canvas,
                 paint = puffPaint,
                 dst = scratchRect,
-                cx = band.x * width,
+                cx = cx,
                 cy = band.y * height + ry * 0.45f,
                 radiusX = rx,
                 radiusY = ry,
@@ -993,11 +996,17 @@ class NativeSceneRenderer {
                     else -> 0xFFCFA26E.toInt()
                 }
             }
+            val edgeFadeX = when {
+                leaf.x < 0.02f -> ((leaf.x + 0.08f) / 0.10f).coerceIn(0f, 1f)
+                leaf.x > 0.98f -> ((1.08f - leaf.x) / 0.10f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            if (edgeFadeX <= 0.01f) continue
             val save = canvas.save()
             try {
                 canvas.translate(cx, cy)
                 canvas.rotate(leaf.angle)
-                fillPaint.color = applyAlpha(color, leaf.alpha * strength * alpha)
+                fillPaint.color = applyAlpha(color, leaf.alpha * strength * edgeFadeX * alpha)
                 scratchRect.set(-leaf.size, -leaf.size * 0.42f, leaf.size, leaf.size * 0.42f)
                 canvas.drawOval(scratchRect, fillPaint)
             } finally {

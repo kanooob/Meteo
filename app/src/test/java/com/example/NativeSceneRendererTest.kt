@@ -229,4 +229,66 @@ class NativeSceneRendererTest {
         assertEquals(20L * 60L * 1000L, WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS)
         assertEquals(WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS, WeatherViewModel.AUTO_REFRESH_MAX_AGE_MS)
     }
+
+    @Test
+    fun `softPuff texture has transparent outer margins and smooth radial falloff`() {
+        val textures = com.example.ui.background.AtmosphericTextures()
+        val bmp = textures.softPuff
+        val size = bmp.width
+        assertEquals(size, bmp.height)
+
+        // Marges strictement transparentes sur les 4 bords (zéro contour rectangulaire ou d'ellipse)
+        for (i in 0 until size) {
+            assertEquals("Bord haut non transparent à x=$i", 0, Color.alpha(bmp.getPixel(i, 0)))
+            assertEquals("Bord bas non transparent à x=$i", 0, Color.alpha(bmp.getPixel(i, size - 1)))
+            assertEquals("Bord gauche non transparent à y=$i", 0, Color.alpha(bmp.getPixel(0, i)))
+            assertEquals("Bord droit non transparent à y=$i", 0, Color.alpha(bmp.getPixel(size - 1, i)))
+        }
+
+        // Décroissance radiale douce (aucune marche nette)
+        val center = size / 2
+        var prevAlpha = Color.alpha(bmp.getPixel(center, center))
+        assertTrue("Centre doit être opaque ($prevAlpha)", prevAlpha >= 245)
+        for (r in 1 until center) {
+            val a = Color.alpha(bmp.getPixel(center + r, center))
+            assertTrue("Saut d'alpha trop brutal à r=$r ($prevAlpha -> $a)", prevAlpha - a <= 18)
+            prevAlpha = a
+        }
+        assertEquals("Bord extrême strictement nul", 0, prevAlpha)
+        bmp.recycle()
+    }
+
+    @Test
+    fun `strong wind and storm demo scenes stay opaque and bounded over 60 seconds`() {
+        val renderer = NativeSceneRenderer()
+        val scenes = listOf(
+            WeatherVariant.STRONG_WIND.toDemoScene(fallbackTimeOfDay = TimeOfDay.DAY) to DisasterOverlay(AlertPhenomenon.HIGH_WIND, AlertSeverity.ORANGE),
+            WeatherVariant.TEMPEST.toDemoScene(fallbackTimeOfDay = TimeOfDay.DUSK) to DisasterOverlay(AlertPhenomenon.STORM, AlertSeverity.RED),
+            WeatherVariant.DENSE_FOG.toDemoScene(fallbackTimeOfDay = TimeOfDay.DAY) to DisasterOverlay(AlertPhenomenon.DENSE_FOG, AlertSeverity.ORANGE)
+        )
+        for ((scene, disaster) in scenes) {
+            val engine = ParticleEngine(seed = 2026)
+            repeat(1200) { idx ->
+                engine.step(
+                    dtSeconds = 0.05f,
+                    windSpeedKmh = scene.windSpeedKmh,
+                    windDirectionDeg = if (idx < 600) 270.0 else 90.0,
+                    windGustsKmh = scene.windGustsKmh,
+                    variant = scene.variant
+                )
+                if (idx % 200 == 0) {
+                    for (wp in listOf(false, true)) {
+                        renderAndAssertFullyOpaque(
+                            renderer = renderer,
+                            engine = engine,
+                            activeScene = scene,
+                            forWallpaper = wp,
+                            activeDisaster = disaster,
+                            label = "${scene.variant?.name}_wp=${wp}_step=$idx"
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

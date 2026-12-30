@@ -136,13 +136,17 @@ class ParticleEngine(seed: Int = 42) {
     // Feuilles / brins légers portés par le vent fort (borné)
     // speed = facteur de parallaxe autour de la vitesse de vent unique
     val debrisParticles = Array(MAX_DEBRIS) { i ->
+        val homeY = 0.18f + random.nextFloat() * 0.72f
+        val phase = random.nextFloat() * (2f * PI.toFloat())
+        val initialY = (homeY + sin(phase) * 0.035f).coerceIn(0.10f, 0.94f)
         DebrisParticle(
             x = random.nextFloat(),
-            y = 0.18f + random.nextFloat() * 0.78f,
+            y = initialY,
+            homeY = homeY,
             size = 3.2f + random.nextFloat() * 4.2f,
             speed = 1.05f + random.nextFloat() * 0.42f,
             swayFreq = 1.1f + random.nextFloat() * 1.5f,
-            phase = random.nextFloat() * (2f * PI.toFloat()),
+            phase = phase,
             spinSpeed = 1.4f + random.nextFloat() * 2.6f,
             angle = random.nextFloat() * 360f,
             tintIndex = i % 3,
@@ -301,33 +305,54 @@ class ParticleEngine(seed: Int = 42) {
         // 5. Intégration des phases bornées (aucun saut, aucune dérive de précision)
         windStreakPhaseFar = wrapPositive(windStreakPhaseFar + windVelocityX * PARALLAX_STREAK_FAR * dt, STREAK_WRAP_PERIOD)
         windStreakPhaseNear = wrapPositive(windStreakPhaseNear + windVelocityX * PARALLAX_STREAK_NEAR * dt, STREAK_WRAP_PERIOD)
-        windCirrusPhase = wrapPositive(windCirrusPhase + windVelocityX * PARALLAX_CIRRUS * dt, STREAK_WRAP_PERIOD)
-        windShadowPhase = wrapPositive(windShadowPhase + windVelocityX * PARALLAX_SHADOW * dt, STREAK_WRAP_PERIOD)
+        windCirrusPhase = wrapPositive(windCirrusPhase + windVelocityX * PARALLAX_CIRRUS * dt, CIRRUS_WRAP_PERIOD)
+        windShadowPhase = wrapPositive(windShadowPhase + windVelocityX * PARALLAX_SHADOW * dt, SHADOW_WRAP_PERIOD)
         windSmokePhase = wrapPositive(windSmokePhase + windVelocityX * PARALLAX_SMOKE * dt, 1f)
 
         // Nuages (3 plans en parallaxe autour de windVelocityX)
+        // Recyclage strictement hors écran selon la largeur réelle (étirement + cisaillement + volutes + marge de flou)
         for (cloud in clouds) {
             cloud.x += windVelocityX * cloud.speed * dt
-            if (!cloud.x.isFinite() || cloud.x > 1.42f) cloud.x = -0.42f
-            else if (cloud.x < -0.42f) cloud.x = 1.42f
+            val halfW = cloudHalfWidthNorm(cloud, windStretchFactor, gustFactor)
+            val minX = -halfW
+            val maxX = 1f + halfW
+            if (!cloud.x.isFinite()) {
+                cloud.x = minX
+            } else if (cloud.x > maxX) {
+                val overshoot = (cloud.x - maxX).coerceIn(0f, 0.05f)
+                cloud.x = minX + overshoot
+            } else if (cloud.x < minX) {
+                val overshoot = (minX - cloud.x).coerceIn(0f, 0.05f)
+                cloud.x = maxX - overshoot
+            }
         }
 
-        // Brouillard (même sens commun que le vent)
+        // Brouillard (même sens commun que le vent, recyclage strictement hors écran)
         for (band in fogBands) {
             band.x += windVelocityX * band.speed * dt
-            if (!band.x.isFinite() || band.x > 1.32f) band.x = -0.32f
-            else if (band.x < -0.32f) band.x = 1.32f
+            val halfW = fogHalfWidthNorm(band)
+            val minX = -halfW
+            val maxX = 1f + halfW
+            if (!band.x.isFinite()) {
+                band.x = minX
+            } else if (band.x > maxX) {
+                val overshoot = (band.x - maxX).coerceIn(0f, 0.05f)
+                band.x = minX + overshoot
+            } else if (band.x < minX) {
+                val overshoot = (minX - band.x).coerceIn(0f, 0.05f)
+                band.x = maxX - overshoot
+            }
         }
 
         // Pluie inclinée et portée par le même vent (la chute verticale reste apaisée)
         for (drop in rainDrops) {
             drop.y += drop.speed * 0.86f * dt
             drop.x += windVelocityX * (0.76f + drop.speed * 0.22f) * dt
-            if (!drop.y.isFinite() || drop.y > 1.06f) {
-                drop.y = -0.06f
-                drop.x = random.nextFloat() * 1.1f - 0.05f
-            } else if (drop.y < -0.15f) {
-                drop.y = -0.06f
+            if (!drop.y.isFinite() || drop.y > 1.08f) {
+                drop.y = -0.10f
+                drop.x = random.nextFloat() * 1.16f - 0.08f
+            } else if (drop.y < -0.18f) {
+                drop.y = -0.10f
             }
             if (!drop.x.isFinite()) drop.x = random.nextFloat()
             else if (drop.x > 1.12f) drop.x -= 1.24f
@@ -340,21 +365,21 @@ class ParticleEngine(seed: Int = 42) {
             val swirl = (sin(elapsedSeconds * flake.swayFreq + flake.phase) * 0.72f +
                 sin(elapsedSeconds * flake.swayFreq * 1.9f + flake.phase * 0.6f) * 0.28f) * flake.swayAmp
             flake.x += swirl * dt * 2.2f + windVelocityX * PARALLAX_SNOW_DRIFT * dt
-            if (!flake.y.isFinite() || flake.y > 1.05f) {
-                flake.y = -0.04f
+            if (!flake.y.isFinite() || flake.y > 1.06f) {
+                flake.y = -0.06f
                 flake.x = random.nextFloat()
             }
             if (!flake.x.isFinite()) flake.x = random.nextFloat()
-            else if (flake.x > 1.06f) flake.x -= 1.12f
-            else if (flake.x < -0.06f) flake.x += 1.12f
+            else if (flake.x > 1.08f) flake.x -= 1.16f
+            else if (flake.x < -0.08f) flake.x += 1.16f
         }
 
         // Grêle portée dans la même direction
         for (hail in hailStones) {
             hail.y += hail.speed * dt
             hail.x += windVelocityX * PARALLAX_HAIL_DRIFT * dt
-            if (!hail.y.isFinite() || hail.y > 1.05f) {
-                hail.y = -0.05f
+            if (!hail.y.isFinite() || hail.y > 1.06f) {
+                hail.y = -0.06f
                 hail.x = random.nextFloat()
             }
             if (!hail.x.isFinite()) hail.x = random.nextFloat()
@@ -362,7 +387,7 @@ class ParticleEngine(seed: Int = 42) {
             else if (hail.x < -0.08f) hail.x += 1.16f
         }
 
-        // Poussière / sable / gouttelettes en suspension
+        // Poussière / sable / gouttelettes en suspension (recyclage hors écran en X et Y)
         for (d in dustParticles) {
             d.x += windVelocityX * d.speed * dt
             d.y += sin(elapsedSeconds * d.swayFreq + d.phase) * 0.025f * dt
@@ -373,25 +398,26 @@ class ParticleEngine(seed: Int = 42) {
                 d.x = 1.08f
                 d.y = random.nextFloat()
             }
-            if (!d.y.isFinite() || d.y > 1.04f) d.y = 0.04f
-            else if (d.y < -0.04f) d.y = 0.96f
+            if (!d.y.isFinite()) d.y = random.nextFloat()
+            else if (d.y > 1.06f) d.y = -0.06f
+            else if (d.y < -0.06f) d.y = 1.06f
         }
 
-        // Feuilles / débris portés par le vent fort
+        // Feuilles / débris portés par le vent fort (oscillation verticale douce, zéro téléportation Y)
         for (leaf in debrisParticles) {
             leaf.x += windVelocityX * leaf.speed * dt
-            leaf.y += sin(elapsedSeconds * leaf.swayFreq + leaf.phase) * (0.04f + windStretchFactor * 0.04f) * dt
+            if (!leaf.x.isFinite() || leaf.x > 1.10f) {
+                leaf.x = -0.10f
+                leaf.homeY = 0.18f + random.nextFloat() * 0.72f
+            } else if (leaf.x < -0.10f) {
+                leaf.x = 1.10f
+                leaf.homeY = 0.18f + random.nextFloat() * 0.72f
+            }
+            val waveAmp = 0.035f + windStretchFactor * 0.045f
+            val targetY = leaf.homeY + sin(elapsedSeconds * leaf.swayFreq + leaf.phase) * waveAmp
+            leaf.y = targetY.coerceIn(0.10f, 0.94f)
             val spinDrive = 0.55f + baseWindSpeedNorm * 6.5f + gustFactor * 1.4f
             leaf.angle = (leaf.angle + leaf.spinSpeed * spinDrive * 42f * dirSignScale * dt) % 360f
-            if (!leaf.x.isFinite() || leaf.x > 1.12f) {
-                leaf.x = -0.10f
-                leaf.y = 0.22f + random.nextFloat() * 0.72f
-            } else if (leaf.x < -0.12f) {
-                leaf.x = 1.10f
-                leaf.y = 0.22f + random.nextFloat() * 0.72f
-            }
-            if (!leaf.y.isFinite() || leaf.y > 1.02f) leaf.y = 0.26f
-            else if (leaf.y < 0.08f) leaf.y = 0.88f
         }
 
         // Éclairs occasionnels brefs et aléatoires (fréquence modulée par le type d'orage)
@@ -426,13 +452,13 @@ class ParticleEngine(seed: Int = 42) {
         for (ember in embers) {
             ember.y -= ember.speed * dt
             ember.x += windVelocityX * PARALLAX_EMBER_DRIFT * dt
-            if (!ember.y.isFinite() || ember.y < 0.44f) {
-                ember.y = 0.96f + random.nextFloat() * 0.06f
+            if (!ember.y.isFinite() || ember.y < EMBER_MIN_Y) {
+                ember.y = EMBER_MAX_Y
                 ember.x = random.nextFloat()
             }
             if (!ember.x.isFinite()) ember.x = random.nextFloat()
-            else if (ember.x > 1.05f) ember.x -= 1.1f
-            else if (ember.x < -0.05f) ember.x += 1.1f
+            else if (ember.x > 1.06f) ember.x -= 1.12f
+            else if (ember.x < -0.06f) ember.x += 1.12f
         }
 
         // Secousse sismique très brève (0,38 s) et espacée (8 à 13 s), jamais permanente
@@ -529,6 +555,7 @@ class ParticleEngine(seed: Int = 42) {
     data class DebrisParticle(
         var x: Float,
         var y: Float,
+        var homeY: Float,
         val size: Float,
         val speed: Float,
         val swayFreq: Float,
@@ -551,8 +578,20 @@ class ParticleEngine(seed: Int = 42) {
         const val MAX_DEBRIS = 22
         private const val TREMOR_DURATION_SEC = 0.38f
 
+        // Marges de recyclage hors écran pour braises et bords flous de nuages / brouillard
+        const val EMBER_MIN_Y = 0.44f
+        const val EMBER_MAX_Y = 1.02f
+        const val CLOUD_EDGE_BLUR_MARGIN = 0.04f
+        const val FOG_EDGE_BLUR_MARGIN = 0.04f
+
         // Constantes de vent partagé & parallaxe crédible (ratio total max ~2,2x, jamais 10x)
-        const val STREAK_WRAP_PERIOD = 1.4f
+        // Périodes larges pour que chaque trait / cirrus / ombre soit 100 % hors écran au recyclage
+        const val STREAK_WRAP_PERIOD = 1.9f
+        const val STREAK_WRAP_ORIGIN = -0.45f
+        const val CIRRUS_WRAP_PERIOD = 2.4f
+        const val CIRRUS_WRAP_ORIGIN = -0.70f
+        const val SHADOW_WRAP_PERIOD = 2.4f
+        const val SHADOW_WRAP_ORIGIN = -0.70f
         const val MAX_BASE_WIND_SPEED_NORM = 0.78f
         private const val MIN_WIND_DIR_MAG = 0.22f
         private const val WIND_SPEED_FADE_TAU_SEC = 0.52f
@@ -570,6 +609,46 @@ class ParticleEngine(seed: Int = 42) {
         const val PARALLAX_CLOUD_NEAR = 1.12f
         const val PARALLAX_STREAK_FAR = 1.22f
         const val PARALLAX_STREAK_NEAR = 1.38f
+
+        /**
+         * Géométrie partagée des nuages entre [ParticleEngine] (recyclage hors écran)
+         * et [AtmosphericSceneDrawer] (dessin) : garantit zéro coupure et zéro saut aux bordures.
+         */
+        fun cloudBaseWidthFactor(layer: Int): Float = 0.38f + layer * 0.08f
+
+        fun cloudStretchX(windStretchFactor: Float): Float =
+            1f + windStretchFactor.coerceIn(0f, 1f) * 0.46f
+
+        fun cloudFlattenY(windStretchFactor: Float): Float =
+            1f - windStretchFactor.coerceIn(0f, 1f) * 0.18f
+
+        fun cloudShearRatio(windStretchFactor: Float, gustFactor: Float): Float =
+            windStretchFactor.coerceIn(0f, 1f) * (0.085f + gustFactor.coerceIn(0f, 1f) * 0.03f)
+
+        /**
+         * Demi-largeur visuelle réelle du nuage (fraction de largeur d'écran) incluant
+         * étirement, cisaillement, halo externe, volutes et marge de flou.
+         */
+        fun cloudHalfWidthNorm(
+            cloud: CloudParticle,
+            windStretchFactor: Float,
+            gustFactor: Float = 0f
+        ): Float {
+            val s = windStretchFactor.coerceIn(0f, 1f)
+            val baseW = cloudBaseWidthFactor(cloud.layer) * cloud.scale * cloudStretchX(s)
+            val shearRatio = cloudShearRatio(s, gustFactor)
+            val haloReach = 0.68f
+            val bodyReach = 0.62f + shearRatio * 0.45f + 0.035f
+            val wispReach = if (s > 0.08f) 0.62f + s * 0.21f + shearRatio * 0.45f else 0f
+            val maxReachFactor = maxOf(haloReach, bodyReach, wispReach)
+            return baseW * maxReachFactor + CLOUD_EDGE_BLUR_MARGIN
+        }
+
+        /**
+         * Demi-largeur visuelle réelle d'une bande de brouillard (fraction de largeur d'écran).
+         */
+        fun fogHalfWidthNorm(band: FogBandParticle): Float =
+            band.widthFraction * 0.65f + FOG_EDGE_BLUR_MARGIN
 
         /**
          * Convertit une vitesse de vent effective (km/h) en vitesse horizontale de scène

@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.9.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.9.1`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -45,6 +45,14 @@ Lorsqu'une ville cumule plusieurs signaux, `WeatherVariantSelector` applique cet
 - **`SANDSTORM`** : `dust >= 500` (ou `pm10 >= 600`) **et** (`vent >= 35 km/h` ou `rafales >= 52 km/h`)
 - **`DUST_CLOUD`** : `dust >= 250` (ou `pm10 >= 300`) **et** `vent >= 22 km/h`
 - **`SAND_HAZE`** : `dust >= 100` (ou `pm10 >= 150`)
+
+## Résumé des changements (v0.9.1)
+
+- **Recyclage hors écran exact des nuages et du brouillard** : la demi-largeur visuelle réelle (étirement, cisaillement, halo externe, volutes et marge de flou) est partagée entre `ParticleEngine` et `AtmosphericSceneDrawer` / `NativeSceneRenderer` ; plus aucun nuage ou banc de brouillard ne se coupe ni ne téléporte aux bordures, en vent d'ouest comme d'est.
+- **Bords fondus sans contours d'ellipses** : texture `softPuff` portée à 256×256 avec courbe cosinus adoucie à pente nulle et marge transparente sur les 4 bords, plus un halo externe subtil autour de chaque nuage ; remplacement des ovales pleins de brume basse (`DisasterSceneRenderer`) par des bouffées douces synchronisées au vent.
+- **Déformation cohérente par le vent fort** : étirement, aplatissement et cisaillement modérés, volutes amont/aval amples et arrondies (sans pointes ni barres fines) avec fondu progressif.
+- **Continuité des autres effets de bordure** : périodes élargies et fondus aux extrémités (`LinearGradient` + fondu sinusoïdal) pour traits de vent, rubans de vigilance, cirrus et ombres mobiles ; entrée/sortie douces pour fumées (incendie/volcan), braises, avalanche, reflets de glace, poussière, pluie et feuilles (oscillation verticale bornée sans saut).
+- **Tests ajoutés** : vérification de la transparence des bordures du `softPuff`, du recyclage strictement hors écran sur 60 s de vent fort et tempête (ouest et est) pour nuages, brouillard, traits, cirrus, ombres, poussière, feuilles, pluie, neige, grêle et braises.
 
 ## Résumé des changements (v0.9.0)
 
@@ -95,7 +103,8 @@ Couvre :
 
 ## Versioning (SemVer)
 
-- **`0.9.0`** *(actuelle — bump `MINOR`)* : moteur de vent unifié et synchronisé (nuages, traits de vent, pluie, neige, brouillard, fumée, poussière, débris), rafales/direction communes, planchers de vitesse en fondu pour vigilances et variantes vent/tempête, et déformation/effilochage des nuages par le vent fort.
+- **`0.9.1`** *(actuelle — bump `PATCH`)* : correction du rendu aux bordures (nuages et brouillard recyclés selon leur largeur réelle, `softPuff` 256 px à bord transparent sans contour d'ellipse, volutes adoucies, traits/cirrus/ombres/brume/fumée/poussière/feuilles en fondu continu).
+- **`0.9.0`** *(bump `MINOR`)* : moteur de vent unifié et synchronisé (nuages, traits de vent, pluie, neige, brouillard, fumée, poussière, débris), rafales/direction communes, planchers de vitesse en fondu pour vigilances et variantes vent/tempête, et déformation/effilochage des nuages par le vent fort.
 - **`0.8.0`** : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
 - **`0.7.0`** : mode démo catastrophes & variantes météo enrichi et corrections de rendu/matching MeteoAlarm.
 - **`0.3.0`** : alertes officielles multi-sources et correction lever/coucher du soleil multi-fuseaux.
@@ -103,7 +112,7 @@ Couvre :
 - **`0.1.0`** : première version fonctionnelle complète.
 
 Règle d'auto-évaluation appliquée :
-- `PATCH` (`0.8.x`) : corrections de bugs, ajustements visuels mineurs ou traductions.
+- `PATCH` (`0.9.x`) : corrections de bugs, ajustements visuels mineurs ou traductions.
 - `MINOR` (`0.x.0`) : nouvelles fonctionnalités rétrocompatibles.
 - `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou changement incompatible du format de cache.
 

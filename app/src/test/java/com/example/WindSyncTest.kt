@@ -199,4 +199,99 @@ class WindSyncTest {
         assertTrue("Nuages modérés étirés (${moderate.windStretchFactor})", moderate.windStretchFactor > 0.30f)
         assertTrue("Nuages tempête très étirés (${storm.windStretchFactor})", storm.windStretchFactor >= 0.90f)
     }
+
+    @Test
+    fun `clouds and fog recycle strictly offscreen over 60 seconds in strong wind and storm both directions`() {
+        val configs = listOf(
+            Triple(75.0, 105.0, 270.0), // vent fort ouest -> est
+            Triple(75.0, 105.0, 90.0),  // vent fort est -> ouest
+            Triple(110.0, 150.0, 270.0), // tempête ouest -> est
+            Triple(110.0, 150.0, 90.0)   // tempête est -> ouest
+        )
+        for ((speed, gusts, dir) in configs) {
+            val engine = ParticleEngine(seed = 42)
+            val prevCloudX = engine.clouds.map { it.x }.toFloatArray()
+            val prevFogX = engine.fogBands.map { it.x }.toFloatArray()
+            val prevLeafY = engine.debrisParticles.map { it.y }.toFloatArray()
+            var cloudWraps = 0
+            var fogWraps = 0
+
+            // 60 s à ~30 fps
+            repeat(1800) {
+                engine.step(
+                    dtSeconds = 1f / 30f,
+                    windSpeedKmh = speed,
+                    windDirectionDeg = dir,
+                    windGustsKmh = gusts
+                )
+                for (i in engine.clouds.indices) {
+                    val cloud = engine.clouds[i]
+                    val halfW = ParticleEngine.cloudHalfWidthNorm(
+                        cloud,
+                        engine.windStretchFactor,
+                        engine.gustFactor
+                    )
+                    val dx = cloud.x - prevCloudX[i]
+                    if (kotlin.math.abs(dx) > 0.5f) {
+                        cloudWraps++
+                        // Avant le recyclage ET après le recyclage, le nuage entier doit être hors [0..1]
+                        val oldOutside = (prevCloudX[i] - halfW >= 0.95f) || (prevCloudX[i] + halfW <= 0.05f)
+                        val newOutside = (cloud.x + halfW <= 0.06f) || (cloud.x - halfW >= 0.94f)
+                        assertTrue(
+                            "Nuage $i recyclé alors que visible (old=${prevCloudX[i]}, halfW=$halfW, dir=$dir)",
+                            oldOutside
+                        )
+                        assertTrue(
+                            "Nuage $i réapparu déjà à l'écran (new=${cloud.x}, halfW=$halfW, dir=$dir)",
+                            newOutside
+                        )
+                    }
+                    prevCloudX[i] = cloud.x
+                }
+                for (i in engine.fogBands.indices) {
+                    val band = engine.fogBands[i]
+                    val halfW = ParticleEngine.fogHalfWidthNorm(band)
+                    val dx = band.x - prevFogX[i]
+                    if (kotlin.math.abs(dx) > 0.5f) {
+                        fogWraps++
+                        val oldOutside = (prevFogX[i] - halfW >= 0.95f) || (prevFogX[i] + halfW <= 0.05f)
+                        val newOutside = (band.x + halfW <= 0.06f) || (band.x - halfW >= 0.94f)
+                        assertTrue("Brouillard $i recyclé visible (old=${prevFogX[i]}, halfW=$halfW)", oldOutside)
+                        assertTrue("Brouillard $i réapparu visible (new=${band.x}, halfW=$halfW)", newOutside)
+                    }
+                    prevFogX[i] = band.x
+                }
+                for (i in engine.debrisParticles.indices) {
+                    val leaf = engine.debrisParticles[i]
+                    // Hors recyclage horizontal (hors écran), aucun saut vertical brusque
+                    if (leaf.x in 0f..1f) {
+                        val dy = kotlin.math.abs(leaf.y - prevLeafY[i])
+                        assertTrue("Saut vertical de feuille $i: dy=$dy à x=${leaf.x}", dy < 0.05f)
+                    }
+                    prevLeafY[i] = leaf.y
+                }
+            }
+            assertTrue("Des nuages doivent avoir bouclé sur 60 s (dir=$dir, speed=$speed)", cloudWraps > 0)
+            assertTrue("Du brouillard doit avoir bouclé sur 60 s (dir=$dir, speed=$speed)", fogWraps > 0)
+        }
+    }
+
+    @Test
+    fun `wind streaks cirrus and shadows clear both screen edges before wrapping`() {
+        val streakMin = ParticleEngine.STREAK_WRAP_ORIGIN
+        val streakMax = streakMin + ParticleEngine.STREAK_WRAP_PERIOD
+        val maxStreakLen = 0.17f + 0.09f + 0.09f
+        assertTrue("Trait ouest entre hors écran", streakMin + maxStreakLen < 0f)
+        assertTrue("Trait est sort hors écran", streakMax - maxStreakLen > 1f)
+
+        val cirrusMin = ParticleEngine.CIRRUS_WRAP_ORIGIN
+        val cirrusMax = cirrusMin + ParticleEngine.CIRRUS_WRAP_PERIOD
+        assertTrue("Cirrus entre hors écran", cirrusMin + 0.62f < 0f)
+        assertTrue("Cirrus sort hors écran", cirrusMax - 0.30f > 1f)
+
+        val shadowMin = ParticleEngine.SHADOW_WRAP_ORIGIN
+        val shadowMax = shadowMin + ParticleEngine.SHADOW_WRAP_PERIOD
+        assertTrue("Ombre entre hors écran", shadowMin + 0.55f < 0f)
+        assertTrue("Ombre sort hors écran", shadowMax - 0.55f > 1f)
+    }
 }
