@@ -581,16 +581,42 @@ private fun WallpaperLivePreviewCard(
             )
         }
     }
+    val previewNow = remember(alertsCache, demoDisaster, snapshot) { System.currentTimeMillis() }
+    val effectiveAlerts = remember(alertsCache, demoDisaster, cityName, previewNow) {
+        val realAlerts = alertsCache?.activeAlerts(previewNow).orEmpty()
+        val demoAlert = demoDisaster?.let { DemoAlertFactory.build(it, cityName, previewNow) }
+        AlertUtils.mergeWithDemo(realAlerts, demoAlert)
+    }
+    val disasterOverlay = remember(effectiveAlerts, wallpaperPrefs.showDisasterEffects) {
+        DisasterOverlay.fromAlerts(
+            activeAlerts = effectiveAlerts,
+            enabled = wallpaperPrefs.showDisasterEffects
+        )
+    }
+    val windAlertFloor = remember(effectiveAlerts) {
+        com.example.model.SceneWindResolver.floorFromAlerts(effectiveAlerts)
+    }
     val animate = wallpaperPrefs.animationsEnabled && !isPowerSaveMode
+    val latestScene by androidx.compose.runtime.rememberUpdatedState(scene)
+    val latestWindFloor by androidx.compose.runtime.rememberUpdatedState(windAlertFloor)
 
-    LaunchedEffect(lifecycleOwner, animate, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, scene.variant) {
-        val boost = when (scene.variant) {
+    LaunchedEffect(
+        lifecycleOwner,
+        animate,
+        if (!animate) scene.windSpeedKmh else 0.0,
+        if (!animate) scene.windDirectionDeg else 0.0,
+        if (!animate) scene.windGustsKmh else 0.0,
+        if (!animate) scene.variant else null,
+        if (!animate) windAlertFloor else null
+    ) {
+        fun boostFor(s: WeatherScene) = when (s.variant) {
             WeatherVariant.HEAVY_THUNDERSTORM, WeatherVariant.SEVERE_THUNDERSTORM -> 2.1f
             WeatherVariant.ISOLATED_THUNDERSTORMS -> 0.65f
             else -> 1.0f
         }
         if (!animate) {
-            engine.step(0.016f, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, boost)
+            val s = latestScene
+            engine.step(0.016f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor)
             tick = System.nanoTime()
             return@LaunchedEffect
         }
@@ -599,7 +625,8 @@ private fun WallpaperLivePreviewCard(
             while (true) {
                 val now = withFrameNanos { it }
                 if (last != 0L) {
-                    engine.step((now - last) / 1_000_000_000f, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, boost)
+                    val s = latestScene
+                    engine.step((now - last) / 1_000_000_000f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor)
                     tick = now
                 }
                 last = now
@@ -617,14 +644,6 @@ private fun WallpaperLivePreviewCard(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val unused = tick
             if (unused >= 0L) {
-                val now = System.currentTimeMillis()
-                val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
-                val demoAlert = demoDisaster?.let { DemoAlertFactory.build(it, cityName, now) }
-                val effectiveAlerts = AlertUtils.mergeWithDemo(realAlerts, demoAlert)
-                val disasterOverlay = DisasterOverlay.fromAlerts(
-                    activeAlerts = effectiveAlerts,
-                    enabled = wallpaperPrefs.showDisasterEffects
-                )
                 drawIntoCanvas { canvas ->
                     renderer.renderFrame(
                         canvas = canvas.nativeCanvas,

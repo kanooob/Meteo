@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -20,7 +21,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.model.DisasterOverlay
+import com.example.model.SceneWindResolver
 import com.example.model.WeatherScene
+import com.example.model.WindTarget
 
 /**
  * Fond d'écran dynamique plein écran en Compose Canvas.
@@ -32,6 +35,7 @@ fun DynamicWeatherBackground(
     scene: WeatherScene,
     animationsEnabled: Boolean,
     disasterOverlay: DisasterOverlay? = null,
+    windAlertFloor: WindTarget? = null,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -88,23 +92,40 @@ fun DynamicWeatherBackground(
         }
     }
 
-    // Boucle de simulation à 60 fps bornée au cycle de vie STARTED
+    // Boucle de simulation à 60 fps continue (zéro coupure lors d'un fondu d'alerte ou variante)
+    val latestScene by rememberUpdatedState(activeScene)
+    val latestDisaster by rememberUpdatedState(activeDisaster)
+    val latestWindFloor by rememberUpdatedState(windAlertFloor)
+
     LaunchedEffect(
         lifecycleOwner,
         animationsEnabled,
-        activeScene.windSpeedKmh,
-        activeScene.windDirectionDeg,
-        activeScene.windGustsKmh,
-        activeScene.variant
+        if (!animationsEnabled) activeScene.windSpeedKmh else 0.0,
+        if (!animationsEnabled) activeScene.windDirectionDeg else 0.0,
+        if (!animationsEnabled) activeScene.windGustsKmh else 0.0,
+        if (!animationsEnabled) activeScene.variant else null,
+        if (!animationsEnabled) windAlertFloor else null
     ) {
-        val lightningBoost = when (activeScene.variant) {
+        fun resolveLightningBoost(s: WeatherScene): Float = when (s.variant) {
             com.example.model.WeatherVariant.HEAVY_THUNDERSTORM,
             com.example.model.WeatherVariant.SEVERE_THUNDERSTORM -> 2.1f
             com.example.model.WeatherVariant.ISOLATED_THUNDERSTORMS -> 0.65f
             else -> 1.0f
         }
+        fun resolveEffectiveFloor(d: DisasterOverlay?, explicit: WindTarget?): WindTarget? =
+            explicit ?: d?.let { SceneWindResolver.floorForAlert(it.phenomenon, it.severity) }
+
         if (!animationsEnabled) {
-            engine.step(0.016f, activeScene.windSpeedKmh, activeScene.windDirectionDeg, activeScene.windGustsKmh, lightningBoost)
+            val s = latestScene
+            engine.step(
+                dtSeconds = 0.016f,
+                windSpeedKmh = s.windSpeedKmh,
+                windDirectionDeg = s.windDirectionDeg,
+                windGustsKmh = s.windGustsKmh,
+                lightningFrequencyBoost = resolveLightningBoost(s),
+                variant = s.variant,
+                windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor)
+            )
             frameTickNanos = System.nanoTime()
             return@LaunchedEffect
         }
@@ -115,7 +136,16 @@ fun DynamicWeatherBackground(
                 val frameNanos = withFrameNanos { it }
                 if (lastNanos != 0L) {
                     val dt = (frameNanos - lastNanos) / 1_000_000_000f
-                    engine.step(dt, activeScene.windSpeedKmh, activeScene.windDirectionDeg, activeScene.windGustsKmh, lightningBoost)
+                    val s = latestScene
+                    engine.step(
+                        dtSeconds = dt,
+                        windSpeedKmh = s.windSpeedKmh,
+                        windDirectionDeg = s.windDirectionDeg,
+                        windGustsKmh = s.windGustsKmh,
+                        lightningFrequencyBoost = resolveLightningBoost(s),
+                        variant = s.variant,
+                        windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor)
+                    )
                     frameTickNanos = frameNanos
                 }
                 lastNanos = frameNanos

@@ -590,6 +590,14 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         val scaledCoverage = (coverage * (0.68f + particleScale * 0.32f)).coerceIn(0.22f, 1f)
         val activeClouds = (engine.clouds.size * scaledCoverage).toInt().coerceAtLeast(3)
 
+        // Déformation commune par le vent fort : étirement, aplatissement, cisaillement et effilochage
+        val stretch = engine.windStretchFactor.coerceIn(0f, 1f)
+        val dirSign = if (engine.windDirX >= 0f) 1f else -1f
+        val stretchX = 1f + stretch * 0.78f
+        val flattenY = 1f - stretch * 0.28f
+        val time = engine.elapsedSeconds
+        val gustBoost = engine.gustFactor.coerceIn(0f, 1f)
+
         // Dessine du plan le plus éloigné (0) au plus proche (2) pour la parallaxe
         for (targetLayer in 0..2) {
             val layerOpacity = when (targetLayer) {
@@ -603,72 +611,114 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
 
                 val cx = cloud.x * width
                 val cy = cloud.y * height
-                val baseW = width * (0.38f + targetLayer * 0.08f) * cloud.scale
-                val baseH = baseW * 0.28f
+                val baseW = width * (0.38f + targetLayer * 0.08f) * cloud.scale * stretchX
+                val baseH = (width * (0.38f + targetLayer * 0.08f) * cloud.scale) * 0.28f * flattenY
                 val cloudAlpha = (layerOpacity * cloud.alphaFactor * alpha).coerceIn(0f, 0.92f)
+
+                // Cisaillement : sommet du nuage tiré vers l'avant dans le sens du vent, base légèrement en retrait
+                val shearX = dirSign * stretch * baseW * (0.14f + gustBoost * 0.06f)
 
                 // Légère dérive de la lumière selon la position horizontale du soleil/lune
                 val lightOffsetX = ((light.xFraction * width - cx) / width).coerceIn(-0.6f, 0.6f) * baseW * 0.08f
 
-                // Passe 1 : corps ombré (dessous du nuage)
+                // Passe 0 : volutes effilochées (trainées arrière et pointe avant) dès que le vent forcit
+                if (stretch > 0.10f) {
+                    val wispAlpha = cloudAlpha * (0.28f + stretch * 0.34f).coerceAtMost(0.62f)
+                    val flutter = sin(time * (2.2f + stretch * 2.8f) + i * 1.9f)
+                    val trailColor = blendColor(light.cloudShadowColor, light.cloudLitColor, if (isStormy) 0.28f else 0.48f)
+                    // Longue trainée principale côté amont (opposé au sens du déplacement)
+                    textures.drawTintedPuff(
+                        canvas, puffPaint, scratchRect,
+                        cx = cx - dirSign * baseW * (0.48f + stretch * 0.22f),
+                        cy = cy + baseH * (0.04f + 0.08f * flutter),
+                        radiusX = baseW * (0.24f + stretch * 0.18f),
+                        radiusY = baseH * (0.20f - stretch * 0.06f),
+                        colorRgb = trailColor, alpha = wispAlpha * 0.78f
+                    )
+                    // Mèche secondaire supérieure déchirée par la rafale
+                    textures.drawTintedPuff(
+                        canvas, puffPaint, scratchRect,
+                        cx = cx - dirSign * baseW * (0.36f + stretch * 0.30f) + shearX * 0.65f,
+                        cy = cy - baseH * (0.22f + 0.06f * flutter),
+                        radiusX = baseW * (0.22f + stretch * 0.16f),
+                        radiusY = baseH * (0.15f - stretch * 0.04f),
+                        colorRgb = light.cloudLitColor, alpha = wispAlpha * 0.56f
+                    )
+                    // Pointe étirée côté aval (vers où le vent pousse)
+                    if (stretch > 0.32f) {
+                        textures.drawTintedPuff(
+                            canvas, puffPaint, scratchRect,
+                            cx = cx + dirSign * baseW * (0.44f + stretch * 0.16f) + shearX * 0.5f,
+                            cy = cy - baseH * (0.06f - 0.05f * flutter),
+                            radiusX = baseW * (0.20f + stretch * 0.14f),
+                            radiusY = baseH * 0.14f,
+                            colorRgb = trailColor, alpha = wispAlpha * 0.60f
+                        )
+                    }
+                }
+
+                // Passe 1 : corps ombré (dessous du nuage, légèrement en retrait sous le cisaillement)
                 val shadowColor = light.cloudShadowColor
+                val shadowShift = -shearX * 0.35f
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx - lightOffsetX * 0.4f, cy = cy + baseH * 0.22f,
+                    cx = cx + shadowShift - lightOffsetX * 0.4f, cy = cy + baseH * 0.22f,
                     radiusX = baseW * 0.52f, radiusY = baseH * 0.62f,
                     colorRgb = shadowColor, alpha = cloudAlpha * 0.85f
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx - baseW * 0.26f, cy = cy + baseH * 0.26f,
+                    cx = cx + shadowShift - baseW * 0.26f, cy = cy + baseH * 0.26f,
                     radiusX = baseW * 0.36f, radiusY = baseH * 0.50f,
                     colorRgb = shadowColor, alpha = cloudAlpha * 0.72f
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + baseW * 0.24f, cy = cy + baseH * 0.26f,
+                    cx = cx + shadowShift + baseW * 0.24f, cy = cy + baseH * 0.26f,
                     radiusX = baseW * 0.38f, radiusY = baseH * 0.52f,
                     colorRgb = shadowColor, alpha = cloudAlpha * 0.74f
                 )
 
-                // Passe 2 : volume principal intermédiaire (mélange doux)
+                // Passe 2 : volume principal intermédiaire (mélange doux, déporté avec le vent)
                 val midColor = blendColor(light.cloudShadowColor, light.cloudLitColor, if (isStormy) 0.35f else 0.62f)
+                val midShift = shearX * 0.35f
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx - baseW * 0.20f, cy = cy - baseH * 0.02f,
+                    cx = cx + midShift - baseW * 0.20f, cy = cy - baseH * 0.02f,
                     radiusX = baseW * 0.30f, radiusY = baseH * 0.58f,
                     colorRgb = midColor, alpha = cloudAlpha * 0.82f
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + baseW * 0.04f, cy = cy - baseH * 0.14f,
+                    cx = cx + midShift + baseW * 0.04f, cy = cy - baseH * 0.14f,
                     radiusX = baseW * 0.34f, radiusY = baseH * 0.68f,
                     colorRgb = midColor, alpha = cloudAlpha * 0.88f
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + baseW * 0.25f, cy = cy + baseH * 0.02f,
+                    cx = cx + midShift + baseW * 0.25f, cy = cy + baseH * 0.02f,
                     radiusX = baseW * 0.28f, radiusY = baseH * 0.52f,
                     colorRgb = midColor, alpha = cloudAlpha * 0.78f
                 )
 
-                // Passe 3 : crête éclairée sur le dessus par le soleil ou la lune
+                // Passe 3 : crête éclairée sur le dessus par le soleil ou la lune (inclinée par le cisaillement)
                 val rimAlpha = cloudAlpha * (if (isStormy) 0.34f else if (light.isNight) 0.42f else 0.72f)
+                val rimShift = shearX * 0.75f
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + lightOffsetX * 0.65f - baseW * 0.14f, cy = cy - baseH * 0.18f,
+                    cx = cx + rimShift + lightOffsetX * 0.65f - baseW * 0.14f, cy = cy - baseH * 0.18f,
                     radiusX = baseW * 0.24f, radiusY = baseH * 0.42f,
                     colorRgb = light.cloudLitColor, alpha = rimAlpha * 0.82f
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + lightOffsetX * 0.85f + baseW * 0.06f, cy = cy - baseH * 0.28f,
+                    cx = cx + rimShift + lightOffsetX * 0.85f + baseW * 0.06f, cy = cy - baseH * 0.28f,
                     radiusX = baseW * 0.28f, radiusY = baseH * 0.46f,
                     colorRgb = light.cloudLitColor, alpha = rimAlpha
                 )
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
-                    cx = cx + lightOffsetX * 0.65f + baseW * 0.23f, cy = cy - baseH * 0.14f,
+                    cx = cx + rimShift + lightOffsetX * 0.65f + baseW * 0.23f, cy = cy - baseH * 0.14f,
                     radiusX = baseW * 0.20f, radiusY = baseH * 0.34f,
                     colorRgb = light.cloudLitColor, alpha = rimAlpha * 0.72f
                 )

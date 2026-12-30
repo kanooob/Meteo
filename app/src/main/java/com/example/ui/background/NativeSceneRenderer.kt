@@ -829,10 +829,13 @@ class NativeSceneRenderer {
             alpha = alpha * wallpaperTone
         )
 
-        // Feuilles / brins légers portés par le vent fort
-        if (scene.windSpeedKmh >= 30.0 || scene.windGustsKmh >= 48.0 || v == WeatherVariant.GUSTY ||
-            v == WeatherVariant.LAND_WIND || v == WeatherVariant.WEST_WIND || v == WeatherVariant.GALE ||
-            v == WeatherVariant.STRONG_WIND || v == WeatherVariant.VIOLENT_WIND || v == WeatherVariant.TEMPEST
+        // Feuilles / brins légers portés par le vent fort (incl. vigilances vent et variantes venteuses)
+        if (engine.effectiveWindKmh >= 30f || engine.effectiveGustKmh >= 48f ||
+            scene.windSpeedKmh >= 30.0 || scene.windGustsKmh >= 48.0 ||
+            v == WeatherVariant.GUSTY || v == WeatherVariant.LAND_WIND ||
+            v == WeatherVariant.WEST_WIND || v == WeatherVariant.GALE ||
+            v == WeatherVariant.STRONG_WIND || v == WeatherVariant.VIOLENT_WIND ||
+            v == WeatherVariant.TEMPEST
         ) {
             drawWindDebris(canvas, width, height, engine, scene, alpha * wallpaperTone, particleScale)
         }
@@ -915,7 +918,8 @@ class NativeSceneRenderer {
         lengthScale: Float = 1.0f,
         thicknessScale: Float = 1.0f
     ) {
-        val slant = ((windSpeedKmh / 34.0).toFloat().coerceIn(0.08f, 2.2f)) * 0.016f * engine.windDirX
+        val effectiveWind = maxOf(windSpeedKmh.toFloat(), engine.effectiveWindKmh)
+        val slant = ((effectiveWind / 34.0f).coerceIn(0.08f, 2.5f)) * 0.018f * engine.windDirX
         val safeCount = count.coerceIn(0, engine.rainDrops.size)
         strokePaint.resetStroke()
         for (i in 0 until safeCount) {
@@ -969,7 +973,8 @@ class NativeSceneRenderer {
         alpha: Float,
         particleScale: Float
     ) {
-        val strength = ((maxOf(scene.windSpeedKmh, scene.windGustsKmh * 0.72) - 24.0) / 48.0).toFloat().coerceIn(0.25f, 1.0f)
+        val effectiveWind = maxOf(scene.windSpeedKmh.toFloat(), engine.effectiveWindKmh, scene.windGustsKmh.toFloat() * 0.72f, engine.effectiveGustKmh * 0.72f)
+        val strength = ((effectiveWind - 24.0f) / 48.0f).coerceIn(0.25f, 1.0f)
         val count = ((ParticleEngine.MAX_DEBRIS * strength) * particleScale).toInt().coerceIn(4, engine.debrisParticles.size)
         val isSand = scene.variant == WeatherVariant.SANDSTORM || scene.variant == WeatherVariant.HABOOB ||
             scene.variant == WeatherVariant.SAND_HAZE || scene.variant == WeatherVariant.DUST_CLOUD
@@ -1011,7 +1016,8 @@ class NativeSceneRenderer {
         windSpeedKmh: Double,
         alpha: Float
     ) {
-        val slant = ((windSpeedKmh / 25.0).toFloat().coerceIn(0.2f, 1.2f)) * 10f
+        val effectiveWind = maxOf(windSpeedKmh.toFloat(), engine.effectiveWindKmh)
+        val slant = ((effectiveWind / 25.0f).coerceIn(0.2f, 1.8f)) * 10f * engine.windDirX
         val safeCount = count.coerceIn(0, engine.hailStones.size)
         fillPaint.resetFill()
         strokePaint.resetStroke()

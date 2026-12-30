@@ -184,6 +184,9 @@ fun WeatherDashboardScreen(
     val activeDisaster = remember(activeAlerts, uiState.preferences.disasterEffectsEnabled) {
         DisasterOverlay.fromAlerts(activeAlerts, uiState.preferences.disasterEffectsEnabled)
     }
+    val windAlertFloor = remember(activeAlerts) {
+        com.example.model.SceneWindResolver.floorFromAlerts(activeAlerts)
+    }
 
     val pagerState = rememberPagerState(
         initialPage = uiState.selectedCityIndex.coerceIn(0, (uiState.cities.size - 1).coerceAtLeast(0)),
@@ -210,7 +213,8 @@ fun WeatherDashboardScreen(
         DynamicWeatherBackground(
             scene = activeScene,
             animationsEnabled = uiState.effectiveAnimationsEnabled,
-            disasterOverlay = activeDisaster
+            disasterOverlay = activeDisaster,
+            windAlertFloor = windAlertFloor
         )
 
         Column(

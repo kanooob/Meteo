@@ -123,6 +123,115 @@ data class DisasterOverlay(
 }
 
 /**
+ * Cible de vent effectif (vitesse moyenne et rafales en km/h) utilisée par le moteur
+ * d'animation partagé pour synchroniser toute la scène.
+ */
+data class WindTarget(
+    val speedKmh: Double,
+    val gustsKmh: Double = speedKmh
+)
+
+/**
+ * Calcule le vent effectif de la scène (testable en JUnit) à partir du vent mesuré,
+ * des rafales, de la variante météo active et des vigilances vent/tempête actives.
+ * Ne ralentit jamais un vent mesuré plus fort et ne modifie pas les valeurs affichées.
+ */
+object SceneWindResolver {
+
+    fun floorForAlert(phenomenon: AlertPhenomenon, severity: AlertSeverity): WindTarget? = when (phenomenon) {
+        AlertPhenomenon.HIGH_WIND -> when (severity) {
+            AlertSeverity.YELLOW -> WindTarget(52.0, 78.0)
+            AlertSeverity.ORANGE -> WindTarget(76.0, 112.0)
+            AlertSeverity.RED -> WindTarget(102.0, 148.0)
+            AlertSeverity.VIOLET -> WindTarget(130.0, 185.0)
+        }
+        AlertPhenomenon.STORM -> when (severity) {
+            AlertSeverity.YELLOW -> WindTarget(58.0, 86.0)
+            AlertSeverity.ORANGE -> WindTarget(84.0, 122.0)
+            AlertSeverity.RED -> WindTarget(110.0, 158.0)
+            AlertSeverity.VIOLET -> WindTarget(140.0, 195.0)
+        }
+        AlertPhenomenon.TROPICAL_CYCLONE -> when (severity) {
+            AlertSeverity.YELLOW -> WindTarget(72.0, 102.0)
+            AlertSeverity.ORANGE -> WindTarget(105.0, 145.0)
+            AlertSeverity.RED -> WindTarget(135.0, 185.0)
+            AlertSeverity.VIOLET -> WindTarget(165.0, 220.0)
+        }
+        AlertPhenomenon.TORNADO -> when (severity) {
+            AlertSeverity.YELLOW -> WindTarget(62.0, 92.0)
+            AlertSeverity.ORANGE -> WindTarget(88.0, 130.0)
+            AlertSeverity.RED -> WindTarget(120.0, 170.0)
+            AlertSeverity.VIOLET -> WindTarget(150.0, 210.0)
+        }
+        AlertPhenomenon.SEVERE_THUNDERSTORM -> when (severity) {
+            AlertSeverity.YELLOW -> WindTarget(42.0, 68.0)
+            AlertSeverity.ORANGE -> WindTarget(62.0, 98.0)
+            AlertSeverity.RED -> WindTarget(86.0, 130.0)
+            AlertSeverity.VIOLET -> WindTarget(108.0, 160.0)
+        }
+        else -> null
+    }
+
+    fun floorForVariant(variant: WeatherVariant?): WindTarget? = when (variant) {
+        WeatherVariant.MODERATE_WIND -> WindTarget(26.0, 38.0)
+        WeatherVariant.LAND_WIND -> WindTarget(32.0, 48.0)
+        WeatherVariant.WEST_WIND -> WindTarget(34.0, 52.0)
+        WeatherVariant.GUSTY -> WindTarget(36.0, 74.0)
+        WeatherVariant.STRONG_WIND -> WindTarget(50.0, 76.0)
+        WeatherVariant.GALE -> WindTarget(64.0, 96.0)
+        WeatherVariant.VIOLENT_WIND -> WindTarget(78.0, 114.0)
+        WeatherVariant.TEMPEST -> WindTarget(92.0, 134.0)
+        WeatherVariant.WINTER_STORM -> WindTarget(62.0, 90.0)
+        WeatherVariant.BLIZZARD -> WindTarget(78.0, 114.0)
+        WeatherVariant.SANDSTORM -> WindTarget(64.0, 96.0)
+        WeatherVariant.HABOOB -> WindTarget(76.0, 116.0)
+        WeatherVariant.TROPICAL_DEPRESSION -> WindTarget(52.0, 74.0)
+        WeatherVariant.TROPICAL_STORM -> WindTarget(82.0, 112.0)
+        WeatherVariant.CYCLONE -> WindTarget(125.0, 165.0)
+        WeatherVariant.TYPHOON -> WindTarget(145.0, 190.0)
+        WeatherVariant.HURRICANE_1 -> WindTarget(130.0, 165.0)
+        WeatherVariant.HURRICANE_2 -> WindTarget(160.0, 200.0)
+        WeatherVariant.HURRICANE_3 -> WindTarget(190.0, 235.0)
+        WeatherVariant.HURRICANE_4 -> WindTarget(225.0, 275.0)
+        WeatherVariant.HURRICANE_5 -> WindTarget(265.0, 320.0)
+        WeatherVariant.WEAK_TORNADO -> WindTarget(76.0, 110.0)
+        WeatherVariant.VIOLENT_TORNADO -> WindTarget(128.0, 175.0)
+        WeatherVariant.MULTIPLE_TORNADOES -> WindTarget(115.0, 160.0)
+        else -> null
+    }
+
+    /** Retourne le plancher de vent le plus élevé parmi les alertes actives (réelles ou démo). */
+    fun floorFromAlerts(alerts: List<WeatherAlert>): WindTarget? {
+        var maxSpeed = -1.0
+        var maxGust = -1.0
+        for (alert in alerts) {
+            val floor = floorForAlert(alert.phenomenon, alert.severity) ?: continue
+            val sustained = alert.sustainedWindKmh ?: 0.0
+            val candidateSpeed = maxOf(floor.speedKmh, sustained)
+            val candidateGust = maxOf(floor.gustsKmh, sustained * 1.25)
+            if (candidateSpeed > maxSpeed) maxSpeed = candidateSpeed
+            if (candidateGust > maxGust) maxGust = candidateGust
+        }
+        return if (maxSpeed >= 0.0) WindTarget(maxSpeed, maxOf(maxSpeed, maxGust)) else null
+    }
+
+    /** Fusionne vent mesuré, plancher de variante et plancher d'alerte vent/tempête. */
+    fun resolveTarget(
+        measuredSpeedKmh: Double,
+        measuredGustsKmh: Double,
+        variant: WeatherVariant? = null,
+        alertFloor: WindTarget? = null
+    ): WindTarget {
+        val baseSpeed = measuredSpeedKmh.coerceAtLeast(0.0)
+        val baseGusts = maxOf(measuredGustsKmh, baseSpeed)
+        val variantFloor = floorForVariant(variant)
+        val speed = maxOf(baseSpeed, variantFloor?.speedKmh ?: 0.0, alertFloor?.speedKmh ?: 0.0)
+        val gusts = maxOf(baseGusts, variantFloor?.gustsKmh ?: 0.0, alertFloor?.gustsKmh ?: 0.0, speed)
+        return WindTarget(speedKmh = speed, gustsKmh = gusts)
+    }
+}
+
+/**
  * Calcul pur (testable en JUnit) du moment de la journée et du choix de la scène animée.
  */
 object WeatherSceneSelector {

@@ -173,9 +173,9 @@ class WeatherVariantRenderer {
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
 
         try {
-            // Ombres mobiles de nuages passant devant le soleil
+            // Ombres mobiles de nuages passant devant le soleil (synchronisées sur la phase de vent partagée)
             if (v == WeatherVariant.SUNNY_BREAKS || v == WeatherVariant.SUNNY_SLIGHT) {
-                val shadowX = ((time * 0.045f * engine.windDirX) % 1.4f + 1.4f) % 1.4f - 0.2f
+                val shadowX = engine.windShadowPhase - 0.2f
                 fillPaint.resetFill()
                 fillPaint.shader = RadialGradient(
                     shadowX * width, height * 0.42f, width * 0.55f,
@@ -388,11 +388,11 @@ class WeatherVariantRenderer {
     }
 
     private fun drawCirrusVeil(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
-        val drift = (engine.elapsedSeconds * 0.008f * engine.windDirX) % 1f
+        val drift = engine.windCirrusPhase
         strokePaint.resetStroke(height * 0.018f)
         for (i in 0 until 5) {
             val y = height * (0.10f + i * 0.075f)
-            val shift = ((drift + i * 0.22f) % 1.4f + 1.4f) % 1.4f - 0.2f
+            val shift = ParticleEngine.wrapPositive(drift + i * 0.28f, ParticleEngine.STREAK_WRAP_PERIOD) - 0.2f
             path.reset()
             path.moveTo(shift * width - width * 0.3f, y)
             path.cubicTo(
@@ -824,27 +824,22 @@ class WeatherVariantRenderer {
         alpha: Float,
         color: Int
     ) {
-        val time = engine.elapsedSeconds
-        val dir = engine.windDirX
-        strokePaint.resetStroke(2.2f)
-        for (i in 0 until count) {
-            val raw = (time * 0.58f + i * 0.21f) % 1.4f - 0.2f
-            val progress = if (dir >= 0f) raw else (1f - raw)
-            val startX = progress * width
-            val len = width * (0.20f + (i % 2) * 0.10f) * if (dir >= 0f) 1f else -1f
-            val y = height * (0.26f + i * 0.085f)
-            val fade = (1f - abs(raw - 0.5f) * 1.4f).coerceIn(0f, 1f)
-            path.reset()
-            path.moveTo(startX, y)
-            path.cubicTo(
-                startX + len * 0.35f, y - 12f,
-                startX + len * 0.70f, y + 12f,
-                startX + len, y - 3f
-            )
-            strokePaint.color = NativeSceneRenderer.applyAlpha(color, fade * alpha)
-            canvas.drawPath(path, strokePaint)
-        }
-        strokePaint.resetStroke()
+        drawSynchronizedWindStreaks(
+            canvas = canvas,
+            width = width,
+            height = height,
+            engine = engine,
+            count = count,
+            alpha = alpha,
+            color = color,
+            strokePaint = strokePaint,
+            path = path,
+            strokeWidth = 2.0f + engine.windStretchFactor * 0.9f,
+            baseYFraction = 0.24f,
+            laneSpacingFraction = 0.082f,
+            phaseOffset = 0f,
+            waveAmplitude = 10f + engine.windStretchFactor * 4f
+        )
     }
 
     private fun drawTropicalSpiral(
@@ -943,5 +938,59 @@ class WeatherVariantRenderer {
             canvas.drawOval(rect, fillPaint)
         }
         fillPaint.resetFill()
+    }
+
+    companion object {
+        /**
+         * Dessin partagé des traits / rubans de vent synchronisés avec la vitesse, les rafales
+         * et la direction communes du moteur [ParticleEngine] (aucune vitesse codée en dur).
+         */
+        internal fun drawSynchronizedWindStreaks(
+            canvas: Canvas,
+            width: Float,
+            height: Float,
+            engine: ParticleEngine,
+            count: Int,
+            alpha: Float,
+            color: Int,
+            strokePaint: Paint,
+            path: Path,
+            strokeWidth: Float,
+            baseYFraction: Float,
+            laneSpacingFraction: Float,
+            phaseOffset: Float = 0f,
+            waveAmplitude: Float = 12f
+        ) {
+            if (count <= 0 || alpha <= 0.005f) return
+            val dir = engine.windDirX
+            val dirSign = if (dir >= 0f) 1f else -1f
+            val stretch = engine.windStretchFactor
+            val gustBoost = 0.85f + engine.gustFactor * 0.30f
+
+            strokePaint.resetStroke(strokeWidth)
+            for (i in 0 until count) {
+                val basePhase = if (i % 2 == 0) engine.windStreakPhaseNear else engine.windStreakPhaseFar
+                val raw = ParticleEngine.wrapPositive(
+                    basePhase + i * 0.23f + phaseOffset,
+                    ParticleEngine.STREAK_WRAP_PERIOD
+                ) - 0.2f
+                val startX = raw * width
+                val len = width * (0.17f + (i % 2) * 0.09f + stretch * 0.09f) * dirSign
+                val y = height * (baseYFraction + i * laneSpacingFraction)
+                // Fondu exact à 0 aux deux bords de boucle (-0.2 et +1.2) -> aucune apparition brutale
+                val fade = (1f - abs(raw - 0.5f) / 0.7f).coerceIn(0f, 1f)
+                val wave = waveAmplitude * (if (i % 2 == 0) 1f else -0.8f)
+                path.reset()
+                path.moveTo(startX, y)
+                path.cubicTo(
+                    startX + len * 0.35f, y - wave,
+                    startX + len * 0.70f, y + wave,
+                    startX + len, y - wave * 0.25f
+                )
+                strokePaint.color = NativeSceneRenderer.applyAlpha(color, (fade * alpha * gustBoost).coerceIn(0f, 0.65f))
+                canvas.drawPath(path, strokePaint)
+            }
+            strokePaint.resetStroke()
+        }
     }
 }

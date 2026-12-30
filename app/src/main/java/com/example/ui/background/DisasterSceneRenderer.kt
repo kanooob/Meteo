@@ -111,7 +111,7 @@ class DisasterSceneRenderer {
 
             AlertPhenomenon.HIGH_WIND,
             AlertPhenomenon.STORM -> drawWindRibbons(
-                canvas, width, height, time, severity, effectiveAlpha,
+                canvas, width, height, engine, severity, effectiveAlpha,
                 intense = overlay.phenomenon == AlertPhenomenon.STORM
             )
 
@@ -461,13 +461,15 @@ class DisasterSceneRenderer {
         canvas.drawRect(0f, height * 0.42f, width, height, fillPaint)
         fillPaint.resetFill()
 
-        // Volutes de fumée douce montant de l'horizon
+        // Volutes de fumée douce montant de l'horizon et déportées dans le sens du vent
         val smokeCount = 5
+        val smokeDir = if (engine.windDirX >= 0f) 1f else -1f
+        val smokeDrift = smokeDir * (0.06f + engine.windStretchFactor * 0.28f)
         for (i in 0 until smokeCount) {
             val phase = (time * 0.08f + i * 0.21f) % 1f
-            val cx = width * (0.12f + i * 0.20f) + sin(time * 0.5f + i * 1.6f) * width * 0.06f
-            val cy = height * (0.94f - phase * 0.38f)
-            val r = width * (0.14f + phase * 0.12f)
+            val cx = width * (0.12f + i * 0.20f + smokeDrift * phase) + sin(time * 0.5f + i * 1.6f) * width * 0.04f
+            val cy = height * (0.94f - phase * (0.38f - engine.windStretchFactor * 0.12f))
+            val r = width * (0.14f + phase * (0.12f + engine.windStretchFactor * 0.05f))
             val smokeAlpha = (1f - phase) * (0.14f + severity * 0.12f) * alpha
             fillPaint.resetFill()
             fillPaint.shader = RadialGradient(
@@ -535,7 +537,7 @@ class DisasterSceneRenderer {
 
         // Pluie inclinée forte si la météo courante ne rend pas déjà de pluie intense
         if (weatherScene.kind != SceneKind.HEAVY_SHOWERS && weatherScene.kind != SceneKind.THUNDERSTORM) {
-            val slant = 0.045f + severity * 0.025f
+            val slant = ((engine.effectiveWindKmh / 34.0f).coerceIn(0.45f, 2.4f)) * 0.020f * engine.windDirX
             val dropCount = (52 * severity).toInt().coerceIn(20, engine.rainDrops.size)
             strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFD9EEFF.toInt(), (0.28f + severity * 0.28f) * alpha)
             for (i in 0 until dropCount) {
@@ -565,13 +567,16 @@ class DisasterSceneRenderer {
         val peakY = height * 0.76f
         val baseY = height
 
-        // Panache de fumée montant du cratère et poussé par le vent
-        val windDir = if (weatherScene.windSpeedKmh > 18.0) -1f else -0.6f
+        // Panache de fumée montant du cratère et poussé par la vitesse/direction communes du vent
+        val windDir = engine.windDirX
+        val plumeReach = 0.22f + engine.windStretchFactor * 0.34f
+        val plumeRise = 0.36f - engine.windStretchFactor * 0.14f
+        val smokePhaseBase = if (windDir >= 0f) engine.windSmokePhase else (1f - engine.windSmokePhase)
         for (i in 0 until 6) {
-            val phase = (time * 0.09f + i * 0.165f) % 1f
-            val px = peakX + windDir * phase * width * 0.42f + sin(time + i) * 10f
-            val py = peakY - phase * height * 0.34f
-            val pr = width * (0.045f + phase * 0.15f)
+            val phase = ParticleEngine.wrapPositive(smokePhaseBase + i * 0.165f, 1f)
+            val px = peakX + windDir * phase * width * plumeReach + sin(time + i) * 8f
+            val py = peakY - phase * height * plumeRise
+            val pr = width * (0.045f + phase * (0.14f + engine.windStretchFactor * 0.05f))
             fillPaint.resetFill()
             fillPaint.shader = RadialGradient(
                 px, py, pr,
@@ -846,39 +851,33 @@ class DisasterSceneRenderer {
         }
     }
 
-    /** Rubans de rafales traversant la scène pour vent violent / tempête. */
+    /** Rubans de rafales synchronisés avec les nuages et les traits de vent de la scène. */
     private fun drawWindRibbons(
         canvas: Canvas,
         width: Float,
         height: Float,
-        time: Float,
+        engine: ParticleEngine,
         severity: Float,
         alpha: Float,
         intense: Boolean
     ) {
         val count = if (intense) 6 else 4
-        strokePaint.resetStroke(2.0f + severity * 1.4f)
-        for (i in 0 until count) {
-            val speed = if (intense) 0.65f else 0.42f
-            val progress = (time * speed + i * 0.23f) % 1.4f - 0.2f
-            val startX = progress * width
-            val len = width * (0.22f + (i % 2) * 0.10f)
-            val y = height * (0.34f + i * 0.10f)
-            val fade = (1f - kotlin.math.abs(progress - 0.5f) * 1.4f).coerceIn(0f, 1f)
-            path.reset()
-            path.moveTo(startX, y)
-            path.cubicTo(
-                startX + len * 0.35f, y - 14f,
-                startX + len * 0.70f, y + 14f,
-                startX + len, y - 4f
-            )
-            strokePaint.color = NativeSceneRenderer.applyAlpha(
-                0xFFEAF5FF.toInt(),
-                fade * (0.14f + severity * 0.16f) * alpha
-            )
-            canvas.drawPath(path, strokePaint)
-        }
-        strokePaint.resetStroke()
+        WeatherVariantRenderer.drawSynchronizedWindStreaks(
+            canvas = canvas,
+            width = width,
+            height = height,
+            engine = engine,
+            count = count,
+            alpha = (0.16f + severity * 0.20f) * alpha,
+            color = 0xFFEAF5FF.toInt(),
+            strokePaint = strokePaint,
+            path = path,
+            strokeWidth = 2.0f + severity * 1.3f,
+            baseYFraction = 0.29f,
+            laneSpacingFraction = 0.098f,
+            phaseOffset = 0.37f,
+            waveAmplitude = 12f + severity * 4f
+        )
     }
 
     /** Enclume sombre discrète en haut + lueur d'éclair si le ciel n'est pas déjà orageux. */

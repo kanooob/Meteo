@@ -22,6 +22,7 @@ import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
+import com.example.model.SceneWindResolver
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPreferences
@@ -29,6 +30,7 @@ import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
 import com.example.model.WeatherVariant
+import com.example.model.WindTarget
 import com.example.model.WmoWeather
 import com.example.ui.background.NativeSceneRenderer
 import com.example.ui.background.ParticleEngine
@@ -103,6 +105,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeDisaster: DisasterOverlay? = null
         private var previousDisaster: DisasterOverlay? = null
         private var disasterTransitionProgress = 1f
+        private var activeWindAlertFloor: WindTarget? = null
         private var activeCityName = City.DEFAULT_PAU.name
         private var activeSnapshot: WeatherSnapshot? = null
         private var activeAlertsCache: CityAlertsCache? = null
@@ -272,6 +275,7 @@ class MeteoWallpaperService : WallpaperService() {
                 }
             }
             activeDisaster = newDisaster
+            activeWindAlertFloor = SceneWindResolver.floorFromAlerts(effectiveAlertsNow)
         }
 
         private fun checkStalenessAndRefresh(now: Long) {
@@ -383,7 +387,9 @@ class MeteoWallpaperService : WallpaperService() {
                     windSpeedKmh = activeScene.windSpeedKmh,
                     windDirectionDeg = activeScene.windDirectionDeg,
                     windGustsKmh = activeScene.windGustsKmh,
-                    lightningFrequencyBoost = lightningBoost
+                    lightningFrequencyBoost = lightningBoost,
+                    variant = activeScene.variant,
+                    windFloor = activeWindAlertFloor
                 )
                 if (transitionProgress < 1f) {
                     transitionProgress = (transitionProgress + dt / CROSSFADE_DURATION_SECONDS).coerceAtMost(1f)

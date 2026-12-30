@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.8.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.9.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -46,6 +46,15 @@ Lorsqu'une ville cumule plusieurs signaux, `WeatherVariantSelector` applique cet
 - **`DUST_CLOUD`** : `dust >= 250` (ou `pm10 >= 300`) **et** `vent >= 22 km/h`
 - **`SAND_HAZE`** : `dust >= 100` (ou `pm10 >= 150`)
 
+## Résumé des changements (v0.9.0)
+
+- **Vitesse de vent unique et synchronisée** dans le moteur partagé (`ParticleEngine` + `SceneWindResolver`) appliquée une seule fois par frame à tous les éléments : nuages (3 plans), traits de vent, rubans de vigilance, cirrus, ombres mobiles, pluie inclinée, neige portée, grêle, brouillard, fumée (volcan / incendie), poussière, débris et braises.
+- **Parallaxe crédible et proportionnelle au vent réel** : suppression de la vitesse fixe codée en dur (`0,58` largeur/s) dans `drawWindStreaks` et `drawWindRibbons` ; ratio serré entre nuages lointains (`0.62×`), moyens (`0.86×`), proches (`1.12×`) et traits (`1.22×–1.38×`). Différence immédiatement lisible entre **10**, **40** et **90 km/h**.
+- **Rafales et direction communes** : poussées périodiques synchronisées pour nuages et traits quand les rafales dépassent le vent moyen ; vent d'ouest (`270°`) pousse tout vers l'est, vent d'est (`90°`) vers l'ouest (correction du sens inversé du brouillard, de la grêle, des rubans et du panache volcanique).
+- **Vigilances vent & variantes venteuses en fondu** : planchers de vitesse dédiés pour les alertes vent/tempête (`Jaune` / `Orange` / `Rouge` / `Violet`) et les variantes vent fort, coup de vent, rafales, tempête, avec transition fluide à l'apparition/disparition et sans jamais ralentir un vent réel plus fort.
+- **Déformation des nuages par le vent fort** : étirement horizontal, aplatissement, cisaillement directionnel et mèches effilochées arrière/avant au lieu d'ellipses rigides (`AtmosphericSceneDrawer`).
+- **Tests unitaires** ajoutés dans `WindSyncTest` (ratio vitesse 10/40/90 km/h, parallaxe, rafales, direction, alertes/variantes en fondu, étirement des nuages).
+
 ## Résumé des changements (v0.8.0)
 
 - Refonte visuelle complète partagée app + Live Wallpaper (`AtmosphericSceneDrawer`, `NativeSceneRenderer`, `WeatherVariantRenderer`, `ParticleEngine`) : ciels 5 arrêts, nuages volumétriques en parallaxe éclairés par le soleil/lune, voie lactée, étoiles colorées scintillantes, lune avec lumière cendrée et cratères, rayons crépusculaires, horizon stratifié avec silhouette urbaine douce, reflets sur sol mouillé, brume d'éclaboussures, débris de vent, crossfades 2,2 s, vignettage et micro-grain.
@@ -86,7 +95,8 @@ Couvre :
 
 ## Versioning (SemVer)
 
-- **`0.8.0`** *(actuelle — bump `MINOR`)* : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
+- **`0.9.0`** *(actuelle — bump `MINOR`)* : moteur de vent unifié et synchronisé (nuages, traits de vent, pluie, neige, brouillard, fumée, poussière, débris), rafales/direction communes, planchers de vitesse en fondu pour vigilances et variantes vent/tempête, et déformation/effilochage des nuages par le vent fort.
+- **`0.8.0`** : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
 - **`0.7.0`** : mode démo catastrophes & variantes météo enrichi et corrections de rendu/matching MeteoAlarm.
 - **`0.3.0`** : alertes officielles multi-sources et correction lever/coucher du soleil multi-fuseaux.
 - **`0.2.0`** : fond d'écran animé système (`WallpaperService`) et moteur unique partagé.
