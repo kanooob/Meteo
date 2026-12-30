@@ -90,7 +90,8 @@ enum class AlertSource(val displayName: String, val shortName: String) {
     NWS("National Weather Service (USA)", "NWS"),
     GDACS("GDACS (ONU / CE)", "GDACS"),
     RELIEFWEB("ReliefWeb (OCHA)", "ReliefWeb"),
-    USGS("USGS Earthquakes", "USGS")
+    USGS("USGS Earthquakes", "USGS"),
+    DEMO("Mode Démo (local)", "Démo")
 }
 
 enum class AlertSourceOutcome {
@@ -130,7 +131,8 @@ data class WeatherAlert(
     val fetchedAtEpochMillis: Long,
     val rawLevelLabel: String? = null,
     val eventLat: Double? = null,
-    val eventLon: Double? = null
+    val eventLon: Double? = null,
+    val isDemo: Boolean = false
 ) {
     fun isActiveAt(nowEpochMillis: Long): Boolean {
         val end = endsAtEpochMillis ?: return true
@@ -384,6 +386,18 @@ object AlertUtils {
                 .thenBy { it.startsAtEpochMillis }
                 .thenBy { it.distanceKm ?: Double.MAX_VALUE }
         )
+    }
+
+    /**
+     * Combine les vraies alertes actives avec une alerte de démonstration locale.
+     * Les vraies alertes restent toujours placées en premier : la démo ne les remplace jamais.
+     */
+    fun mergeWithDemo(
+        realAlerts: List<WeatherAlert>,
+        demoAlert: WeatherAlert?
+    ): List<WeatherAlert> {
+        if (demoAlert == null) return realAlerts
+        return realAlerts + demoAlert
     }
 
     /**

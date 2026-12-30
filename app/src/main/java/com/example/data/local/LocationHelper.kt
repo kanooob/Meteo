@@ -45,15 +45,16 @@ class LocationHelper(private val context: Context) {
             requestFreshFusedLocation()
         } ?: return null
 
-        val (cityName, region, country) = reverseGeocodeName(location)
+        val geocoded = reverseGeocodeName(location)
         return City(
             id = CURRENT_LOCATION_ID,
-            name = cityName ?: "Ma position",
-            region = region,
-            country = country,
+            name = geocoded.name ?: "Ma position",
+            region = geocoded.region,
+            country = geocoded.country,
             latitude = location.latitude,
             longitude = location.longitude,
-            isCurrentLocation = true
+            isCurrentLocation = true,
+            admin2 = geocoded.admin2
         )
     }
 
@@ -85,9 +86,16 @@ class LocationHelper(private val context: Context) {
             }
     }
 
-    private suspend fun reverseGeocodeName(location: Location): Triple<String?, String?, String?> =
+    private data class GeocodedLocation(
+        val name: String? = null,
+        val region: String? = null,
+        val admin2: String? = null,
+        val country: String? = null
+    )
+
+    private suspend fun reverseGeocodeName(location: Location): GeocodedLocation =
         withContext(Dispatchers.IO) {
-            if (!Geocoder.isPresent()) return@withContext Triple(null, null, null)
+            if (!Geocoder.isPresent()) return@withContext GeocodedLocation()
             val geocoder = Geocoder(context, Locale.FRANCE)
             val address: Address? = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -107,10 +115,11 @@ class LocationHelper(private val context: Context) {
             } catch (_: Exception) {
                 null
             }
-            Triple(
-                address?.locality ?: address?.subAdminArea ?: address?.featureName,
-                address?.adminArea,
-                address?.countryName
+            GeocodedLocation(
+                name = address?.locality ?: address?.subAdminArea ?: address?.featureName,
+                region = address?.adminArea?.takeIf { it.isNotBlank() },
+                admin2 = address?.subAdminArea?.takeIf { it.isNotBlank() },
+                country = address?.countryName?.takeIf { it.isNotBlank() }
             )
         }
 

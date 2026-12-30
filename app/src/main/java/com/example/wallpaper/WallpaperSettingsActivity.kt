@@ -69,9 +69,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
+import com.example.model.AlertUtils
 import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
+import com.example.model.DemoAlertFactory
+import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.ParticleIntensity
 import com.example.model.SceneKind
@@ -230,6 +233,7 @@ private fun WallpaperSettingsContent(
                 cityName = previewCity.name,
                 snapshot = previewSnapshot,
                 alertsCache = previewAlertsCache,
+                demoDisaster = appPreferences.demoDisaster,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
                 isPowerSaveMode = isPowerSaveMode
@@ -526,6 +530,7 @@ private fun WallpaperLivePreviewCard(
     cityName: String,
     snapshot: WeatherSnapshot?,
     alertsCache: CityAlertsCache?,
+    demoDisaster: DemoDisasterConfig?,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
     isPowerSaveMode: Boolean
@@ -576,9 +581,12 @@ private fun WallpaperLivePreviewCard(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val unused = tick
             if (unused >= 0L) {
-                val activeAlerts = alertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
+                val now = System.currentTimeMillis()
+                val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
+                val demoAlert = demoDisaster?.let { DemoAlertFactory.build(it, cityName, now) }
+                val effectiveAlerts = AlertUtils.mergeWithDemo(realAlerts, demoAlert)
                 val disasterOverlay = DisasterOverlay.fromAlerts(
-                    activeAlerts = activeAlerts,
+                    activeAlerts = effectiveAlerts,
                     enabled = wallpaperPrefs.showDisasterEffects
                 )
                 drawIntoCanvas { canvas ->
@@ -605,16 +613,16 @@ private fun WallpaperLivePreviewCard(
                         )
                     }
                     if (wallpaperPrefs.showAlerts) {
-                        val activeAlerts = alertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
-                        val top = activeAlerts.firstOrNull()
+                        val top = effectiveAlerts.firstOrNull()
                         if (top != null) {
-                            val extra = if (activeAlerts.size > 1) " (+${activeAlerts.size - 1})" else ""
+                            val extra = if (effectiveAlerts.size > 1) " (+${effectiveAlerts.size - 1})" else ""
+                            val demoPrefix = if (top.isDemo) "Démo • " else ""
                             renderer.drawDiscreetAlertBadge(
                                 canvas = canvas.nativeCanvas,
                                 width = size.width,
                                 height = size.height,
                                 severityColorArgb = top.severity.accentColorArgb.toInt(),
-                                labelText = "${top.severity.labelFr} • ${top.phenomenon.shortLabelFr}$extra",
+                                labelText = "$demoPrefix${top.severity.labelFr} • ${top.phenomenon.shortLabelFr}$extra",
                                 belowDiscreetInfo = wallpaperPrefs.showDiscreetInfo && snapshot != null
                             )
                         }

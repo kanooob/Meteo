@@ -13,8 +13,11 @@ import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
+import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.CityAlertsCache
+import com.example.model.DemoAlertFactory
+import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
@@ -49,12 +52,20 @@ class MeteoWallpaperService : WallpaperService() {
 
     override fun onCreateEngine(): Engine = MeteoWallpaperEngine()
 
+    private data class ResolvedWallpaperConfig(
+        val city: City,
+        val wpPrefs: WallpaperPreferences,
+        val tempUnit: TemperatureUnit,
+        val demoDisaster: DemoDisasterConfig?
+    )
+
     private data class WallpaperRenderState(
         val city: City,
         val snapshot: WeatherSnapshot?,
         val alertsCache: CityAlertsCache?,
         val wallpaperPrefs: WallpaperPreferences,
-        val tempUnit: TemperatureUnit
+        val tempUnit: TemperatureUnit,
+        val demoDisaster: DemoDisasterConfig?
     )
 
     private inner class MeteoWallpaperEngine : Engine(), Choreographer.FrameCallback {
@@ -87,6 +98,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeAlertsCache: CityAlertsCache? = null
         private var tempUnit = TemperatureUnit.CELSIUS
         private var wallpaperPrefs = WallpaperPreferences()
+        private var activeDemoDisaster: DemoDisasterConfig? = null
 
         private val powerSaveReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -130,17 +142,24 @@ class MeteoWallpaperService : WallpaperService() {
                     ?: cities.firstOrNull { it.id == appPrefs.defaultCityId }
                     ?: cities.firstOrNull()
                     ?: City.DEFAULT_PAU
-                Triple(city, wpPrefs, appPrefs.temperatureUnit)
+                ResolvedWallpaperConfig(city, wpPrefs, appPrefs.temperatureUnit, appPrefs.demoDisaster)
             }.distinctUntilChanged()
 
             engineScope.launch {
                 resolvedCityFlow
-                    .flatMapLatest { (city, wpPrefs, unit) ->
+                    .flatMapLatest { config ->
                         combine(
-                            store.snapshotFlow(city.id),
-                            store.alertsCacheFlow(city.id)
+                            store.snapshotFlow(config.city.id),
+                            store.alertsCacheFlow(config.city.id)
                         ) { snapshot, alertsCache ->
-                            WallpaperRenderState(city, snapshot, alertsCache, wpPrefs, unit)
+                            WallpaperRenderState(
+                                city = config.city,
+                                snapshot = snapshot,
+                                alertsCache = alertsCache,
+                                wallpaperPrefs = config.wpPrefs,
+                                tempUnit = config.tempUnit,
+                                demoDisaster = config.demoDisaster
+                            )
                         }
                     }
                     .collect { state ->
@@ -150,6 +169,7 @@ class MeteoWallpaperService : WallpaperService() {
                         activeAlertsCache = state.alertsCache
                         wallpaperPrefs = state.wallpaperPrefs
                         tempUnit = state.tempUnit
+                        activeDemoDisaster = state.demoDisaster
 
                         val now = System.currentTimeMillis()
                         val newScene = state.snapshot?.currentScene(now) ?: defaultScene()
@@ -164,9 +184,13 @@ class MeteoWallpaperService : WallpaperService() {
                         }
                         activeScene = newScene
 
-                        val activeAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
+                        val realAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
+                        val demoAlertNow = state.demoDisaster?.let {
+                            DemoAlertFactory.build(it, state.city.name, now)
+                        }
+                        val effectiveAlertsNow = AlertUtils.mergeWithDemo(realAlertsNow, demoAlertNow)
                         val newDisaster = DisasterOverlay.fromAlerts(
-                            activeAlerts = activeAlertsNow,
+                            activeAlerts = effectiveAlertsNow,
                             enabled = state.wallpaperPrefs.showDisasterEffects
                         )
                         if (newDisaster?.transitionKey != activeDisaster?.transitionKey) {
@@ -334,11 +358,17 @@ class MeteoWallpaperService : WallpaperService() {
 
                     // Indicateur discret d'alerte météo active (activé par défaut)
                     if (wallpaperPrefs.showAlerts) {
-                        val activeAlerts = activeAlertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
-                        val topAlert = activeAlerts.firstOrNull()
+                        val now = System.currentTimeMillis()
+                        val realAlerts = activeAlertsCache?.activeAlerts(now).orEmpty()
+                        val demoAlert = activeDemoDisaster?.let {
+                            DemoAlertFactory.build(it, activeCityName, now)
+                        }
+                        val effectiveAlerts = AlertUtils.mergeWithDemo(realAlerts, demoAlert)
+                        val topAlert = effectiveAlerts.firstOrNull()
                         if (topAlert != null) {
-                            val extra = if (activeAlerts.size > 1) " (+${activeAlerts.size - 1})" else ""
-                            val label = "${topAlert.severity.labelFr} • ${topAlert.phenomenon.shortLabelFr}$extra"
+                            val extra = if (effectiveAlerts.size > 1) " (+${effectiveAlerts.size - 1})" else ""
+                            val demoPrefix = if (topAlert.isDemo) "Démo • " else ""
+                            val label = "$demoPrefix${topAlert.severity.labelFr} • ${topAlert.phenomenon.shortLabelFr}$extra"
                             sceneRenderer.drawDiscreetAlertBadge(
                                 canvas = canvas,
                                 width = w,

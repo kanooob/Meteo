@@ -15,6 +15,7 @@ import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.AlertsClient
 import com.example.data.remote.OpenMeteoClient
 import com.example.data.remote.OpenMeteoMapper
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,16 +53,30 @@ class WallpaperWeatherWorker(
         }
 
         val alertsClient = AlertsClient()
+        var effectiveCity = targetCity
         var weatherOk = weatherFresh
+
+        if (effectiveCity.admin2.isNullOrBlank() && !effectiveCity.isCurrentLocation) {
+            runCatching {
+                val repo = com.example.data.repository.WeatherRepository(client, store, alertsClient)
+                val enriched = repo.enrichCityAdminIfMissing(effectiveCity)
+                if (enriched != effectiveCity) {
+                    val savedCities = store.citiesFlow.first()
+                    val updatedCities = savedCities.map { if (it.id == enriched.id) enriched else it }
+                    store.saveCities(updatedCities)
+                    effectiveCity = enriched
+                }
+            }
+        }
 
         if (!weatherFresh) {
             runCatching {
                 val dto = client.forecastApi.getForecast(
-                    latitude = targetCity.latitude,
-                    longitude = targetCity.longitude
+                    latitude = effectiveCity.latitude,
+                    longitude = effectiveCity.longitude
                 )
                 val snapshot = OpenMeteoMapper.toSnapshot(
-                    cityId = targetCity.id,
+                    cityId = effectiveCity.id,
                     dto = dto,
                     fetchedAtEpochMillis = now
                 )
@@ -73,7 +88,7 @@ class WallpaperWeatherWorker(
         // Même rythme que la météo : pas de requêtes supplémentaires agressives
         if (!alertsFresh) {
             runCatching {
-                val freshAlerts = alertsClient.fetchAlertsForCity(targetCity, now)
+                val freshAlerts = alertsClient.fetchAlertsForCity(effectiveCity, now)
                 if (freshAlerts.anySourceReached || cachedAlerts == null) {
                     store.saveAlertsCache(freshAlerts)
                 }

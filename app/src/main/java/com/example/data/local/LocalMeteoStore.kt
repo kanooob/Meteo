@@ -7,9 +7,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AlertPhenomenon
+import com.example.model.AlertSeverity
 import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
+import com.example.model.DemoDisasterConfig
 import com.example.model.ParticleIntensity
 import com.example.model.TemperatureUnit
 import com.example.model.WallpaperPreferences
@@ -39,6 +42,9 @@ class LocalMeteoStore(
     private val defaultCityIdKey = stringPreferencesKey("pref_default_city_id")
     private val animationsEnabledKey = booleanPreferencesKey("pref_animations_enabled")
     private val disasterEffectsEnabledKey = booleanPreferencesKey("pref_disaster_effects_enabled")
+    private val demoDisasterEnabledKey = booleanPreferencesKey("pref_demo_disaster_enabled")
+    private val demoDisasterPhenomenonKey = stringPreferencesKey("pref_demo_disaster_phenomenon")
+    private val demoDisasterSeverityKey = stringPreferencesKey("pref_demo_disaster_severity")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -66,12 +72,26 @@ class LocalMeteoStore(
             runCatching { WindSpeedUnit.valueOf(it) }.getOrNull()
         } ?: WindSpeedUnit.KMH
 
+        val demoEnabled = prefs[demoDisasterEnabledKey] ?: false
+        val demoDisaster = if (demoEnabled) {
+            val phenomenon = prefs[demoDisasterPhenomenonKey]?.let {
+                runCatching { AlertPhenomenon.valueOf(it) }.getOrNull()
+            } ?: AlertPhenomenon.FLOOD
+            val severity = prefs[demoDisasterSeverityKey]?.let {
+                runCatching { AlertSeverity.valueOf(it) }.getOrNull()
+            } ?: AlertSeverity.ORANGE
+            DemoDisasterConfig(phenomenon = phenomenon, severity = severity)
+        } else {
+            null
+        }
+
         AppPreferences(
             temperatureUnit = tempUnit,
             windSpeedUnit = windUnit,
             defaultCityId = prefs[defaultCityIdKey] ?: City.PAU_ID,
             animationsEnabled = prefs[animationsEnabledKey] ?: true,
-            disasterEffectsEnabled = prefs[disasterEffectsEnabledKey] ?: true
+            disasterEffectsEnabled = prefs[disasterEffectsEnabledKey] ?: true,
+            demoDisaster = demoDisaster
         )
     }
 
@@ -103,6 +123,14 @@ class LocalMeteoStore(
             prefs[defaultCityIdKey] = preferences.defaultCityId
             prefs[animationsEnabledKey] = preferences.animationsEnabled
             prefs[disasterEffectsEnabledKey] = preferences.disasterEffectsEnabled
+            val demo = preferences.demoDisaster
+            if (demo == null) {
+                prefs[demoDisasterEnabledKey] = false
+            } else {
+                prefs[demoDisasterEnabledKey] = true
+                prefs[demoDisasterPhenomenonKey] = demo.phenomenon.name
+                prefs[demoDisasterSeverityKey] = demo.severity.name
+            }
         }
     }
 

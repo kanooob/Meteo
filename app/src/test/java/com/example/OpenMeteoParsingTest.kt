@@ -118,4 +118,51 @@ class OpenMeteoParsingTest {
         assertEquals(43.295492, city.latitude, 0.0001)
         assertEquals(-0.368481, city.longitude, 0.0001)
     }
+
+    @Test
+    fun `parsing geocoding recupere admin2 et admin3 et migration douce des villes sauvegardees`() {
+        val sampleJson = """
+            {
+              "results": [
+                {
+                  "id": 3030300,
+                  "name": "Brest",
+                  "admin1": "Bretagne",
+                  "admin2": "Finistère",
+                  "admin3": "Arrondissement de Brest",
+                  "country": "France",
+                  "latitude": 48.39039,
+                  "longitude": -4.48607
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val dto = moshi.adapter(GeocodingResponseDto::class.java).fromJson(sampleJson)
+        assertNotNull(dto)
+        val brest = OpenMeteoMapper.toCity(dto!!.results!!.first())
+        assertEquals("Brest", brest.name)
+        assertEquals("Bretagne", brest.region)
+        assertEquals("Finistère", brest.admin2)
+        assertEquals("Arrondissement de Brest", brest.admin3)
+
+        // Migration douce : un JSON sauvegardé en 0.4.0 sans admin2/admin3 reste lisible sans erreur
+        val legacyCityJson = """
+            {
+              "id": "city_48.3904_-4.4861",
+              "name": "Brest",
+              "region": "Bretagne",
+              "country": "France",
+              "latitude": 48.3904,
+              "longitude": -4.4861,
+              "isCurrentLocation": false
+            }
+        """.trimIndent()
+        val legacyCity = moshi.adapter(City::class.java).fromJson(legacyCityJson)
+        assertNotNull(legacyCity)
+        assertEquals("Brest", legacyCity!!.name)
+        assertEquals("Bretagne", legacyCity.region)
+        assertEquals(null, legacyCity.admin2)
+        assertEquals(null, legacyCity.admin3)
+    }
 }

@@ -4,10 +4,13 @@ import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
@@ -36,6 +40,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,10 +54,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.model.AlertPhenomenon
+import com.example.model.AlertSeverity
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.DemoAlertFactory
+import com.example.model.DemoDisasterConfig
 import com.example.model.TemperatureUnit
 import com.example.model.WindSpeedUnit
+import com.example.ui.components.accentColor
+import com.example.ui.components.iconVector
+import com.example.ui.components.onAccentColor
 import com.example.ui.theme.MeteoPrimary
 import com.example.ui.theme.RainAccent
 import com.example.ui.theme.TextSecondaryWhite
@@ -57,17 +72,19 @@ import com.example.ui.theme.TextTertiaryWhite
 import com.example.wallpaper.WallpaperLauncher
 import com.example.wallpaper.WallpaperSettingsActivity
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
     preferences: AppPreferences,
     cities: List<City>,
     isPowerSaveMode: Boolean,
+    hasActiveRealAlert: Boolean = false,
     onTempUnitChange: (TemperatureUnit) -> Unit,
     onWindUnitChange: (WindSpeedUnit) -> Unit,
     onDefaultCityChange: (String) -> Unit,
     onAnimationsEnabledChange: (Boolean) -> Unit,
     onDisasterEffectsEnabledChange: (Boolean) -> Unit,
+    onDemoDisasterChange: (DemoDisasterConfig?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -331,6 +348,17 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Section Développeur / Démo des catastrophes (100 % locale)
+            DemoDisasterSection(
+                activeDemo = preferences.demoDisaster,
+                hasActiveRealAlert = hasActiveRealAlert,
+                onDemoDisasterChange = onDemoDisasterChange
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(14.dp))
 
             // À propos & Versioning SemVer synchronisé
@@ -349,3 +377,181 @@ fun SettingsSheet(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DemoDisasterSection(
+    activeDemo: DemoDisasterConfig?,
+    hasActiveRealAlert: Boolean,
+    onDemoDisasterChange: (DemoDisasterConfig?) -> Unit
+) {
+    var lastPhenomenon by remember {
+        mutableStateOf(activeDemo?.phenomenon ?: AlertPhenomenon.FLOOD)
+    }
+    var lastSeverity by remember {
+        mutableStateOf(activeDemo?.severity ?: AlertSeverity.ORANGE)
+    }
+    if (activeDemo != null) {
+        lastPhenomenon = activeDemo.phenomenon
+        lastSeverity = activeDemo.severity
+    }
+
+    val selectedSeverity = activeDemo?.severity ?: lastSeverity
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Science,
+                contentDescription = null,
+                tint = RainAccent,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.demo_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Text(
+                    text = stringResource(R.string.demo_section_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryWhite
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = activeDemo != null,
+            onCheckedChange = { enabled ->
+                if (enabled) {
+                    onDemoDisasterChange(DemoDisasterConfig(lastPhenomenon, lastSeverity))
+                } else {
+                    onDemoDisasterChange(null)
+                }
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MeteoPrimary
+            ),
+            modifier = Modifier.testTag("demo_disaster_toggle")
+        )
+    }
+
+    if (hasActiveRealAlert) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.demo_real_alert_priority_note),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFFFD86B)
+        )
+    }
+
+    if (activeDemo != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { onDemoDisasterChange(null) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("demo_disaster_disable_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "${stringResource(R.string.demo_disable_action)} (${DemoAlertFactory.labelFor(activeDemo.phenomenon)} • ${activeDemo.severity.labelFr})",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+    Text(
+        text = stringResource(R.string.demo_level_label),
+        style = MaterialTheme.typography.titleSmall,
+        color = TextSecondaryWhite
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DemoAlertFactory.SUPPORTED_SEVERITIES.forEach { severity ->
+            val selected = activeDemo?.severity == severity || (activeDemo == null && selectedSeverity == severity)
+            val accent = severity.accentColor()
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    lastSeverity = severity
+                    onDemoDisasterChange(DemoDisasterConfig(lastPhenomenon, severity))
+                },
+                label = { Text(severity.labelFr) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = accent.copy(alpha = 0.9f),
+                    selectedLabelColor = severity.onAccentColor(),
+                    labelColor = TextSecondaryWhite
+                ),
+                modifier = Modifier.testTag("demo_severity_${severity.name}")
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+    Text(
+        text = stringResource(R.string.demo_type_label),
+        style = MaterialTheme.typography.titleSmall,
+        color = TextSecondaryWhite
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        DemoAlertFactory.SUPPORTED_PHENOMENA.forEach { option ->
+            val isSelected = activeDemo?.phenomenon == option.phenomenon
+            val selectedAccent = selectedSeverity.accentColor()
+            FilterChip(
+                selected = isSelected,
+                onClick = {
+                    if (isSelected) {
+                        onDemoDisasterChange(null)
+                    } else {
+                        lastPhenomenon = option.phenomenon
+                        onDemoDisasterChange(DemoDisasterConfig(option.phenomenon, selectedSeverity))
+                    }
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = option.phenomenon.iconVector(),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(option.labelFr) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = selectedAccent.copy(alpha = 0.25f),
+                    selectedLabelColor = Color.White,
+                    selectedLeadingIconColor = selectedAccent,
+                    labelColor = TextSecondaryWhite,
+                    iconColor = TextSecondaryWhite
+                ),
+                modifier = Modifier.testTag("demo_type_${option.phenomenon.name}")
+            )
+        }
+    }
+}
+

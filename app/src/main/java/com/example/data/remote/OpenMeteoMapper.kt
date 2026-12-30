@@ -93,11 +93,13 @@ object OpenMeteoMapper {
         return City(
             id = City.buildId(dto.latitude, dto.longitude),
             name = dto.name,
-            region = dto.admin1,
-            country = dto.country,
+            region = dto.admin1?.takeIf { it.isNotBlank() },
+            country = dto.country?.takeIf { it.isNotBlank() },
             latitude = dto.latitude,
             longitude = dto.longitude,
-            isCurrentLocation = false
+            isCurrentLocation = false,
+            admin2 = dto.admin2?.takeIf { it.isNotBlank() },
+            admin3 = dto.admin3?.takeIf { it.isNotBlank() }
         )
     }
 }

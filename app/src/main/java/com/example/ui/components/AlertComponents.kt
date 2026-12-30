@@ -127,6 +127,7 @@ fun AlertBannerStack(
     timezoneId: String?,
     utcOffsetSeconds: Int?,
     onAlertClick: (WeatherAlert) -> Unit,
+    onDisableDemo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (alerts.isEmpty()) return
@@ -147,7 +148,8 @@ fun AlertBannerStack(
                 alert = alert,
                 timezoneId = timezoneId,
                 utcOffsetSeconds = utcOffsetSeconds,
-                onClick = { onAlertClick(alert) }
+                onClick = { onAlertClick(alert) },
+                onDisableDemo = if (alert.isDemo) onDisableDemo else null
             )
         }
 
@@ -198,12 +200,13 @@ private fun AlertBannerItem(
     alert: WeatherAlert,
     timezoneId: String?,
     utcOffsetSeconds: Int?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDisableDemo: (() -> Unit)? = null
 ) {
     val accent = alert.severity.accentColor()
     val container = alert.severity.containerColor()
     val periodLabel = remember(alert.id, alert.startsAtEpochMillis, alert.endsAtEpochMillis, timezoneId) {
-        AlertUtils.formatPeriod(alert, timezoneId, utcOffsetSeconds)
+        if (alert.isDemo) "Locale uniquement" else AlertUtils.formatPeriod(alert, timezoneId, utcOffsetSeconds)
     }
     val metaLine = buildString {
         append(periodLabel)
@@ -220,7 +223,7 @@ private fun AlertBannerItem(
             .background(container)
             .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(start = 12.dp, end = if (onDisableDemo != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp)
             .testTag("alert_banner_${alert.id}")
     ) {
         // Pastille couleur du niveau avec icône du phénomène
@@ -243,12 +246,32 @@ private fun AlertBannerItem(
 
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (alert.isDemo) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.White.copy(alpha = 0.18f),
+                        modifier = Modifier.border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.demo_badge_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = accent.copy(alpha = 0.25f)
                 ) {
                     Text(
-                        text = (alert.rawLevelLabel ?: alert.severity.labelFr).uppercase(Locale.FRANCE),
+                        text = alert.severity.labelFr.uppercase(Locale.FRANCE),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = accent,
@@ -282,12 +305,26 @@ private fun AlertBannerItem(
             )
         }
 
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = stringResource(R.string.alert_detail_open),
-            tint = Color.White.copy(alpha = 0.82f),
-            modifier = Modifier.size(22.dp)
-        )
+        if (onDisableDemo != null) {
+            IconButton(
+                onClick = onDisableDemo,
+                modifier = Modifier.testTag("dismiss_demo_banner_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.demo_disable_action),
+                    tint = Color.White.copy(alpha = 0.90f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.alert_detail_open),
+                tint = Color.White.copy(alpha = 0.82f),
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 
@@ -302,6 +339,7 @@ fun AlertDetailSheet(
     alertsCache: CityAlertsCache?,
     timezoneId: String?,
     utcOffsetSeconds: Int?,
+    onDisableDemo: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -356,6 +394,26 @@ fun AlertDetailSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (alert.isDemo) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.demo_badge_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = accent.copy(alpha = 0.22f)
@@ -368,7 +426,7 @@ fun AlertDetailSheet(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        if (!alert.rawLevelLabel.isNullOrBlank() &&
+                        if (!alert.isDemo && !alert.rawLevelLabel.isNullOrBlank() &&
                             !alert.rawLevelLabel.equals(alert.severity.labelFr, ignoreCase = true)
                         ) {
                             Spacer(modifier = Modifier.width(8.dp))
@@ -442,7 +500,7 @@ fun AlertDetailSheet(
 
             // Résumé / Texte officiel non déformé
             Text(
-                text = "Bulletin officiel",
+                text = if (alert.isDemo) "Simulation locale (Démo)" else "Bulletin officiel",
                 style = MaterialTheme.typography.titleSmall,
                 color = TextSecondaryWhite
             )
@@ -464,7 +522,7 @@ fun AlertDetailSheet(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "Consignes officielles",
+                            text = if (alert.isDemo) "Information de démonstration" else "Consignes officielles",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = accent
@@ -487,12 +545,12 @@ fun AlertDetailSheet(
             DetailRow(icon = Icons.Rounded.Info, label = "Source(s)", value = alert.allSourcesLabel())
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Récupérée le $fetchedLabel",
+                text = if (alert.isDemo) "Générée localement le $fetchedLabel" else "Récupérée le $fetchedLabel",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextTertiaryWhite
             )
 
-            if (alertsCache != null && alertsCache.unreachableSources.isNotEmpty()) {
+            if (!alert.isDemo && alertsCache != null && alertsCache.unreachableSources.isNotEmpty()) {
                 val names = alertsCache.unreachableSources.joinToString(", ") { it.shortName }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -502,7 +560,36 @@ fun AlertDetailSheet(
                 )
             }
 
-            if (AlertUtils.isSafeHttpUrl(alert.sourceUrl)) {
+            if (alert.isDemo && onDisableDemo != null) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        onDisableDemo()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = alert.severity.onAccentColor()
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("disable_demo_from_detail_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.demo_disable_action),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else if (AlertUtils.isSafeHttpUrl(alert.sourceUrl)) {
                 Spacer(modifier = Modifier.height(18.dp))
                 Button(
                     onClick = {

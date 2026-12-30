@@ -90,6 +90,45 @@ class WeatherRepository(
         }
     }
 
+    /**
+     * Migration douce : pour une ville sauvegardée sans `admin2`, tente de compléter
+     * `admin2` / `admin3` (et `region` si absente) à partir du géocodage Open-Meteo.
+     */
+    suspend fun enrichCityAdminIfMissing(city: City): City {
+        if (!city.admin2.isNullOrBlank()) return city
+        val query = city.name.trim()
+        if (query.length < 2 || city.isCurrentLocation) return city
+        return runCatching {
+            val response = client.geocodingApi.searchCities(query = query, count = 10)
+            val results = response.results.orEmpty()
+            val normName = com.example.model.AlertUtils.normalizeText(city.name)
+            val closest = results
+                .filter { dto ->
+                    val distKm = com.example.model.AlertUtils.distanceKm(
+                        city.latitude, city.longitude, dto.latitude, dto.longitude
+                    )
+                    distKm <= 25.0 && (
+                        com.example.model.AlertUtils.normalizeText(dto.name) == normName ||
+                            distKm <= 5.0
+                        )
+                }
+                .minByOrNull { dto ->
+                    com.example.model.AlertUtils.distanceKm(
+                        city.latitude, city.longitude, dto.latitude, dto.longitude
+                    )
+                }
+            if (closest != null && (!closest.admin2.isNullOrBlank() || !closest.admin3.isNullOrBlank())) {
+                city.copy(
+                    region = city.region?.takeIf { it.isNotBlank() } ?: closest.admin1?.takeIf { it.isNotBlank() },
+                    admin2 = closest.admin2?.takeIf { it.isNotBlank() },
+                    admin3 = city.admin3?.takeIf { it.isNotBlank() } ?: closest.admin3?.takeIf { it.isNotBlank() }
+                )
+            } else {
+                city
+            }
+        }.getOrDefault(city)
+    }
+
     suspend fun saveCities(cities: List<City>) = store.saveCities(cities)
 
     suspend fun removeCityCache(cityId: String) = store.removeSnapshot(cityId)

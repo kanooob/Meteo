@@ -62,8 +62,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.CityWeatherState
+import com.example.model.DemoAlertFactory
 import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
@@ -104,7 +106,8 @@ fun WeatherDashboardScreen(
     onFavoritesClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onDismissBanner: () -> Unit,
-    onAlertClick: (WeatherAlert) -> Unit
+    onAlertClick: (WeatherAlert) -> Unit,
+    onDisableDemo: () -> Unit = {}
 ) {
     // Horloge légère (1 tick/min) pour expirer automatiquement les alertes et synchroniser lever/coucher du soleil
     var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -126,8 +129,16 @@ fun WeatherDashboardScreen(
             cloudCoverage = 0.1f
         )
     }
-    val activeAlerts = remember(uiState.activeWeather.alertsCache, nowEpochMillis) {
+    val realAlerts = remember(uiState.activeWeather.alertsCache, nowEpochMillis) {
         uiState.activeWeather.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
+    }
+    val demoAlert = remember(uiState.preferences.demoDisaster, uiState.activeCity.name, nowEpochMillis / 60_000L) {
+        uiState.preferences.demoDisaster?.let { config ->
+            DemoAlertFactory.build(config, uiState.activeCity.name, nowEpochMillis)
+        }
+    }
+    val activeAlerts = remember(realAlerts, demoAlert) {
+        AlertUtils.mergeWithDemo(realAlerts, demoAlert)
     }
     val activeDisaster = remember(activeAlerts, uiState.preferences.disasterEffectsEnabled) {
         DisasterOverlay.fromAlerts(activeAlerts, uiState.preferences.disasterEffectsEnabled)
@@ -224,7 +235,8 @@ fun WeatherDashboardScreen(
                     alerts = activeAlerts,
                     timezoneId = activeSnapshot?.timezone,
                     utcOffsetSeconds = activeSnapshot?.utcOffsetSeconds,
-                    onAlertClick = onAlertClick
+                    onAlertClick = onAlertClick,
+                    onDisableDemo = onDisableDemo
                 )
             }
 

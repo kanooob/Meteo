@@ -119,8 +119,11 @@ object AlertsParsers {
     ): Map<String, Any?>? {
         if (areas.isEmpty()) return null
         val normCity = AlertUtils.normalizeText(city.name)
-        val normRegion = AlertUtils.normalizeText(city.region)
         val normCountry = AlertUtils.normalizeText(city.country)
+        val exactAdminCandidates = listOfNotNull(city.admin2, city.admin3, city.region)
+            .map(::normalizeAdminZone)
+            .filter { it.length >= 2 }
+            .toSet()
 
         var hasAnyPolygon = false
         // 1) Correspondance géométrique précise par polygone / cercle si disponible
@@ -147,14 +150,29 @@ object AlertsParsers {
         // Si des géométries existent mais qu'aucune ne contient la ville, ne pas afficher à tort
         if (hasAnyPolygon) return null
 
-        // 2) Repli textuel prudent sur le nom de la ville ou de la région (sans alerte lointaine)
+        // 2) Correspondance exacte normalisée sur les subdivisions administratives (admin2, admin3, admin1)
+        //    pour éviter tout faux positif flou (ex. « Alpes » != « Hautes-Alpes », « Corse » != « Corse-du-Sud »).
         for (area in areas) {
-            val desc = AlertUtils.normalizeText(asString(area["areaDesc"]))
-            if (desc.isEmpty()) continue
-            if (normCity.length >= 3 && (desc == normCity || desc.contains(" $normCity ") || desc.startsWith("$normCity ") || desc.endsWith(" $normCity"))) {
+            val rawDesc = asString(area["areaDesc"]) ?: continue
+            val descTokens = splitAreaDescTokens(rawDesc).map(::normalizeAdminZone).filter { it.isNotEmpty() }
+            if (descTokens.isEmpty()) continue
+            if (exactAdminCandidates.isNotEmpty() && descTokens.any { it in exactAdminCandidates }) {
                 return area
             }
-            if (normRegion.length >= 4 && desc.contains(normRegion)) {
+        }
+
+        // 3) Repli textuel prudent sur le nom de la ville (migration douce) ou alerte nationale explicite
+        for (area in areas) {
+            val rawDesc = asString(area["areaDesc"]) ?: continue
+            val desc = AlertUtils.normalizeText(rawDesc)
+            if (desc.isEmpty()) continue
+            if (normCity.length >= 3 && (
+                    desc == normCity ||
+                        desc.contains(" $normCity ") ||
+                        desc.startsWith("$normCity ") ||
+                        desc.endsWith(" $normCity")
+                    )
+            ) {
                 return area
             }
             // Alerte nationale explicitement étendue à tout le pays
@@ -163,6 +181,36 @@ object AlertsParsers {
             }
         }
         return null
+    }
+
+    /**
+     * Normalise un nom de zone administrative (accents, tirets, apostrophes, casse)
+     * et retire uniquement le préfixe générique « Département du/de la/des/d'/de ».
+     */
+    internal fun normalizeAdminZone(raw: String?): String {
+        val norm = AlertUtils.normalizeText(raw)
+        if (norm.isEmpty()) return ""
+        val prefixes = listOf(
+            "departement de la ",
+            "departement de l ",
+            "departement des ",
+            "departement du ",
+            "departement d ",
+            "departement de "
+        )
+        for (prefix in prefixes) {
+            if (norm.startsWith(prefix)) {
+                return norm.removePrefix(prefix).trim()
+            }
+        }
+        return norm
+    }
+
+    private fun splitAreaDescTokens(rawAreaDesc: String): List<String> {
+        val parts = rawAreaDesc.split(',', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        return if (parts.size > 1) parts + rawAreaDesc.trim() else listOf(rawAreaDesc.trim())
     }
 
     private fun parseCapPolygon(raw: String): List<Pair<Double, Double>> {

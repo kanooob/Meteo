@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.4.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.5.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -30,13 +30,11 @@ Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compo
 - **Interface épurée** : en-tête plein écran, prévisions 48 h et 10 jours, tuiles Vent, Humidité, Indice UV, Soleil, Pression, Précipitations, recherche mondiale, favoris, réglages °C/°F et km/h ou m/s.
 - **Confidentialité** : aucune télémétrie, aucun compte, aucune clé API.
 
-## Résumé des changements (v0.4.0)
+## Résumé des changements (v0.5.0)
 
-- Ajout de la **scène combinée catastrophe + météo** (`DisasterOverlay`, `DisasterSceneRenderer`) intégrée au moteur unique `NativeSceneRenderer` (app + Live Wallpaper), avec effets proportionnels à la gravité, secousse sismique brève et espacée, et fondu indépendant de 1,5 s.
-- Ajout des réglages **Effets catastrophe dans la scène** dans `SettingsSheet` et `WallpaperSettingsActivity` (activés par défaut, persistés via DataStore, sans masquer le bandeau/la pastille d'alerte lorsqu'ils sont désactivés).
-- Ajout de la source **ReliefWeb (OCHA)** (`AlertSource.RELIEFWEB`, `AlertsParsers.parseReliefWebJson`, déduplication pays/phénomène avec GDACS et gestion honnête du statut `UNREACHABLE` si l'API exige un `appname` pré-approuvé).
-- Amélioration de `SunCalculator` (réalignement de date en cache hors ligne de la veille), ellipsisation propre de la légende solaire et synchronisation de l'icône jour/nuit de l'en-tête principal avec l'état solaire réel de la ville.
-- Enrichissement des tests unitaires `AlertsTest` et `SunCalculatorTest`.
+- **Matching MeteoAlarm par département / subdivision administrative** : récupération et stockage de `admin2` et `admin3` depuis Open-Meteo (plus `subAdminArea` en géolocalisation GPS), correspondance **exacte normalisée** (accents, tirets, apostrophes, casse, préfixe « Département du/de la/des » et listes séparées par virgules/points-virgules) entre `areaDesc` et `admin1`/`admin2`/`admin3` sans correspondance floue. Migration douce : les villes déjà sauvegardées sans `admin2` continuent de fonctionner et se complètent automatiquement à la recherche ou au rafraîchissement.
+- **Mode démo des catastrophes (100 % local)** : nouvelle section **Développeur / Démo** dans les réglages permettant de simuler les 12 types (inondation, tornade, tsunami, séisme, volcan, cyclone, feu de forêt, canicule, sécheresse, neige-verglas, vent violent, orage violent) sur 3 niveaux (`Jaune`, `Orange`, `Rouge`). Étiquetage explicite `DÉMO` dans le bandeau, le détail et la pastille du fond d'écran animé ; priorité stricte conservée pour les vraies alertes actives ; désactivation en un tap ; aucun envoi réseau.
+- **Tests unitaires** enrichis pour `Brest`/`Finistère`, `Lyon`/`Rhône`, `Calais`/`Pas-de-Calais`, villes hors département, accents/tirets, autres pays MeteoAlarm (`admin1`/`admin2`/`admin3`), migration douce JSON et mode démo.
 
 ## Comment tester
 
@@ -68,7 +66,8 @@ Les tests couvrent :
 
 ## Versioning (SemVer)
 
-- **`0.4.0`** *(actuelle — bump `MINOR`)* : scène combinée catastrophe + météo (app et Live Wallpaper) avec fondus indépendants et réglages dédiés, intégration ReliefWeb (OCHA), renforcement des cas limites solaires et nouveaux tests unitaires.
+- **`0.5.0`** *(actuelle — bump `MINOR`)* : matching MeteoAlarm par `admin2`/`admin3` (accents, tirets, migration douce) et mode démo local des 12 catastrophes dans l'app et le fond d'écran animé.
+- **`0.4.0`** : scène combinée catastrophe + météo (app et Live Wallpaper) avec fondus indépendants et réglages dédiés, intégration ReliefWeb (OCHA), renforcement des cas limites solaires et nouveaux tests unitaires.
 - **`0.3.0`** : ajout rétrocompatible des vigilances météo / alertes / catastrophes officielles multi-sources (MeteoAlarm, NWS, GDACS, USGS), correction du lever/coucher du soleil multi-fuseaux et tests unitaires.
 - **`0.2.0`** : ajout du fond d'écran animé système (`WallpaperService`), moteur graphique unifié, WorkManager (45 min) et écran de réglages du fond.
 - **`0.1.0`** : première version fonctionnelle complète (Open-Meteo, cache local, GPS frais, fond dynamique animé, interface complète et tests unitaires).

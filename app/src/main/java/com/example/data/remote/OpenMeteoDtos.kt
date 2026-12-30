@@ -61,6 +61,8 @@ data class GeocodingResultDto(
     @Json(name = "id") val id: Long? = null,
     @Json(name = "name") val name: String,
     @Json(name = "admin1") val admin1: String? = null,
+    @Json(name = "admin2") val admin2: String? = null,
+    @Json(name = "admin3") val admin3: String? = null,
     @Json(name = "country") val country: String? = null,
     @Json(name = "latitude") val latitude: Double,
     @Json(name = "longitude") val longitude: Double

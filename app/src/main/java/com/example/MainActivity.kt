@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
                     onFavoritesClick = viewModel::openFavoritesSheet,
                     onSettingsClick = viewModel::openSettingsSheet,
                     onDismissBanner = viewModel::dismissBanner,
-                    onAlertClick = viewModel::openAlertDetail
+                    onAlertClick = viewModel::openAlertDetail,
+                    onDisableDemo = viewModel::disableDemoDisaster
                 )
 
                 if (uiState.isSearchSheetOpen) {
@@ -109,15 +110,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (uiState.isSettingsSheetOpen) {
+                    val hasRealAlert = uiState.activeWeather.alertsCache
+                        ?.activeAlerts(System.currentTimeMillis())
+                        ?.isNotEmpty() == true
                     SettingsSheet(
                         preferences = uiState.preferences,
                         cities = uiState.cities,
                         isPowerSaveMode = uiState.isPowerSaveMode,
+                        hasActiveRealAlert = hasRealAlert,
                         onTempUnitChange = viewModel::setTemperatureUnit,
                         onWindUnitChange = viewModel::setWindSpeedUnit,
                         onDefaultCityChange = viewModel::setDefaultCity,
                         onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
                         onDisasterEffectsEnabledChange = viewModel::setDisasterEffectsEnabled,
+                        onDemoDisasterChange = viewModel::setDemoDisaster,
                         onDismiss = viewModel::closeSettingsSheet
                     )
                 }
@@ -129,6 +135,7 @@ class MainActivity : ComponentActivity() {
                         alertsCache = uiState.activeWeather.alertsCache,
                         timezoneId = snapshot?.timezone,
                         utcOffsetSeconds = snapshot?.utcOffsetSeconds,
+                        onDisableDemo = viewModel::disableDemoDisaster,
                         onDismiss = viewModel::closeAlertDetail
                     )
                 }

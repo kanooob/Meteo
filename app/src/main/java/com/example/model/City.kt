@@ -13,7 +13,11 @@ data class City(
     val country: String? = null,
     val latitude: Double,
     val longitude: Double,
-    val isCurrentLocation: Boolean = false
+    val isCurrentLocation: Boolean = false,
+    /** Subdivision administrative de niveau 2 (ex. département en France, province/comté ailleurs). */
+    val admin2: String? = null,
+    /** Subdivision administrative de niveau 3 (niveau local complémentaire pour certains pays). */
+    val admin3: String? = null
 ) {
     /** Libellé secondaire compact (région, pays) pour les listes de recherche. */
     fun subtitle(): String {
@@ -32,7 +36,8 @@ data class City(
             country = "France",
             latitude = 43.295492,
             longitude = -0.368481,
-            isCurrentLocation = false
+            isCurrentLocation = false,
+            admin2 = "Pyrénées-Atlantiques"
         )
 
         fun buildId(latitude: Double, longitude: Double): String {

@@ -6,6 +6,8 @@ import com.example.model.AlertSeverity
 import com.example.model.AlertSource
 import com.example.model.AlertUtils
 import com.example.model.City
+import com.example.model.DemoAlertFactory
+import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.WeatherAlert
 import org.junit.Assert.assertEquals
@@ -408,5 +410,242 @@ class AlertsTest {
         val redOverlay = DisasterOverlay.fromAlerts(listOf(quakeRed, floodYellow), enabled = true)
         assertEquals(AlertPhenomenon.EARTHQUAKE, redOverlay?.phenomenon)
         assertTrue((redOverlay?.intensityFactor ?: 0f) > (yellowOverlay?.intensityFactor ?: 1f))
+    }
+
+    private fun buildMeteoAlarmNoPolygonJson(identifier: String, areaDesc: String, event: String = "Vent"): String = """
+        {
+          "warnings": [
+            {
+              "alert": {
+                "identifier": "$identifier",
+                "status": "Actual",
+                "msgType": "Alert",
+                "info": [
+                  {
+                    "language": "fr-FR",
+                    "event": "$event",
+                    "severity": "Severe",
+                    "onset": "2026-06-15T10:00:00Z",
+                    "expires": "2026-06-16T10:00:00Z",
+                    "headline": "Vigilance orange $event",
+                    "parameter": [
+                      {"valueName": "awareness_level", "value": "3; orange; Severe"}
+                    ],
+                    "area": [
+                      { "areaDesc": "$areaDesc" }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun `matching MeteoAlarm sans polygone fonctionne pour Brest Lyon et Calais par departement`() {
+        val brest = City(
+            id = "brest",
+            name = "Brest",
+            region = "Bretagne",
+            admin2 = "Finistère",
+            country = "France",
+            latitude = 48.3904,
+            longitude = -4.4861
+        )
+        val lyon = City(
+            id = "lyon",
+            name = "Lyon",
+            region = "Auvergne-Rhône-Alpes",
+            admin2 = "Rhône",
+            country = "France",
+            latitude = 45.7640,
+            longitude = 4.8357
+        )
+        val calais = City(
+            id = "calais",
+            name = "Calais",
+            region = "Hauts-de-France",
+            admin2 = "Pas-de-Calais",
+            country = "France",
+            latitude = 50.9513,
+            longitude = 1.8587
+        )
+        val legacyCalais = calais.copy(admin2 = null)
+
+        val finistereJson = buildMeteoAlarmNoPolygonJson("FR-29", "Finistère")
+        val rhoneJson = buildMeteoAlarmNoPolygonJson("FR-69", "Rhône")
+        val pasDeCalaisJson = buildMeteoAlarmNoPolygonJson("FR-62", "Pas-de-Calais")
+
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(finistereJson, brest, nowMs, nowMs).size)
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(rhoneJson, lyon, nowMs, nowMs).size)
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(pasDeCalaisJson, calais, nowMs, nowMs).size)
+        // Migration douce : Calais sauvegardé sans admin2 continue de matcher
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(pasDeCalaisJson, legacyCalais, nowMs, nowMs).size)
+
+        // Une ville hors département en alerte ne doit jamais matcher
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(finistereJson, lyon, nowMs, nowMs).isEmpty())
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(rhoneJson, brest, nowMs, nowMs).isEmpty())
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(pasDeCalaisJson, brest, nowMs, nowMs).isEmpty())
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(finistereJson, calais, nowMs, nowMs).isEmpty())
+    }
+
+    @Test
+    fun `matching MeteoAlarm gere accents tirets apostrophes prefixes et autres pays sans flou`() {
+        val saintBrieuc = City(
+            id = "sb",
+            name = "Saint-Brieuc",
+            region = "Bretagne",
+            admin2 = "Côtes-d'Armor",
+            country = "France",
+            latitude = 48.5141,
+            longitude = -2.7658
+        )
+        val gap = City(
+            id = "gap",
+            name = "Gap",
+            region = "Provence-Alpes-Côte d'Azur",
+            admin2 = "Hautes Alpes",
+            country = "France",
+            latitude = 44.5596,
+            longitude = 6.0798
+        )
+        val brestPrefix = City(
+            id = "brest_pref",
+            name = "Brest",
+            region = "Bretagne",
+            admin2 = "Département du Finistère",
+            country = "France",
+            latitude = 48.3904,
+            longitude = -4.4861
+        )
+        val alpesOnly = City(
+            id = "alpes",
+            name = "ZoneTest",
+            region = "Alpes",
+            admin2 = "Savoie",
+            country = "France",
+            latitude = 45.5,
+            longitude = 6.0
+        )
+
+        val cotesArmorAlert = buildMeteoAlarmNoPolygonJson("FR-22", "cotes d'armor")
+        val hautesAlpesAlert = buildMeteoAlarmNoPolygonJson("FR-05", "Hautes-Alpes")
+        val finistereAlert = buildMeteoAlarmNoPolygonJson("FR-29", "Finistère")
+        val hauteSavoieAlert = buildMeteoAlarmNoPolygonJson("FR-74", "Haute-Savoie")
+        val corseDuSudAlert = buildMeteoAlarmNoPolygonJson("FR-2A", "Corse-du-Sud")
+
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(cotesArmorAlert, saintBrieuc, nowMs, nowMs).size)
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(hautesAlpesAlert, gap, nowMs, nowMs).size)
+        assertEquals(1, AlertsParsers.parseMeteoAlarmJson(finistereAlert, brestPrefix, nowMs, nowMs).size)
+
+        // Pas de correspondance floue (sous-chaîne partielle)
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(hautesAlpesAlert, alpesOnly, nowMs, nowMs).isEmpty())
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(hauteSavoieAlert, alpesOnly, nowMs, nowMs).isEmpty())
+
+        val corseCity = City(
+            id = "corse_city",
+            name = "Bastia",
+            region = "Corse",
+            admin2 = "Haute-Corse",
+            country = "France",
+            latitude = 42.6973,
+            longitude = 9.4509
+        )
+        assertTrue(AlertsParsers.parseMeteoAlarmJson(corseDuSudAlert, corseCity, nowMs, nowMs).isEmpty())
+
+        // Autres pays MeteoAlarm : correspondance exacte sur admin1, admin2 ou admin3
+        val munich = City(
+            id = "de_munich",
+            name = "Garching",
+            region = "Bavaria",
+            admin2 = "Upper Bavaria",
+            admin3 = "Landkreis München",
+            country = "Germany",
+            latitude = 48.2489,
+            longitude = 11.6510
+        )
+        assertEquals(
+            1,
+            AlertsParsers.parseMeteoAlarmJson(
+                buildMeteoAlarmNoPolygonJson("DE-1", "Bavaria"), munich, nowMs, nowMs
+            ).size
+        )
+        assertEquals(
+            1,
+            AlertsParsers.parseMeteoAlarmJson(
+                buildMeteoAlarmNoPolygonJson("DE-2", "Upper Bavaria"), munich, nowMs, nowMs
+            ).size
+        )
+        assertEquals(
+            1,
+            AlertsParsers.parseMeteoAlarmJson(
+                buildMeteoAlarmNoPolygonJson("DE-3", "Landkreis Munchen"), munich, nowMs, nowMs
+            ).size
+        )
+        assertTrue(
+            AlertsParsers.parseMeteoAlarmJson(
+                buildMeteoAlarmNoPolygonJson("DE-4", "Lower Bavaria"), munich, nowMs, nowMs
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun `mode demo genere les 12 types et 3 niveaux et ne remplace jamais une vraie alerte`() {
+        assertEquals(12, DemoAlertFactory.SUPPORTED_PHENOMENA.size)
+        assertEquals(
+            listOf(AlertSeverity.YELLOW, AlertSeverity.ORANGE, AlertSeverity.RED),
+            DemoAlertFactory.SUPPORTED_SEVERITIES
+        )
+
+        for (option in DemoAlertFactory.SUPPORTED_PHENOMENA) {
+            for (severity in DemoAlertFactory.SUPPORTED_SEVERITIES) {
+                val demo = DemoAlertFactory.build(
+                    config = DemoDisasterConfig(option.phenomenon, severity),
+                    cityName = "Brest",
+                    nowEpochMillis = nowMs
+                )
+                assertTrue(demo.isDemo)
+                assertEquals(AlertSource.DEMO, demo.source)
+                assertEquals(option.phenomenon, demo.phenomenon)
+                assertEquals(severity, demo.severity)
+                assertTrue(demo.title.contains("Démo"))
+                assertNull(demo.sourceUrl)
+
+                // Sans vraie alerte, la scène affiche la démo si les effets sont activés
+                val overlay = DisasterOverlay.fromAlerts(listOf(demo), enabled = true)
+                assertEquals(option.phenomenon, overlay?.phenomenon)
+                assertEquals(severity, overlay?.severity)
+                assertNull(DisasterOverlay.fromAlerts(listOf(demo), enabled = false))
+            }
+        }
+
+        // Avec une vraie alerte active, la vraie reste toujours en premier (bandeau et scène)
+        val realYellow = WeatherAlert(
+            id = "real_1",
+            phenomenon = AlertPhenomenon.HIGH_WIND,
+            severity = AlertSeverity.YELLOW,
+            title = "Vigilance jaune vent",
+            summary = "Vent fort",
+            area = "Finistère",
+            startsAtEpochMillis = nowMs - 1000L,
+            endsAtEpochMillis = nowMs + 3600_000L,
+            source = AlertSource.METEO_ALARM,
+            fetchedAtEpochMillis = nowMs
+        )
+        val demoRed = DemoAlertFactory.build(
+            config = DemoDisasterConfig(AlertPhenomenon.TORNADO, AlertSeverity.RED),
+            cityName = "Brest",
+            nowEpochMillis = nowMs
+        )
+
+        val merged = AlertUtils.mergeWithDemo(listOf(realYellow), demoRed)
+        assertEquals(2, merged.size)
+        assertEquals("real_1", merged.first().id)
+        assertTrue(merged.last().isDemo)
+
+        val overlay = DisasterOverlay.fromAlerts(merged, enabled = true)
+        assertEquals(AlertPhenomenon.HIGH_WIND, overlay?.phenomenon)
+        assertEquals(AlertSeverity.YELLOW, overlay?.severity)
     }
 }

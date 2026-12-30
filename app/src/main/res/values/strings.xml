@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Météo</string>
-    <string name="app_version">0.4.0</string>
+    <string name="app_version">0.5.0</string>
     <string name="default_city_name">Pau</string>
     <string name="action_search_city">Rechercher une ville</string>
     <string name="action_my_location">Ma position</string>
@@ -48,4 +48,13 @@
     <!-- Alertes météo et catastrophes -->
     <string name="alert_detail_open">Voir le détail de l\'alerte</string>
     <string name="alert_open_official_source">Consulter la source officielle</string>
+
+    <!-- Mode démo catastrophes (local) -->
+    <string name="demo_badge_label">DÉMO</string>
+    <string name="demo_section_title">Développeur / Démo</string>
+    <string name="demo_section_desc">Force une alerte locale pour tester catastrophe + météo dans l\'app et le fond d\'écran. Rien n\'est envoyé.</string>
+    <string name="demo_level_label">Niveau d\'alerte</string>
+    <string name="demo_type_label">Type de phénomène</string>
+    <string name="demo_disable_action">Désactiver la démo</string>
+    <string name="demo_real_alert_priority_note">Une vraie alerte active reste prioritaire et s\'affiche en premier.</string>
 </resources>

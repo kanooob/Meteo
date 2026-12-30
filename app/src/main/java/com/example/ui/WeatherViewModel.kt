@@ -13,6 +13,7 @@ import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.CityWeatherState
+import com.example.model.DemoDisasterConfig
 import com.example.model.SearchUiState
 import com.example.model.TemperatureUnit
 import com.example.model.WeatherAlert
@@ -124,13 +125,33 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun fetchCityWeather(city: City, isPullRefresh: Boolean) {
-        // Lance la récupération des alertes en parallèle sans retarder l'affichage météo
+        // Lance la migration douce admin2/admin3 (si absente) puis la récupération des alertes en parallèle
         viewModelScope.launch {
-            val alertsCache = repository.fetchAlerts(city)
+            val resolvedCity = if (city.admin2.isNullOrBlank() && !city.isCurrentLocation) {
+                val enriched = repository.enrichCityAdminIfMissing(city)
+                if (enriched != city) {
+                    val updatedList = _uiState.value.cities.map { if (it.id == enriched.id) enriched else it }
+                    repository.saveCities(updatedList)
+                    _uiState.update { state ->
+                        val entry = state.weatherByCityId[enriched.id] ?: CityWeatherState(city = enriched)
+                        state.copy(
+                            cities = updatedList,
+                            weatherByCityId = state.weatherByCityId + (enriched.id to entry.copy(city = enriched))
+                        )
+                    }
+                }
+                enriched
+            } else {
+                city
+            }
+            val alertsCache = repository.fetchAlerts(resolvedCity)
             _uiState.update { state ->
-                val entry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
+                val entry = state.weatherByCityId[resolvedCity.id] ?: CityWeatherState(city = resolvedCity)
                 state.copy(
-                    weatherByCityId = state.weatherByCityId + (city.id to entry.copy(alertsCache = alertsCache))
+                    weatherByCityId = state.weatherByCityId + (resolvedCity.id to entry.copy(
+                        city = resolvedCity,
+                        alertsCache = alertsCache
+                    ))
                 )
             }
         }
@@ -139,7 +160,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             val currentEntry = state.weatherByCityId[city.id] ?: CityWeatherState(city = city)
             state.copy(
                 weatherByCityId = state.weatherByCityId + (city.id to currentEntry.copy(
-                    city = city,
+                    city = currentEntry.city,
                     isLoading = !isPullRefresh && currentEntry.snapshot == null,
                     errorMessage = null
                 ))
@@ -176,9 +197,14 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         }
 
         _uiState.update { state ->
-            val latestAlerts: CityAlertsCache? = state.weatherByCityId[city.id]?.alertsCache ?: updatedEntry.alertsCache
+            val currentEntry = state.weatherByCityId[city.id]
+            val latestAlerts: CityAlertsCache? = currentEntry?.alertsCache ?: updatedEntry.alertsCache
+            val latestCity = currentEntry?.city ?: city
             state.copy(
-                weatherByCityId = state.weatherByCityId + (city.id to updatedEntry.copy(alertsCache = latestAlerts))
+                weatherByCityId = state.weatherByCityId + (city.id to updatedEntry.copy(
+                    city = latestCity,
+                    alertsCache = latestAlerts
+                ))
             )
         }
     }
@@ -290,10 +316,26 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             val existingIdx = currentList.indexOfFirst { it.id == city.id }
             val newList: List<City>
             val targetIdx: Int
+            val resolvedCity: City
             if (existingIdx >= 0) {
-                newList = currentList
+                val existing = currentList[existingIdx]
+                // Migration douce : enrichit admin2/admin3 d'une ville déjà sauvegardée si la recherche les fournit
+                val merged = existing.copy(
+                    region = existing.region?.takeIf { it.isNotBlank() } ?: city.region,
+                    admin2 = existing.admin2?.takeIf { it.isNotBlank() } ?: city.admin2,
+                    admin3 = existing.admin3?.takeIf { it.isNotBlank() } ?: city.admin3
+                )
+                resolvedCity = merged
+                newList = if (merged != existing) {
+                    currentList.toMutableList().apply { this[existingIdx] = merged }.also {
+                        repository.saveCities(it)
+                    }
+                } else {
+                    currentList
+                }
                 targetIdx = existingIdx
             } else {
+                resolvedCity = city
                 newList = currentList + city
                 targetIdx = newList.lastIndex
                 repository.saveCities(newList)
@@ -306,7 +348,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     isSearchSheetOpen = false
                 )
             }
-            fetchCityWeather(city, isPullRefresh = false)
+            fetchCityWeather(resolvedCity, isPullRefresh = false)
         }
     }
 
@@ -383,6 +425,17 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun setDisasterEffectsEnabled(enabled: Boolean) {
         updatePreferences { it.copy(disasterEffectsEnabled = enabled) }
+    }
+
+    fun setDemoDisaster(config: DemoDisasterConfig?) {
+        updatePreferences { it.copy(demoDisaster = config) }
+        if (config == null && _uiState.value.selectedAlertForDetail?.isDemo == true) {
+            _uiState.update { it.copy(selectedAlertForDetail = null) }
+        }
+    }
+
+    fun disableDemoDisaster() {
+        setDemoDisaster(null)
     }
 
     fun openAlertDetail(alert: WeatherAlert) {
