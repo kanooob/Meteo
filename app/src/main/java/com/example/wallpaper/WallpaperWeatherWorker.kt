@@ -15,6 +15,8 @@ import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.AlertsClient
 import com.example.data.remote.OpenMeteoClient
 import com.example.data.remote.OpenMeteoMapper
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -72,14 +74,28 @@ class WallpaperWeatherWorker(
 
         if (!weatherFresh) {
             runCatching {
-                val dto = client.forecastApi.getForecast(
-                    latitude = effectiveCity.latitude,
-                    longitude = effectiveCity.longitude
-                )
+                val (dto, airQuality) = coroutineScope {
+                    val forecastDeferred = async {
+                        client.forecastApi.getForecast(
+                            latitude = effectiveCity.latitude,
+                            longitude = effectiveCity.longitude
+                        )
+                    }
+                    val aqDeferred = async {
+                        runCatching {
+                            client.airQualityApi.getAirQuality(
+                                latitude = effectiveCity.latitude,
+                                longitude = effectiveCity.longitude
+                            )
+                        }.getOrNull()
+                    }
+                    forecastDeferred.await() to aqDeferred.await()
+                }
                 val snapshot = OpenMeteoMapper.toSnapshot(
                     cityId = effectiveCity.id,
                     dto = dto,
-                    fetchedAtEpochMillis = now
+                    fetchedAtEpochMillis = now,
+                    airQuality = airQuality
                 )
                 store.saveSnapshot(snapshot)
                 weatherOk = true

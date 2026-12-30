@@ -124,6 +124,22 @@ class ParticleEngine(seed: Int = 42) {
         )
     }
 
+    // Feuilles / brins légers portés par le vent fort (borné)
+    val debrisParticles = Array(MAX_DEBRIS) { i ->
+        DebrisParticle(
+            x = random.nextFloat(),
+            y = 0.18f + random.nextFloat() * 0.78f,
+            size = 3.2f + random.nextFloat() * 4.2f,
+            speed = 0.18f + random.nextFloat() * 0.26f,
+            swayFreq = 1.1f + random.nextFloat() * 1.5f,
+            phase = random.nextFloat() * (2f * PI.toFloat()),
+            spinSpeed = 1.4f + random.nextFloat() * 2.6f,
+            angle = random.nextFloat() * 360f,
+            tintIndex = i % 3,
+            alpha = 0.34f + random.nextFloat() * 0.36f
+        )
+    }
+
     // État des éclairs (orage)
     var lightningAlpha: Float = 0f
         private set
@@ -206,10 +222,10 @@ class ParticleEngine(seed: Int = 42) {
             else if (band.x < -0.55f) band.x = 1.18f
         }
 
-        // Pluie
+        // Pluie fine et régulière (vitesse apaisée pour éviter l'effet mitraillette)
         for (drop in rainDrops) {
-            drop.y += drop.speed * dt
-            drop.x += drop.speed * windDrift * dt
+            drop.y += drop.speed * 0.86f * dt
+            drop.x += drop.speed * windDrift * 0.82f * dt
             if (!drop.y.isFinite() || drop.y > 1.06f) {
                 drop.y = -0.06f
                 drop.x = random.nextFloat() * 1.1f - 0.05f
@@ -221,11 +237,12 @@ class ParticleEngine(seed: Int = 42) {
             else if (drop.x < -0.12f) drop.x += 1.2f
         }
 
-        // Neige
+        // Neige douce qui tourbillonne (double harmonique organique)
         for (flake in snowFlakes) {
-            flake.y += flake.speed * dt
-            val sway = sin(elapsedSeconds * flake.swayFreq + flake.phase) * flake.swayAmp * dt * 2.2f
-            flake.x += sway + windDrift * 0.30f * dt
+            flake.y += flake.speed * (0.90f + 0.14f * sin(elapsedSeconds * flake.swayFreq * 0.7f + flake.phase)) * dt
+            val swirl = (sin(elapsedSeconds * flake.swayFreq + flake.phase) * 0.72f +
+                sin(elapsedSeconds * flake.swayFreq * 1.9f + flake.phase * 0.6f) * 0.28f) * flake.swayAmp
+            flake.x += swirl * dt * 2.4f + windDrift * 0.26f * dt
             if (!flake.y.isFinite() || flake.y > 1.05f) {
                 flake.y = -0.04f
                 flake.x = random.nextFloat()
@@ -261,6 +278,23 @@ class ParticleEngine(seed: Int = 42) {
             }
             if (!d.y.isFinite() || d.y > 1.04f) d.y = 0.04f
             else if (d.y < -0.04f) d.y = 0.96f
+        }
+
+        // Feuilles / débris portés par le vent fort
+        for (leaf in debrisParticles) {
+            val gustBoost = 0.75f + windFactor * 0.55f + gustFactor * 0.65f
+            leaf.x += leaf.speed * gustBoost * windDirX * dt
+            leaf.y += sin(elapsedSeconds * leaf.swayFreq + leaf.phase) * 0.06f * dt
+            leaf.angle = (leaf.angle + leaf.spinSpeed * gustBoost * 42f * dt) % 360f
+            if (!leaf.x.isFinite() || leaf.x > 1.12f) {
+                leaf.x = -0.10f
+                leaf.y = 0.22f + random.nextFloat() * 0.72f
+            } else if (leaf.x < -0.12f) {
+                leaf.x = 1.10f
+                leaf.y = 0.22f + random.nextFloat() * 0.72f
+            }
+            if (!leaf.y.isFinite() || leaf.y > 1.02f) leaf.y = 0.26f
+            else if (leaf.y < 0.08f) leaf.y = 0.88f
         }
 
         // Éclairs occasionnels brefs et aléatoires (fréquence modulée par le type d'orage)
@@ -395,6 +429,19 @@ class ParticleEngine(seed: Int = 42) {
         val alpha: Float
     )
 
+    data class DebrisParticle(
+        var x: Float,
+        var y: Float,
+        val size: Float,
+        val speed: Float,
+        val swayFreq: Float,
+        val phase: Float,
+        val spinSpeed: Float,
+        var angle: Float,
+        val tintIndex: Int,
+        val alpha: Float
+    )
+
     companion object {
         const val MAX_STARS = 68
         const val MAX_CLOUDS = 12
@@ -404,6 +451,7 @@ class ParticleEngine(seed: Int = 42) {
         const val MAX_HAIL = 56
         const val MAX_EMBERS = 24
         const val MAX_DUST = 48
+        const val MAX_DEBRIS = 22
         private const val TREMOR_DURATION_SEC = 0.38f
     }
 }

@@ -48,7 +48,7 @@ fun DynamicWeatherBackground(
     var activeDisaster by remember { mutableStateOf(disasterOverlay) }
     val disasterTransitionProgress = remember { Animatable(if (disasterOverlay != null) 1f else 0f) }
 
-    // Fondu enchaîné fluide (1,5 s) à chaque changement de scène météo
+    // Fondu enchaîné fluide (2,2 s) à chaque changement de scène météo
     LaunchedEffect(scene.transitionKey) {
         if (scene.transitionKey != activeScene.transitionKey) {
             previousScene = activeScene
@@ -57,7 +57,7 @@ fun DynamicWeatherBackground(
                 transitionProgress.snapTo(0f)
                 transitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
                 )
             } else {
                 transitionProgress.snapTo(1f)
@@ -68,7 +68,7 @@ fun DynamicWeatherBackground(
         }
     }
 
-    // Fondu enchaîné fluide (1,5 s) quand une alerte apparaît, change de niveau ou disparaît
+    // Fondu enchaîné fluide (2,2 s) quand une alerte apparaît, change de niveau ou disparaît
     LaunchedEffect(disasterOverlay?.transitionKey) {
         if (disasterOverlay?.transitionKey != activeDisaster?.transitionKey) {
             previousDisaster = activeDisaster
@@ -77,7 +77,7 @@ fun DynamicWeatherBackground(
                 disasterTransitionProgress.snapTo(0f)
                 disasterTransitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
                 )
             } else {
                 disasterTransitionProgress.snapTo(1f)

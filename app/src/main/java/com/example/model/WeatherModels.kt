@@ -29,7 +29,9 @@ data class WeatherSnapshot(
     fun currentScene(
         nowEpochMillis: Long = System.currentTimeMillis(),
         latitude: Double? = null,
-        hasWildfireOrSmokeAlert: Boolean = false
+        longitude: Double? = null,
+        hasWildfireOrSmokeAlert: Boolean = false,
+        activeAlerts: List<WeatherAlert> = emptyList()
     ): WeatherScene {
         val status = sunStatus(nowEpochMillis)
         val timeOfDay = status.timeOfDay
@@ -42,6 +44,7 @@ data class WeatherSnapshot(
         val currentHour = hourly.firstOrNull()
         val prevHour = resolvePreviousHourPrecipitation()
         val dryDays = computeConsecutiveDryDays()
+        val resolvedVisibility = current.visibilityMeters ?: currentHour?.visibilityMeters
         val selection = WeatherVariantSelector.select(
             VariantInput(
                 weatherCode = current.weatherCode,
@@ -60,12 +63,17 @@ data class WeatherSnapshot(
                 precipitationProbability = currentHour?.precipitationProbability,
                 previousHourPrecipitationMm = prevHour,
                 dewPointC = current.dewPointC ?: currentHour?.dewPointC,
-                visibilityMeters = current.visibilityMeters ?: currentHour?.visibilityMeters,
+                visibilityMeters = resolvedVisibility,
                 capeJkg = current.capeJkg ?: currentHour?.capeJkg,
                 sunProgress = status.progress,
                 dryDaysCount = dryDays,
                 latitude = latitude,
-                hasWildfireOrSmokeAlert = hasWildfireOrSmokeAlert
+                longitude = longitude,
+                hasWildfireOrSmokeAlert = hasWildfireOrSmokeAlert,
+                dustUgM3 = current.dustUgM3,
+                pm10UgM3 = current.pm10UgM3,
+                pm25UgM3 = current.pm25UgM3,
+                activeAlerts = activeAlerts
             )
         )
         val variantCloudCoverage = current.cloudCoverPercent?.let { (it / 100f).coerceIn(0f, 1f) }
@@ -77,6 +85,7 @@ data class WeatherSnapshot(
                 v.baseKind == SceneKind.THUNDERSTORM -> SceneKind.THUNDERSTORM
                 v.baseKind == SceneKind.SNOW -> SceneKind.SNOW
                 v.baseKind == SceneKind.FOG -> SceneKind.FOG
+                v.baseKind == SceneKind.RAIN -> SceneKind.RAIN
                 else -> baseScene.kind
             }
         } ?: baseScene.kind
@@ -87,7 +96,9 @@ data class WeatherSnapshot(
             cloudCoverage = variantCloudCoverage,
             variant = selection.variant,
             dryIntensity = selection.dryIntensity,
-            phenomena = selection.phenomena
+            phenomena = selection.phenomena,
+            relativeHumidity = current.relativeHumidity,
+            visibilityMeters = resolvedVisibility
         )
     }
 
@@ -134,7 +145,10 @@ data class CurrentWeather(
     val snowfallCm: Double? = null,
     val dewPointC: Double? = null,
     val visibilityMeters: Double? = null,
-    val capeJkg: Double? = null
+    val capeJkg: Double? = null,
+    val dustUgM3: Double? = null,
+    val pm10UgM3: Double? = null,
+    val pm25UgM3: Double? = null
 )
 
 @JsonClass(generateAdapter = true)

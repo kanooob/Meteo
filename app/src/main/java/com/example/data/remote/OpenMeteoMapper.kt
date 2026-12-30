@@ -15,8 +15,10 @@ object OpenMeteoMapper {
     fun toSnapshot(
         cityId: String,
         dto: OpenMeteoForecastDto,
-        fetchedAtEpochMillis: Long
+        fetchedAtEpochMillis: Long,
+        airQuality: OpenMeteoAirQualityDto? = null
     ): WeatherSnapshot {
+        val aqCurrent = airQuality?.current
         val current = CurrentWeather(
             timeIso = dto.current.time,
             temperatureC = dto.current.temperature2m,
@@ -35,7 +37,10 @@ object OpenMeteoMapper {
             snowfallCm = dto.current.snowfall?.coerceAtLeast(0.0),
             dewPointC = dto.current.dewPoint2m,
             visibilityMeters = dto.current.visibility?.coerceAtLeast(0.0),
-            capeJkg = dto.current.cape?.coerceAtLeast(0.0)
+            capeJkg = dto.current.cape?.coerceAtLeast(0.0),
+            dustUgM3 = aqCurrent?.dust?.coerceAtLeast(0.0),
+            pm10UgM3 = aqCurrent?.pm10?.coerceAtLeast(0.0),
+            pm25UgM3 = aqCurrent?.pm25?.coerceAtLeast(0.0)
         )
 
         val currentDateTime = WeatherSceneSelector.parseIsoLocal(dto.current.time)

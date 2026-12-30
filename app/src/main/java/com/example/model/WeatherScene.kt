@@ -42,7 +42,9 @@ data class WeatherScene(
     val variant: WeatherVariant? = null,
     val windGustsKmh: Double = windSpeedKmh,
     val dryIntensity: Float = 0f,
-    val phenomena: Set<ScenePhenomenon> = emptySet()
+    val phenomena: Set<ScenePhenomenon> = emptySet(),
+    val relativeHumidity: Int? = null,
+    val visibilityMeters: Double? = null
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String

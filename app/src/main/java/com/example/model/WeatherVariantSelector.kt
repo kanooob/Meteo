@@ -28,9 +28,18 @@ data class VariantInput(
     val sunProgress: Float? = null,
     val dryDaysCount: Int? = null,
     val latitude: Double? = null,
+    val longitude: Double? = null,
     /** Indice Kp géomagnétique réel (optionnel, null si non disponible -> aucune aurore inventée). */
     val auroraKp: Float? = null,
-    val hasWildfireOrSmokeAlert: Boolean = false
+    val hasWildfireOrSmokeAlert: Boolean = false,
+    /** Mesures réelles Open-Meteo Air Quality (µg/m³), null si indisponibles. */
+    val dustUgM3: Double? = null,
+    val pm10UgM3: Double? = null,
+    val pm25UgM3: Double? = null,
+    /** Indique explicitement si la ville est côtière (sinon déduit via [CoastalZoneHelper]). */
+    val isCoastalCity: Boolean? = null,
+    /** Alertes officielles actives (hors démo) permettant de déclencher tornades & cyclones tropicaux. */
+    val activeAlerts: List<WeatherAlert> = emptyList()
 )
 
 data class VariantSelection(
@@ -40,11 +49,83 @@ data class VariantSelection(
 )
 
 /**
+ * Heuristique pure de détection côtière (sans appel réseau ni invention) basée sur les
+ * grands littoraux connus. Permet d'identifier [WeatherVariant.COASTAL_FOG] tout en
+ * laissant l'intérieur des terres (ex. Pau) sur un brouillard classique.
+ */
+object CoastalZoneHelper {
+    private data class CoastalBox(val minLat: Double, val maxLat: Double, val minLon: Double, val maxLon: Double)
+
+    private val COASTAL_BANDS = listOf(
+        // France : Manche / Bretagne / Atlantique (étroite pour exclure Pau 43.29, -0.36)
+        CoastalBox(48.0, 51.1, -5.2, 2.6),   // Bretagne Nord, Normandie, Hauts-de-France
+        CoastalBox(46.0, 48.0, -4.6, -1.0),  // Bretagne Sud, Vendée, Charente-Maritime
+        CoastalBox(43.25, 46.0, -1.9, -1.05), // Côte landaise & basque (Biarritz oui, Pau -0.36 non)
+        // France : Méditerranée & Corse
+        CoastalBox(42.4, 43.9, 2.9, 7.6),
+        CoastalBox(41.3, 43.1, 8.5, 9.6),
+        // Europe côtière majeure (mer du Nord, Lisbonne, Barcelone, Italie, etc.)
+        CoastalBox(50.0, 55.8, -6.5, 9.5),   // Îles britanniques / Benelux / mer du Nord
+        CoastalBox(36.0, 43.5, -9.8, -7.2),  // Portugal / Galice
+        CoastalBox(36.0, 42.3, -1.2, 4.5),   // Côte méditerranéenne espagnole / Baléares
+        // Amérique du Nord côtière majeure
+        CoastalBox(32.5, 48.5, -125.0, -121.0), // Pacifique US (San Francisco, Seattle, LA)
+        CoastalBox(24.5, 31.0, -83.0, -79.5),   // Floride / Miami
+        CoastalBox(39.0, 43.0, -74.5, -70.0),   // Côte Est US (NYC, Boston)
+        // Japon côtier
+        CoastalBox(31.0, 44.0, 129.0, 145.5)
+    )
+
+    fun isLikelyCoastal(latitude: Double?, longitude: Double?): Boolean {
+        if (latitude == null || longitude == null) return false
+        return COASTAL_BANDS.any { box ->
+            latitude in box.minLat..box.maxLat && longitude in box.minLon..box.maxLon
+        }
+    }
+}
+
+/**
  * Sélecteur pur (testable en JUnit) qui affine un code WMO en [WeatherVariant] uniquement
- * lorsque les données météorologiques disponibles le justifient.
+ * lorsque les données météorologiques ou alertes officielles le justifient.
  * Sinon, retourne `variant = null` pour retomber sur la scène et le libellé WMO de base.
+ *
+ * **Ordre de priorité strict** (documenté aussi dans le README) :
+ * 1. **Alertes / catastrophes officielles actives (hors démo)** :
+ *    Tornades (`MULTIPLE_TORNADOES`, `WATERSPOUT`, `FUNNEL_CLOUD`, `VIOLENT_TORNADO`, `WEAK_TORNADO`),
+ *    puis Cyclones tropicaux (`TROPICAL_DEPRESSION`, `TROPICAL_STORM`, `CYCLONE`, `TYPHOON`,
+ *    `HURRICANE_1..5` selon l'échelle de Saffir-Simpson et le bassin).
+ * 2. **Phénomènes météorologiques en cours** :
+ *    Orages & grêle → Tempêtes de sable/poussière (`HABOOB`, `SANDSTORM`, `DUST_CLOUD`) →
+ *    Bruine/pluie verglaçantes → Neige & blizzard → Bruine → Pluie & averses →
+ *    Brouillard (`COASTAL_FOG` inclus) → Brume de sable (`SAND_HAZE`) →
+ *    Verglas noir résiduel / Gelée blanche.
+ * 3. **Vent fort / tempête sans précipitations** :
+ *    `TEMPEST`, `VIOLENT_WIND`, `GALE`, `GUSTY`, `STRONG_WIND`.
+ * 4. **Extrêmes thermiques, sécheresse & humidité lourde** :
+ *    `TORRID`, `HEAT_WAVE`, `SWELTERING_HEAT`, `DROUGHT`, `ARID`, `HEAT`,
+ *    `COLD_WAVE`, `HARD_FROST`, `FREEZING_COLD`, `FROST`, `SATURATED`, `STIFLING`, `MUGGY`.
+ * 5. **Vent modéré, de terre, d'ouest ou faible (ciel calme 0..2)** :
+ *    `WEST_WIND`, `LAND_WIND`, `MODERATE_WIND`, `LIGHT_WIND`.
+ * 6. **Nuances de ciel (0..3) & confort thermique (repli)** :
+ *    `OVERCAST`, `GREY`, `VEILED`, `SUNNY_SLIGHT`, `SUNNY_BREAKS`, `PARTLY_CLOUDY`,
+ *    `SUNNY_BRIGHT`, `WARM`, `MILD`, `COOL`, `CHILLY`.
+ *
+ * **Seuils Open-Meteo Air Quality (µg/m³)** pour les poussières/sables (sans clé API) :
+ * - `HABOOB` : `dust >= 1500` (ou `pm10 >= 1500`) ET (`vent >= 50 km/h` ou `rafales >= 72 km/h`)
+ * - `SANDSTORM` : `dust >= 500` (ou `pm10 >= 600`) ET (`vent >= 35 km/h` ou `rafales >= 52 km/h`)
+ * - `DUST_CLOUD` : `dust >= 250` (ou `pm10 >= 300`) ET `vent >= 22 km/h`
+ * - `SAND_HAZE` : `dust >= 100` (ou `pm10 >= 150`)
  */
 object WeatherVariantSelector {
+
+    const val DUST_HAZE_THRESHOLD = 100.0
+    const val PM10_HAZE_THRESHOLD = 150.0
+    const val DUST_CLOUD_THRESHOLD = 250.0
+    const val PM10_CLOUD_THRESHOLD = 300.0
+    const val DUST_SANDSTORM_THRESHOLD = 500.0
+    const val PM10_SANDSTORM_THRESHOLD = 600.0
+    const val DUST_HABOOB_THRESHOLD = 1500.0
+    const val PM10_HABOOB_THRESHOLD = 1500.0
 
     fun select(input: VariantInput): VariantSelection {
         val dryIntensity = computeDryIntensity(input)
@@ -80,8 +161,31 @@ object WeatherVariantSelector {
         val cape = input.capeJkg
         val tod = input.timeOfDay
         val spread = if (dew != null) temp - dew else null
+        val dust = input.dustUgM3
+        val pm10 = input.pm10UgM3
 
-        // 1. Orages & grêle (codes 95, 96, 99)
+        // --- PRIORITÉ 1 : Alertes / catastrophes officielles actives (hors démo) ---
+        val officialAlerts = input.activeAlerts.filter { !it.isDemo }
+        if (officialAlerts.isNotEmpty()) {
+            officialAlerts
+                .filter { it.phenomenon == AlertPhenomenon.TORNADO }
+                .maxByOrNull { it.severity.rank }
+                ?.let { return selectTornadoVariant(it) }
+
+            officialAlerts
+                .filter { it.phenomenon == AlertPhenomenon.TROPICAL_CYCLONE }
+                .maxByOrNull { it.severity.rank }
+                ?.let {
+                    return selectTropicalVariant(
+                        alert = it,
+                        fallbackWindKmh = maxOf(wind, gusts * 0.85),
+                        latitude = input.latitude,
+                        longitude = input.longitude
+                    )
+                }
+        }
+
+        // --- PRIORITÉ 2A : Orages & grêle (codes 95, 96, 99) ---
         when (code) {
             96, 99 -> return WeatherVariant.HAIL_STORM
             95 -> {
@@ -103,43 +207,30 @@ object WeatherVariantSelector {
             }
         }
 
-        // 2. Brouillard & brume (codes 45, 48)
-        when (code) {
-            48 -> return WeatherVariant.FREEZING_FOG
-            45 -> {
-                if (temp <= 0.0 && (rh == null || rh >= 88)) {
-                    return WeatherVariant.FREEZING_FOG
-                }
-                if (vis != null && vis < 250.0) {
-                    return WeatherVariant.DENSE_FOG
-                }
-                if (tod == TimeOfDay.DAWN) {
-                    return WeatherVariant.MORNING_FOG
-                }
-                if (cloud != null && cloud in 25..75) {
-                    return WeatherVariant.FOG_BANKS
-                }
-                if (rh != null && rh < 60 && temp >= 16.0) {
-                    return WeatherVariant.DRY_MIST
-                }
-                if (rh != null && rh >= 90 && vis != null && vis >= 400.0) {
-                    return WeatherVariant.HUMID_MIST
-                }
-                if (vis != null && vis < 600.0) {
-                    return WeatherVariant.DENSE_FOG
-                }
-                // Pas assez de signaux pour distinguer -> fallback WMO "Brouillard"
-                return null
-            }
+        // --- PRIORITÉ 2B : Tempêtes de sable / poussière sévères (Open-Meteo Air Quality) ---
+        if (((dust != null && dust >= DUST_HABOOB_THRESHOLD) || (pm10 != null && pm10 >= PM10_HABOOB_THRESHOLD)) &&
+            (wind >= 50.0 || gusts >= 72.0)
+        ) {
+            return WeatherVariant.HABOOB
+        }
+        if (((dust != null && dust >= DUST_SANDSTORM_THRESHOLD) || (pm10 != null && pm10 >= PM10_SANDSTORM_THRESHOLD)) &&
+            (wind >= 35.0 || gusts >= 52.0)
+        ) {
+            return WeatherVariant.SANDSTORM
+        }
+        if (((dust != null && dust >= DUST_CLOUD_THRESHOLD) || (pm10 != null && pm10 >= PM10_CLOUD_THRESHOLD)) &&
+            wind >= 22.0
+        ) {
+            return WeatherVariant.DUST_CLOUD
         }
 
-        // 3. Bruine & pluie verglaçantes (codes 56, 57, 66, 67)
+        // --- PRIORITÉ 2C : Bruine & pluie verglaçantes (codes 56, 57, 66, 67) ---
         when (code) {
             56, 57 -> return if (temp <= -1.5) WeatherVariant.BLACK_ICE else WeatherVariant.FREEZING_SLEET
             66, 67 -> return WeatherVariant.FREEZING_RAIN
         }
 
-        // 4. Neige (codes 71, 73, 75, 77, 85, 86)
+        // --- PRIORITÉ 2D : Neige (codes 71, 73, 75, 77, 85, 86) ---
         if (code in setOf(71, 73, 75, 77, 85, 86)) {
             if (code == 77) return WeatherVariant.SNOW_PELLETS
             if (wind >= 55.0 || gusts >= 75.0) return WeatherVariant.BLIZZARD
@@ -158,23 +249,20 @@ object WeatherVariantSelector {
             return WeatherVariant.LIGHT_SNOW
         }
 
-        // 5. Bruine (codes 51, 53, 55)
+        // --- PRIORITÉ 2E : Bruine (codes 51, 53, 55) ---
         if (code in setOf(51, 53, 55)) {
             return WeatherVariant.DRIZZLE
         }
 
-        // 6. Pluie & averses (codes 61, 63, 65, 80, 81, 82)
+        // --- PRIORITÉ 2F : Pluie & averses (codes 61, 63, 65, 80, 81, 82) ---
         if (code in setOf(61, 63, 65, 80, 81, 82)) {
-            // Pluie par température négative -> verglas ou grésil
             if (temp <= -0.2) return WeatherVariant.FREEZING_RAIN
             if (temp <= 1.5 && input.snowfallCm != null && input.snowfallCm > 0.0) {
                 return WeatherVariant.SLEET
             }
-            // Vent extrême avec pluie forte -> tempête
             if (gusts >= 92.0 || wind >= 72.0) {
                 return WeatherVariant.TEMPEST
             }
-            // Crachin si très faible intensité + air saturé
             if (totalPrecip != null && totalPrecip in 0.01..0.39 && (rh == null || rh >= 85)) {
                 return WeatherVariant.DRIZZLE
             }
@@ -187,7 +275,6 @@ object WeatherVariantSelector {
                 }
                 return WeatherVariant.SHOWERS
             }
-            // Codes 61, 63, 65 : intensité réelle prioritaire sur le code WMO
             if (totalPrecip != null) {
                 return when {
                     totalPrecip >= 7.5 -> WeatherVariant.POURING_RAIN
@@ -206,27 +293,69 @@ object WeatherVariantSelector {
             }
         }
 
-        // 7. Verglas noir hors précipitations actives (chaussée humide gelée de nuit ou à l'aube)
+        // --- PRIORITÉ 2G : Brouillard & brume (codes 45, 48) ---
+        val isCoastal = input.isCoastalCity ?: CoastalZoneHelper.isLikelyCoastal(input.latitude, input.longitude)
+        when (code) {
+            48 -> return WeatherVariant.FREEZING_FOG
+            45 -> {
+                if (temp <= 0.0 && (rh == null || rh >= 88)) {
+                    return WeatherVariant.FREEZING_FOG
+                }
+                if (vis != null && vis < 250.0) {
+                    return WeatherVariant.DENSE_FOG
+                }
+                if (isCoastal && wind >= 10.0) {
+                    return WeatherVariant.COASTAL_FOG
+                }
+                if (tod == TimeOfDay.DAWN) {
+                    return WeatherVariant.MORNING_FOG
+                }
+                if (isCoastal && (rh == null || rh >= 82)) {
+                    return WeatherVariant.COASTAL_FOG
+                }
+                if (cloud != null && cloud in 25..75) {
+                    return WeatherVariant.FOG_BANKS
+                }
+                if (rh != null && rh < 60 && temp >= 16.0) {
+                    return WeatherVariant.DRY_MIST
+                }
+                if (rh != null && rh >= 90 && vis != null && vis >= 400.0) {
+                    return WeatherVariant.HUMID_MIST
+                }
+                if (vis != null && vis < 600.0) {
+                    return WeatherVariant.DENSE_FOG
+                }
+                // Pas assez de signaux pour distinguer -> fallback WMO "Brouillard"
+                return null
+            }
+        }
+
+        // --- PRIORITÉ 2H : Brume de sable (poussière modérée sans pluie ni brouillard) ---
+        if ((dust != null && dust >= DUST_HAZE_THRESHOLD) || (pm10 != null && pm10 >= PM10_HAZE_THRESHOLD)) {
+            return WeatherVariant.SAND_HAZE
+        }
+
+        // --- PRIORITÉ 2I : Verglas noir hors précipitations actives ---
         val recentWet = (input.previousHourPrecipitationMm ?: 0.0) >= 0.3
         if (temp <= 0.0 && (tod == TimeOfDay.NIGHT || tod == TimeOfDay.DAWN) && recentWet && (rh == null || rh >= 85)) {
             return WeatherVariant.BLACK_ICE
         }
 
-        // 8. Gelée blanche au petit matin (T proche de 0, humidité élevée, point de rosée proche)
+        // --- PRIORITÉ 2J : Gelée blanche au petit matin ---
         if (tod == TimeOfDay.DAWN && temp in -5.0..1.5 && rh != null && rh >= 84 &&
             (spread == null || spread <= 2.2) && wind < 15.0
         ) {
             return WeatherVariant.HOAR_FROST
         }
 
-        // 9. Tempête / vent fort sans précipitations
+        // --- PRIORITÉ 3 : Tempête / vent fort sans précipitations ---
         if (gusts >= 92.0 || wind >= 75.0) return WeatherVariant.TEMPEST
         if (wind >= 62.0) return WeatherVariant.VIOLENT_WIND
         if (wind >= 50.0 || gusts >= 75.0) return WeatherVariant.GALE
         if (gusts - wind >= 24.0 && gusts >= 45.0) return WeatherVariant.GUSTY
         if (wind >= 38.0) return WeatherVariant.STRONG_WIND
 
-        // 10. Extrêmes thermiques (chaud / canicule / froid / gel)
+        // --- PRIORITÉ 4 : Extrêmes thermiques, sécheresse & humidité lourde ---
         if (temp >= 40.0) return WeatherVariant.TORRID
         if (temp >= 35.0) return WeatherVariant.HEAT_WAVE
         if (temp >= 31.0 && rh != null && rh >= 60) return WeatherVariant.SWELTERING_HEAT
@@ -241,7 +370,6 @@ object WeatherVariantSelector {
         if (temp <= -1.0 && apparent <= -4.0) return WeatherVariant.FREEZING_COLD
         if (temp <= 0.0 && (cloud == null || cloud <= 45)) return WeatherVariant.FROST
 
-        // 11. Humidité lourde
         if (temp >= 22.0 && rh != null && rh >= 88 && (dew == null || dew >= 20.0)) {
             return WeatherVariant.SATURATED
         }
@@ -252,16 +380,29 @@ object WeatherVariantSelector {
             return WeatherVariant.MUGGY
         }
 
-        // 12. Vent modéré avec direction notable (si ciel calme)
+        // --- PRIORITÉ 5 : Vent modéré, de terre, d'ouest ou faible (si ciel calme) ---
         if (wind in 22.0..37.9 && code in 0..2) {
-            return if (dir in 235.0..305.0) WeatherVariant.WEST_WIND else WeatherVariant.MODERATE_WIND
+            return when {
+                dir in 235.0..305.0 -> WeatherVariant.WEST_WIND
+                dir in 45.0..145.0 && (tod == TimeOfDay.NIGHT || tod == TimeOfDay.DAWN || (rh != null && rh < 65)) ->
+                    WeatherVariant.LAND_WIND
+                else -> WeatherVariant.MODERATE_WIND
+            }
+        }
+        if (wind in 12.0..21.9 && code in 0..2 && (cloud == null || cloud <= 45)) {
+            return WeatherVariant.LIGHT_WIND
         }
 
-        // 13. Nuances de ciel (WMO 0, 1, 2, 3) selon la couverture nuageuse réelle
-        return when (code) {
+        // --- PRIORITÉ 6 : Nuances de ciel (WMO 0..3) & confort thermique (repli) ---
+        val skyVariant = when (code) {
             0 -> when {
                 cloud != null && cloud >= 20 -> WeatherVariant.SUNNY_BREAKS
-                tod == TimeOfDay.DAY && (cloud == null || cloud <= 10) -> WeatherVariant.SUNNY_BRIGHT
+                tod == TimeOfDay.DAY && (cloud == null || cloud <= 10) -> when {
+                    temp >= 25.0 || apparent >= 25.0 -> WeatherVariant.WARM
+                    temp in 0.1..6.9 || apparent <= 5.0 -> WeatherVariant.CHILLY
+                    temp in 7.0..13.9 || apparent <= 12.0 -> WeatherVariant.COOL
+                    else -> WeatherVariant.SUNNY_BRIGHT
+                }
                 else -> null
             }
             1 -> when {
@@ -282,6 +423,122 @@ object WeatherVariantSelector {
             }
             else -> null
         }
+        if (skyVariant != null) return skyVariant
+
+        // Repli ultime de confort thermique pour les nuits/aubes/crépuscules calmes
+        return when {
+            temp >= 25.0 || apparent >= 25.0 -> WeatherVariant.WARM
+            temp in 14.0..24.9 -> WeatherVariant.MILD
+            temp in 7.0..13.9 || (temp <= 15.0 && apparent <= 12.0) -> WeatherVariant.COOL
+            temp in 0.1..6.9 || (temp <= 9.0 && apparent <= 5.0) -> WeatherVariant.CHILLY
+            else -> null
+        }
+    }
+
+    /**
+     * Classe une alerte officielle de tornade (NWS / MeteoAlarm) selon son texte et son niveau.
+     */
+    fun selectTornadoVariant(alert: WeatherAlert): WeatherVariant {
+        val text = AlertUtils.normalizeText(
+            listOfNotNull(alert.title, alert.summary, alert.officialDescription, alert.rawLevelLabel)
+                .joinToString(" ")
+        )
+        return when {
+            text.contains("multiple tornado") ||
+                text.contains("tornades multiples") ||
+                text.contains("several tornado") ||
+                text.contains("tornado outbreak") ||
+                text.contains("plusieurs tornades") -> WeatherVariant.MULTIPLE_TORNADOES
+            text.contains("waterspout") ||
+                text.contains("trombe marine") ||
+                text.contains("trombe d eau") ||
+                text.contains("trombe") -> WeatherVariant.WATERSPOUT
+            text.contains("funnel cloud") ||
+                text.contains("tuba") ||
+                text.contains("cold air funnel") -> WeatherVariant.FUNNEL_CLOUD
+            alert.severity.rank >= AlertSeverity.RED.rank ||
+                text.contains("ef3") || text.contains("ef4") || text.contains("ef5") ||
+                text.contains("f3") || text.contains("f4") || text.contains("f5") ||
+                text.contains("tornado emergency") ||
+                text.contains("violent") ||
+                text.contains("violente") ||
+                text.contains("large and destructive") ||
+                text.contains("catastrophic") -> WeatherVariant.VIOLENT_TORNADO
+            else -> WeatherVariant.WEAK_TORNADO
+        }
+    }
+
+    /**
+     * Classe une alerte officielle de cyclone tropical (GDACS / NWS) selon l'échelle de
+     * Saffir-Simpson et le bassin océanique (mots-clés officiels puis coordonnées).
+     */
+    fun selectTropicalVariant(
+        alert: WeatherAlert,
+        fallbackWindKmh: Double,
+        latitude: Double?,
+        longitude: Double?
+    ): WeatherVariant {
+        val text = AlertUtils.normalizeText(
+            listOfNotNull(alert.title, alert.summary, alert.officialDescription, alert.rawLevelLabel)
+                .joinToString(" ")
+        )
+        val effectiveWind = alert.sustainedWindKmh ?: fallbackWindKmh.takeIf { it >= 35.0 }
+
+        // Détection explicite de dépression / tempête tropicale quand la vitesse est absente
+        val explicitDepression = text.contains("tropical depression") || text.contains("depression tropicale")
+        val explicitTropicalStorm = text.contains("tropical storm") || text.contains("tempete tropicale")
+
+        val basin = resolveTropicalBasin(text, alert.eventLat ?: latitude, alert.eventLon ?: longitude)
+
+        // Si une vitesse soutenue réelle est connue (alerte ou Open-Meteo), appliquer Saffir-Simpson
+        if (effectiveWind != null) {
+            return when {
+                effectiveWind < 63.0 -> WeatherVariant.TROPICAL_DEPRESSION
+                effectiveWind < 119.0 -> WeatherVariant.TROPICAL_STORM
+                basin == TropicalBasin.TYPHOON -> WeatherVariant.TYPHOON
+                basin == TropicalBasin.CYCLONE -> WeatherVariant.CYCLONE
+                effectiveWind < 154.0 -> WeatherVariant.HURRICANE_1
+                effectiveWind < 178.0 -> WeatherVariant.HURRICANE_2
+                effectiveWind < 209.0 -> WeatherVariant.HURRICANE_3
+                effectiveWind < 252.0 -> WeatherVariant.HURRICANE_4
+                else -> WeatherVariant.HURRICANE_5
+            }
+        }
+
+        // Sans vitesse mesurée, déduire prudemment du libellé officiel et de la sévérité
+        return when {
+            explicitDepression -> WeatherVariant.TROPICAL_DEPRESSION
+            explicitTropicalStorm -> WeatherVariant.TROPICAL_STORM
+            basin == TropicalBasin.TYPHOON -> WeatherVariant.TYPHOON
+            basin == TropicalBasin.CYCLONE -> WeatherVariant.CYCLONE
+            alert.severity == AlertSeverity.VIOLET -> WeatherVariant.HURRICANE_5
+            alert.severity == AlertSeverity.RED -> WeatherVariant.HURRICANE_3
+            alert.severity == AlertSeverity.ORANGE -> WeatherVariant.HURRICANE_1
+            else -> WeatherVariant.TROPICAL_STORM
+        }
+    }
+
+    private enum class TropicalBasin { HURRICANE, TYPHOON, CYCLONE }
+
+    private fun resolveTropicalBasin(normalizedText: String, lat: Double?, lon: Double?): TropicalBasin {
+        // Retire le libellé générique composite de la catégorie d'alerte ("Cyclone / Ouragan / Typhon")
+        val cleaned = normalizedText.replace("cyclone ouragan typhon", " ")
+        if (cleaned.contains("typhoon") || cleaned.contains("typhon")) {
+            return TropicalBasin.TYPHOON
+        }
+        if (cleaned.contains("hurricane") || cleaned.contains("ouragan")) {
+            return TropicalBasin.HURRICANE
+        }
+        if (cleaned.contains("cyclone") && !cleaned.contains("tropical cyclone")) {
+            return TropicalBasin.CYCLONE
+        }
+        if (lat != null && lon != null) {
+            // Pacifique Nord-Ouest (Asie de l'Est, Philippines, Japon)
+            if (lat >= 0.0 && lon in 100.0..180.0) return TropicalBasin.TYPHOON
+            // Océan Indien, Pacifique Sud, Atlantique Sud
+            if (lat < 0.0 || lon in 30.0..100.0) return TropicalBasin.CYCLONE
+        }
+        return TropicalBasin.HURRICANE
     }
 
     private fun selectPhenomena(input: VariantInput, variant: WeatherVariant?): Set<ScenePhenomenon> {

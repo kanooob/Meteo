@@ -298,6 +298,10 @@ object AlertsParsers {
             val url = rawUrl?.takeIf { AlertUtils.isSafeHttpUrl(it) }
 
             val phenomenon = mapPhenomenonFromText(event, headline, null)
+            val sustainedWind = extractSustainedWindKmh(
+                headline, description, event,
+                props = props
+            )
             parsed.add(
                 WeatherAlert(
                     id = "nws_$id",
@@ -313,7 +317,8 @@ object AlertsParsers {
                     source = AlertSource.NWS,
                     sourceUrl = url,
                     fetchedAtEpochMillis = fetchedAtEpochMillis,
-                    rawLevelLabel = rawSeverity
+                    rawLevelLabel = rawSeverity,
+                    sustainedWindKmh = sustainedWind
                 )
             )
         }
@@ -385,6 +390,11 @@ object AlertsParsers {
                 else -> "GDACS Vert"
             }
 
+            val sustainedWind = extractSustainedWindKmh(
+                description, name, asString(props["severitytext"]),
+                props = props,
+                isGdacsTc = phenomenon == AlertPhenomenon.TROPICAL_CYCLONE
+            )
             parsed.add(
                 WeatherAlert(
                     id = "gdacs_${eventType}_$eventId",
@@ -402,7 +412,8 @@ object AlertsParsers {
                     fetchedAtEpochMillis = fetchedAtEpochMillis,
                     rawLevelLabel = rawLevelFr,
                     eventLat = eventLat,
-                    eventLon = eventLon
+                    eventLon = eventLon,
+                    sustainedWindKmh = sustainedWind
                 )
             )
         }
@@ -725,6 +736,82 @@ object AlertsParsers {
     }
 
     private fun String.containsAny(vararg keywords: String): Boolean = keywords.any { this.contains(it) }
+
+    /**
+     * Extrait une vitesse de vent soutenue (en km/h) depuis les métadonnées GDACS/NWS
+     * ou le texte officiel de l'alerte (km/h, mph, kt/knots/nœuds).
+     * Retourne `null` si aucune vitesse explicite n'est fournie — jamais d'invention.
+     */
+    fun extractSustainedWindKmh(
+        vararg texts: String?,
+        props: Map<String, Any?>? = null,
+        isGdacsTc: Boolean = false
+    ): Double? {
+        // 1) GDACS severitydata pour les cyclones tropicaux (contient souvent la vitesse + unité)
+        if (isGdacsTc && props != null) {
+            val sevData = asMap(props["severitydata"])
+            val rawSev = asDouble(sevData?.get("severity"))
+            val unit = asString(sevData?.get("severityunit"))?.lowercase(Locale.ROOT).orEmpty()
+            if (rawSev != null && rawSev > 0.0) {
+                val converted = when {
+                    unit.contains("km") -> rawSev
+                    unit.contains("mph") -> rawSev * 1.60934
+                    unit.contains("kt") || unit.contains("knot") -> rawSev * 1.852
+                    else -> null
+                }
+                if (converted != null && converted in 30.0..420.0) return converted
+            }
+        }
+
+        // 2) Paramètres NWS explicites (max sustained winds / wind speed)
+        if (props != null) {
+            val params = asMap(props["parameters"])
+            if (params != null) {
+                val maxWindList = asStringListOrSingle(params["maxWindSpeed"]) +
+                    asStringListOrSingle(params["windSpeed"])
+                for (entry in maxWindList) {
+                    parseWindFromText(entry)?.let { return it }
+                }
+            }
+        }
+
+        // 3) Extraction textuelle prudente (priorité aux mentions explicites "maximum sustained winds")
+        val combined = texts.filterNotNull().filter { it.isNotBlank() }.joinToString(" | ")
+        if (combined.isBlank()) return null
+
+        val sustainedRegex = Regex(
+            """(?i)(?:maximum\s+sustained\s+winds?|sustained\s+winds?|winds?\s+(?:of|up\s+to|around|near|reaching|at)|vents?\s+soutenus?|vents?\s+jusqu['’]à|max\s+wind\s+speed)[^0-9]{0,22}(\d{2,3}(?:[.,]\d+)?)\s*(km/h|kmh|kph|mph|knots?|kts?|kt|n[oœ]euds?)"""
+        )
+        sustainedRegex.find(combined)?.let { match ->
+            convertWind(match.groupValues[1], match.groupValues[2])?.let { return it }
+        }
+
+        // 4) Repli : première vitesse explicite accompagnée d'une unité dans le texte
+        return parseWindFromText(combined)
+    }
+
+    private fun parseWindFromText(text: String): Double? {
+        val genericRegex = Regex(
+            """(?i)\b(\d{2,3}(?:[.,]\d+)?)\s*(km/h|kmh|kph|mph|knots?|kts?|kt|n[oœ]euds?)\b"""
+        )
+        val candidates = genericRegex.findAll(text)
+            .mapNotNull { m -> convertWind(m.groupValues[1], m.groupValues[2]) }
+            .filter { it in 30.0..420.0 }
+            .toList()
+        return candidates.maxOrNull()
+    }
+
+    private fun convertWind(rawValue: String, rawUnit: String): Double? {
+        val value = rawValue.replace(',', '.').toDoubleOrNull() ?: return null
+        val unit = rawUnit.lowercase(Locale.ROOT)
+        val kmh = when {
+            unit.startsWith("km") || unit == "kph" -> value
+            unit == "mph" -> value * 1.60934
+            unit.startsWith("kt") || unit.startsWith("knot") || unit.startsWith("n") -> value * 1.852
+            else -> return null
+        }
+        return kmh.takeIf { it in 30.0..420.0 }
+    }
 
     // --- Helpers de lecture JSON Moshi ---
 

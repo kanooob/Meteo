@@ -82,3 +82,17 @@ data class GeocodingResultDto(
     @Json(name = "latitude") val latitude: Double,
     @Json(name = "longitude") val longitude: Double
 )
+
+@JsonClass(generateAdapter = true)
+data class OpenMeteoAirQualityDto(
+    @Json(name = "latitude") val latitude: Double? = null,
+    @Json(name = "longitude") val longitude: Double? = null,
+    @Json(name = "current") val current: AirQualityCurrentDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class AirQualityCurrentDto(
+    @Json(name = "dust") val dust: Double? = null,
+    @Json(name = "pm10") val pm10: Double? = null,
+    @Json(name = "pm2_5") val pm25: Double? = null
+)

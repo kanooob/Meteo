@@ -44,62 +44,62 @@ class WeatherVariantRenderer {
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
         return when (v) {
             WeatherVariant.SUNNY_BRIGHT -> if (isNight) null else intArrayOf(
-                0xFF0E5BB8.toInt(), 0xFF2386E8.toInt(), 0xFF69BEFA.toInt()
+                0xFF0A4091.toInt(), 0xFF1766C4.toInt(), 0xFF338EE2.toInt(), 0xFF6BB7F2.toInt(), 0xFFBCE2FB.toInt()
             )
             WeatherVariant.GREY -> if (isNight) {
-                intArrayOf(0xFF1C232B.toInt(), 0xFF29323C.toInt(), 0xFF39434F.toInt())
+                intArrayOf(0xFF141B26.toInt(), 0xFF1E2733.toInt(), 0xFF2B3543.toInt(), 0xFF3B4655.toInt(), 0xFF4A5666.toInt())
             } else {
-                intArrayOf(0xFF56606B.toInt(), 0xFF6D7884.toInt(), 0xFF8A949E.toInt())
+                intArrayOf(0xFF465260.toInt(), 0xFF5A6775.toInt(), 0xFF727F8E.toInt(), 0xFF8E9AA6.toInt(), 0xFFAAB4BE.toInt())
             }
             WeatherVariant.VEILED -> if (isNight) {
-                intArrayOf(0xFF141E33.toInt(), 0xFF24344E.toInt(), 0xFF384C68.toInt())
+                intArrayOf(0xFF0E172C.toInt(), 0xFF1A2945.toInt(), 0xFF2A3E5E.toInt(), 0xFF3E5476.toInt(), 0xFF546B8E.toInt())
             } else {
-                intArrayOf(0xFF4F76A3.toInt(), 0xFF7CA0C7.toInt(), 0xFFB0CBE3.toInt())
+                intArrayOf(0xFF3C6391.toInt(), 0xFF5A82B0.toInt(), 0xFF7DA3CC.toInt(), 0xFFA6C3DF.toInt(), 0xFFCBDCEB.toInt())
             }
             WeatherVariant.HEAVY_THUNDERSTORM, WeatherVariant.SEVERE_THUNDERSTORM -> intArrayOf(
-                0xFF0B0E18.toInt(), 0xFF171E2E.toInt(), 0xFF263047.toInt()
+                0xFF070A13.toInt(), 0xFF101726.toInt(), 0xFF1B253A.toInt(), 0xFF283650.toInt(), 0xFF384966.toInt()
             )
             WeatherVariant.DRY_THUNDERSTORM -> intArrayOf(
-                0xFF241D2E.toInt(), 0xFF3E3042.toInt(), 0xFF5B4149.toInt()
+                0xFF191529.toInt(), 0xFF2A2138.toInt(), 0xFF423146.toInt(), 0xFF63434C.toInt(), 0xFF855652.toInt()
             )
             WeatherVariant.FREEZING_FOG, WeatherVariant.HOAR_FROST, WeatherVariant.HARD_FROST -> if (isNight) {
-                intArrayOf(0xFF162436.toInt(), 0xFF253A52.toInt(), 0xFF3B5570.toInt())
+                intArrayOf(0xFF0E1A2B.toInt(), 0xFF192B42.toInt(), 0xFF28405B.toInt(), 0xFF3B5775.toInt(), 0xFF506E8C.toInt())
             } else {
-                intArrayOf(0xFF5F7C94.toInt(), 0xFF8AA8C0.toInt(), 0xFFBDD4E6.toInt())
+                intArrayOf(0xFF476987.toInt(), 0xFF6588A5.toInt(), 0xFF8BAAC4.toInt(), 0xFFB3CCE0.toInt(), 0xFFD6E6F2.toInt())
             }
             WeatherVariant.COLD_WAVE, WeatherVariant.FREEZING_COLD -> intArrayOf(
-                0xFF274A6E.toInt(), 0xFF4A739B.toInt(), 0xFF88AECB.toInt()
+                0xFF1A3A5E.toInt(), 0xFF2E5680.toInt(), 0xFF4C7AA3.toInt(), 0xFF7AA3C4.toInt(), 0xFFADCBE0.toInt()
             )
             WeatherVariant.HEAT_WAVE, WeatherVariant.SWELTERING_HEAT -> if (isNight) {
-                intArrayOf(0xFF291C2B.toInt(), 0xFF4B2B31.toInt(), 0xFF753E32.toInt())
+                intArrayOf(0xFF1E1426.toInt(), 0xFF38212E.toInt(), 0xFF593135.toInt(), 0xFF7E4438.toInt(), 0xFFA35D44.toInt())
             } else {
-                intArrayOf(0xFF386EA3.toInt(), 0xFF9C846E.toInt(), 0xFFE5A464.toInt())
+                intArrayOf(0xFF24578C.toInt(), 0xFF4C7496.toInt(), 0xFF9C846E.toInt(), 0xFFD4975E.toInt(), 0xFFF2BE7E.toInt())
             }
             WeatherVariant.TORRID -> intArrayOf(
-                0xFF8A5635.toInt(), 0xFFC87E45.toInt(), 0xFFEBBA73.toInt()
+                0xFF693B22.toInt(), 0xFF96562E.toInt(), 0xFFC4773C.toInt(), 0xFFE3A05C.toInt(), 0xFFF4C886.toInt()
             )
             WeatherVariant.DROUGHT, WeatherVariant.ARID -> if (isNight) null else intArrayOf(
-                0xFF4A75A1.toInt(), 0xFF9E927E.toInt(), 0xFFD9BC8C.toInt()
+                0xFF315E8E.toInt(), 0xFF587C9E.toInt(), 0xFF9A927F.toInt(), 0xFFC9B08A.toInt(), 0xFFE6CE9F.toInt()
             )
             WeatherVariant.SANDSTORM, WeatherVariant.HABOOB -> intArrayOf(
-                0xFF5B3D24.toInt(), 0xFF9E6A3D.toInt(), 0xFFD29B63.toInt()
+                0xFF432916.toInt(), 0xFF6E4525.toInt(), 0xFF9E6836.toInt(), 0xFFC78F52.toInt(), 0xFFE2B576.toInt()
             )
             WeatherVariant.SAND_HAZE, WeatherVariant.DUST_CLOUD -> intArrayOf(
-                0xFF6B5D4D.toInt(), 0xFF9C8568.toInt(), 0xFFC9B08A.toInt()
+                0xFF524436.toInt(), 0xFF76624B.toInt(), 0xFF9C8263.toInt(), 0xFFC1A67E.toInt(), 0xFFDEC8A0.toInt()
             )
             WeatherVariant.WINTER_STORM, WeatherVariant.BLIZZARD -> intArrayOf(
-                0xFF394C60.toInt(), 0xFF607488.toInt(), 0xFF9EB0C0.toInt()
+                0xFF27384B.toInt(), 0xFF3F5469.toInt(), 0xFF62788D.toInt(), 0xFF8EA3B6.toInt(), 0xFFBDCDD9.toInt()
             )
             WeatherVariant.CYCLONE, WeatherVariant.TYPHOON,
             WeatherVariant.HURRICANE_1, WeatherVariant.HURRICANE_2,
             WeatherVariant.HURRICANE_3, WeatherVariant.HURRICANE_4, WeatherVariant.HURRICANE_5 -> intArrayOf(
-                0xFF101B29.toInt(), 0xFF1E2F42.toInt(), 0xFF2E445A.toInt()
+                0xFF0A1320.toInt(), 0xFF132234.toInt(), 0xFF1F3248.toInt(), 0xFF2E465E.toInt(), 0xFF415C76.toInt()
             )
             WeatherVariant.VIOLENT_TORNADO, WeatherVariant.MULTIPLE_TORNADOES -> intArrayOf(
-                0xFF132224.toInt(), 0xFF233838.toInt(), 0xFF384F4A.toInt()
+                0xFF0C181B.toInt(), 0xFF16282A.toInt(), 0xFF233B3B.toInt(), 0xFF35504D.toInt(), 0xFF4B665F.toInt()
             )
             WeatherVariant.SATURATED, WeatherVariant.STIFLING, WeatherVariant.MUGGY -> if (isNight) null else intArrayOf(
-                0xFF476072.toInt(), 0xFF6F8897.toInt(), 0xFF9FB4BC.toInt()
+                0xFF334C5E.toInt(), 0xFF4D697A.toInt(), 0xFF6F8A9A.toInt(), 0xFF95AEBC.toInt(), 0xFFBACDD6.toInt()
             )
             else -> null
         }

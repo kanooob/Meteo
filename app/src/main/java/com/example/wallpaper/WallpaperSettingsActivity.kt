@@ -234,6 +234,7 @@ private fun WallpaperSettingsContent(
             WallpaperLivePreviewCard(
                 cityName = previewCity.name,
                 cityLatitude = previewCity.latitude,
+                cityLongitude = previewCity.longitude,
                 snapshot = previewSnapshot,
                 alertsCache = previewAlertsCache,
                 demoDisaster = appPreferences.demoDisaster,
@@ -534,6 +535,7 @@ private fun WallpaperSettingsContent(
 private fun WallpaperLivePreviewCard(
     cityName: String,
     cityLatitude: Double,
+    cityLongitude: Double,
     snapshot: WeatherSnapshot?,
     alertsCache: CityAlertsCache?,
     demoDisaster: DemoDisasterConfig?,
@@ -548,12 +550,24 @@ private fun WallpaperLivePreviewCard(
     val renderer = remember { NativeSceneRenderer() }
     var tick by remember { mutableLongStateOf(0L) }
 
-    val scene = remember(snapshot, cityLatitude, demoWeatherVariant, demoPhenomena) {
-        val tod = snapshot?.currentTimeOfDay() ?: TimeOfDay.DAY
+    val scene = remember(snapshot, cityLatitude, cityLongitude, alertsCache, demoWeatherVariant, demoPhenomena) {
+        val now = System.currentTimeMillis()
+        val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
+        val hasWildfire = realAlerts.any {
+            it.phenomenon == com.example.model.AlertPhenomenon.WILDFIRE ||
+                it.phenomenon == com.example.model.AlertPhenomenon.AIR_QUALITY
+        }
+        val tod = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
         when {
             demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena)
             snapshot != null -> {
-                val real = snapshot.currentScene(latitude = cityLatitude)
+                val real = snapshot.currentScene(
+                    nowEpochMillis = now,
+                    latitude = cityLatitude,
+                    longitude = cityLongitude,
+                    hasWildfireOrSmokeAlert = hasWildfire,
+                    activeAlerts = realAlerts
+                )
                 if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
             }
             else -> WeatherScene(

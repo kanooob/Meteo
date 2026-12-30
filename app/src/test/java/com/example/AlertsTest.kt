@@ -648,4 +648,45 @@ class AlertsTest {
         assertEquals(AlertPhenomenon.HIGH_WIND, overlay?.phenomenon)
         assertEquals(AlertSeverity.YELLOW, overlay?.severity)
     }
+
+    @Test
+    fun `extraction du vent soutenu GDACS et NWS sans inventer de valeur`() {
+        val gdacsJson = """
+            {
+              "features": [
+                {
+                  "geometry": {"type": "Point", "coordinates": [-80.1, 25.8]},
+                  "properties": {
+                    "eventtype": "TC",
+                    "eventid": "9001",
+                    "alertlevel": "Red",
+                    "name": "Hurricane Alpha",
+                    "country": "USA",
+                    "fromdate": "2026-06-14T12:00:00Z",
+                    "todate": "2026-06-16T12:00:00Z",
+                    "severitydata": {"severity": 195, "severityunit": "km/h"}
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val miami = City(
+            id = "miami", name = "Miami", region = "FL", country = "USA",
+            latitude = 25.7617, longitude = -80.1918
+        )
+        val gdacs = AlertsParsers.parseGdacsJson(gdacsJson, miami, nowMs, nowMs)
+        assertEquals(1, gdacs.size)
+        assertEquals(195.0, gdacs.first().sustainedWindKmh ?: 0.0, 0.1)
+
+        // Conversion mph -> km/h
+        val mphWind = AlertsParsers.extractSustainedWindKmh("Maximum sustained winds near 120 mph.")
+        assertEquals(193.1, mphWind ?: 0.0, 0.5)
+
+        // Conversion knots -> km/h
+        val ktWind = AlertsParsers.extractSustainedWindKmh("Winds of 100 knots reported near the eyewall.")
+        assertEquals(185.2, ktWind ?: 0.0, 0.5)
+
+        // Aucune vitesse mentionnée -> null (jamais d'invention)
+        assertNull(AlertsParsers.extractSustainedWindKmh("Severe thunderstorm alert in effect."))
+    }
 }

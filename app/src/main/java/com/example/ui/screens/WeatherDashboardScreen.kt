@@ -142,7 +142,9 @@ fun WeatherDashboardScreen(
     val activeScene = remember(
         activeSnapshot,
         uiState.activeCity.latitude,
+        uiState.activeCity.longitude,
         hasWildfireOrSmoke,
+        realAlerts,
         uiState.preferences.demoWeatherVariant,
         uiState.preferences.demoPhenomena,
         nowEpochMillis / 60_000L
@@ -158,7 +160,9 @@ fun WeatherDashboardScreen(
                 val realScene = activeSnapshot.currentScene(
                     nowEpochMillis = nowEpochMillis,
                     latitude = uiState.activeCity.latitude,
-                    hasWildfireOrSmokeAlert = hasWildfireOrSmoke
+                    longitude = uiState.activeCity.longitude,
+                    hasWildfireOrSmokeAlert = hasWildfireOrSmoke,
+                    activeAlerts = realAlerts
                 )
                 if (uiState.preferences.demoPhenomena.isNotEmpty()) {
                     realScene.copy(phenomena = realScene.phenomena + uiState.preferences.demoPhenomena)
@@ -425,6 +429,7 @@ private fun CityWeatherPage(
                 HeroHeader(
                     city = cityState.city,
                     snapshot = snapshot,
+                    alertsCache = cityState.alertsCache,
                     isOfflineCached = cityState.isOfflineCached,
                     tempUnit = tempUnit,
                     nowEpochMillis = nowEpochMillis,
@@ -542,15 +547,16 @@ private fun CityWeatherPage(
 private fun HeroHeader(
     city: City,
     snapshot: WeatherSnapshot?,
+    alertsCache: com.example.model.CityAlertsCache?,
     isOfflineCached: Boolean,
     tempUnit: TemperatureUnit,
     nowEpochMillis: Long,
     demoVariant: WeatherVariant?
 ) {
     val textShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.28f),
+        color = Color.Black.copy(alpha = 0.42f),
         offset = Offset(0f, 3f),
-        blurRadius = 10f
+        blurRadius = 12f
     )
 
     Column(
@@ -623,10 +629,27 @@ private fun HeroHeader(
         if (snapshot != null) {
             val current = snapshot.current
             val today = snapshot.daily.firstOrNull()
-            val conditionLabel = remember(demoVariant, snapshot, city.latitude, nowEpochMillis / 60_000L) {
+            val pageRealAlerts = remember(alertsCache, nowEpochMillis / 60_000L) {
+                alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
+            }
+            val pageHasWildfire = remember(pageRealAlerts) {
+                pageRealAlerts.any { it.phenomenon == AlertPhenomenon.WILDFIRE || it.phenomenon == AlertPhenomenon.AIR_QUALITY }
+            }
+            val conditionLabel = remember(
+                demoVariant,
+                snapshot,
+                city.latitude,
+                city.longitude,
+                pageRealAlerts,
+                pageHasWildfire,
+                nowEpochMillis / 60_000L
+            ) {
                 demoVariant?.labelFr ?: snapshot.currentScene(
                     nowEpochMillis = nowEpochMillis,
-                    latitude = city.latitude
+                    latitude = city.latitude,
+                    longitude = city.longitude,
+                    hasWildfireOrSmokeAlert = pageHasWildfire,
+                    activeAlerts = pageRealAlerts
                 ).displayLabelFr(current.weatherCode)
             }
 

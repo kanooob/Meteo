@@ -107,6 +107,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeSnapshot: WeatherSnapshot? = null
         private var activeAlertsCache: CityAlertsCache? = null
         private var activeCityLatitude = City.DEFAULT_PAU.latitude
+        private var activeCityLongitude = City.DEFAULT_PAU.longitude
         private var tempUnit = TemperatureUnit.CELSIUS
         private var wallpaperPrefs = WallpaperPreferences()
         private var activeDemoDisaster: DemoDisasterConfig? = null
@@ -189,6 +190,7 @@ class MeteoWallpaperService : WallpaperService() {
                     .collect { state ->
                         activeCityName = state.city.name
                         activeCityLatitude = state.city.latitude
+                        activeCityLongitude = state.city.longitude
                         activeSnapshot = state.snapshot
                         activeAlertsCache = state.alertsCache
                         wallpaperPrefs = state.wallpaperPrefs
@@ -231,7 +233,9 @@ class MeteoWallpaperService : WallpaperService() {
                     val base = snap.currentScene(
                         nowEpochMillis = now,
                         latitude = activeCityLatitude,
-                        hasWildfireOrSmokeAlert = hasWildfireOrSmoke
+                        longitude = activeCityLongitude,
+                        hasWildfireOrSmokeAlert = hasWildfireOrSmoke,
+                        activeAlerts = realAlertsNow
                     )
                     if (activeDemoPhenomena.isNotEmpty()) {
                         base.copy(phenomena = base.phenomena + activeDemoPhenomena)
@@ -518,7 +522,7 @@ class MeteoWallpaperService : WallpaperService() {
     }
 
     companion object {
-        private const val CROSSFADE_DURATION_SECONDS = 1.5f
+        private const val CROSSFADE_DURATION_SECONDS = 2.2f
         private const val VISIBILITY_TICK_MS = 60_000L
     }
 }

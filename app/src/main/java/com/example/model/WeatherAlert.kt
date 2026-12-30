@@ -132,7 +132,8 @@ data class WeatherAlert(
     val rawLevelLabel: String? = null,
     val eventLat: Double? = null,
     val eventLon: Double? = null,
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    val sustainedWindKmh: Double? = null
 ) {
     fun isActiveAt(nowEpochMillis: Long): Boolean {
         val end = endsAtEpochMillis ?: return true
@@ -297,11 +298,18 @@ object AlertUtils {
                     distanceKm = winner.distanceKm ?: loser.distanceKm,
                     instruction = winner.instruction ?: loser.instruction,
                     sourceUrl = winner.sourceUrl ?: loser.sourceUrl,
-                    endsAtEpochMillis = winner.endsAtEpochMillis ?: loser.endsAtEpochMillis
+                    endsAtEpochMillis = winner.endsAtEpochMillis ?: loser.endsAtEpochMillis,
+                    sustainedWindKmh = maxOfNullable(winner.sustainedWindKmh, loser.sustainedWindKmh)
                 )
             }
         }
         return result
+    }
+
+    private fun maxOfNullable(a: Double?, b: Double?): Double? = when {
+        a == null -> b
+        b == null -> a
+        else -> maxOf(a, b)
     }
 
     private fun isSameEvent(a: WeatherAlert, b: WeatherAlert): Boolean {

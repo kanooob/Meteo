@@ -40,3 +40,21 @@ interface OpenMeteoGeocodingApi {
         @Query("format") format: String = "json"
     ): GeocodingResponseDto
 }
+
+/**
+ * API publique Open-Meteo Air Quality (sans clé API) pour détecter poussières sahariennes,
+ * brumes de sable, nuages de poussière, tempêtes de sable et haboobs sur de vraies mesures.
+ */
+interface OpenMeteoAirQualityApi {
+    @GET("v1/air-quality")
+    suspend fun getAirQuality(
+        @Query("latitude") latitude: Double,
+        @Query("longitude") longitude: Double,
+        @Query("current") current: String = CURRENT_FIELDS,
+        @Query("timezone") timezone: String = "auto"
+    ): OpenMeteoAirQualityDto
+
+    companion object {
+        const val CURRENT_FIELDS = "dust,pm10,pm2_5"
+    }
+}

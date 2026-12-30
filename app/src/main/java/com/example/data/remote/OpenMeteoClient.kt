@@ -41,8 +41,16 @@ class OpenMeteoClient {
         .build()
         .create(OpenMeteoGeocodingApi::class.java)
 
+    val airQualityApi: OpenMeteoAirQualityApi = Retrofit.Builder()
+        .baseUrl(AIR_QUALITY_BASE_URL)
+        .client(okHttpClient)
+        .addConverterFactory(MoshiConverterFactory.create(moshi))
+        .build()
+        .create(OpenMeteoAirQualityApi::class.java)
+
     companion object {
         const val FORECAST_BASE_URL = "https://api.open-meteo.com/"
         const val GEOCODING_BASE_URL = "https://geocoding-api.open-meteo.com/"
+        const val AIR_QUALITY_BASE_URL = "https://air-quality-api.open-meteo.com/"
     }
 }

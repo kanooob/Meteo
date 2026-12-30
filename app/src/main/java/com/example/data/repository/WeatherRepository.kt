@@ -8,6 +8,8 @@ import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.WeatherSnapshot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -56,14 +58,28 @@ class WeatherRepository(
 
     suspend fun fetchWeather(city: City): WeatherLoadResult {
         return try {
-            val dto = client.forecastApi.getForecast(
-                latitude = city.latitude,
-                longitude = city.longitude
-            )
+            val (dto, airQuality) = coroutineScope {
+                val forecastDeferred = async {
+                    client.forecastApi.getForecast(
+                        latitude = city.latitude,
+                        longitude = city.longitude
+                    )
+                }
+                val aqDeferred = async {
+                    runCatching {
+                        client.airQualityApi.getAirQuality(
+                            latitude = city.latitude,
+                            longitude = city.longitude
+                        )
+                    }.getOrNull()
+                }
+                forecastDeferred.await() to aqDeferred.await()
+            }
             val snapshot = OpenMeteoMapper.toSnapshot(
                 cityId = city.id,
                 dto = dto,
-                fetchedAtEpochMillis = System.currentTimeMillis()
+                fetchedAtEpochMillis = System.currentTimeMillis(),
+                airQuality = airQuality
             )
             store.saveSnapshot(snapshot)
             WeatherLoadResult.Fresh(snapshot)

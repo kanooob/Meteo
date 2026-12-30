@@ -1,39 +1,58 @@
 # Météo
 
-**Version actuelle : `0.3.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.8.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
 ## Fonctionnalités
 
-- **Fond dynamique animé en Compose Canvas & Live Wallpaper système (`WallpaperService`)** :
-  - Dégradés célestes et animations calculés selon la **condition météo WMO** et le **moment de la journée réel de la ville** (`nuit`, `aube`, `jour`, `crépuscule`) dans son propre fuseau horaire (`timezone=auto`).
-  - Moteur graphique unique partagé entre l'application et le fond d'écran animé système, rafraîchissement optimisé par **WorkManager** (45 min, réutilisation du cache local < 30 min).
-  - **Indicateur discret d'alerte active** sur le fond d'écran (pastille couleur du niveau + phénomène en petit), activé par défaut et désactivable dans les réglages du fond.
+- **Moteur graphique partagé haut de gamme (`NativeSceneRenderer` + `AtmosphericSceneDrawer` + `ParticleEngine`)** :
+  - Utilisé à l'identique dans l'application et dans le fond d'écran animé système (`MeteoWallpaperService`).
+  - **Ciels à 5 arrêts** riches et travaillés selon la condition et l'heure solaire locale (`nuit`, `aube`, `jour`, `crépuscule`).
+  - **Nuages volumétriques multicouches** en parallaxe lente à bords flous, éclairés sur le dessus et ombrés dessous selon la position du soleil ou de la lune.
+  - **Soleil, lune & ciel nocturne** : disque solaire net avec halo et rayons crépusculaires à l'aube/crépuscule, croissant lunaire avec lumière cendrée et cratères discrets, étoiles à températures de couleur variées + scintillement et voie lactée discrète par nuit très claire.
+  - **Horizon et sol adaptatifs** : collines lointaines, silhouette de ville très douce, voile d'humidité/visibilité, reflets du soleil/lune sur le sol mouillé, brume d'éclaboussures et ondelettes sous la pluie, neige, sol craquelé en sécheresse, verglas.
+  - **Particules douces et bornées** : pluie fine régulière, neige en bokeh tourbillonnant, grêle rebondissante, feuilles/poussière par vent fort, crossfades longs (2,2 s), vignettage léger et micro-grain anti-banding OLED.
+  - **Performance & batterie** : frames 100 % opaques, particules bornées, pause automatique en arrière-plan, respect du mode économie d'énergie Android et rafraîchissement via **WorkManager** (30 min, réutilisation du cache < 20 min).
+  - **Lisibilité interface** : cartes translucides sombre-givré à bordure fine, ombres de texte renforcées et voile adaptatif sur ciels très lumineux.
+- **82 variantes météo 100 % automatiques (jamais inventées)** :
+  - Toutes les variantes (dont tropical, tornade, sable/poussière, brouillard côtier, vent de terre, vent faible et confort thermique) sont désormais atteignables automatiquement à partir de vraies données et alertes officielles.
 - **Vigilances météo, alertes et catastrophes naturelles officielles (sans clé API)** :
-  - Sources publiques combinées selon la zone de la ville :
-    - **MeteoAlarm (EUMETNET)** pour l'Europe (vent, pluie-inondation, orages, neige-verglas, canicule, grand froid, avalanches, vagues-submersion, feux de forêt).
-    - **National Weather Service (`api.weather.gov`)** pour les États-Unis (tornades, orages violents, crues éclair, ouragans, blizzards, chaleur extrême, etc.).
-    - **GDACS (`gdacs.org`, ONU / Commission européenne)** pour le monde entier (séismes, cyclones tropicaux, inondations, volcans, sécheresses, feux de forêt), filtré par niveau (`vert`, `orange`, `rouge`) et par distance raisonnable.
-    - **USGS Earthquakes** pour les séismes récents significatifs (magnitude ≥ 4,0 dans un rayon de 350 km sur les dernières 72 h, avec magnitude et distance).
-  - Modèle unifié (21 types de phénomènes, gravité normalisée `jaune`, `orange`, `rouge`, `violet`), déduplication inter-sources (conserve l'alerte la plus détaillée en citant toutes les sources) et tri par gravité décroissante puis début.
-  - Bandeaux bien visibles en haut de l'écran principal avec feuille de détail complète (texte officiel non déformé, zone, distance, source(s), heure réelle de récupération, lien officiel).
-  - **Honnêteté totale** : si aucune alerte n'est active, rien n'est affiché. Si une source est injoignable, l'app n'invente jamais d'alerte et ne prétend pas « aucune alerte » comme un fait — elle conserve la dernière récupération datée.
-- **Lever et coucher du soleil corrigés (multi-fuseaux)** :
-  - Calculs strictement basés sur le fuseau horaire IANA de la ville (`timezone=auto` d'Open-Meteo, avec repli sur `utc_offset_seconds`).
-  - Conversion fiable des chaînes ISO locales ou avec décalage (`Z`, `+HH:mm`, `-HH:mm`).
-  - Arc solaire fidèle (état avant le lever, course de jour, état après le coucher avec **prochain lever du lendemain** et indication du fuseau local si différent du téléphone).
-  - Cohérence complète entre la carte Soleil et le moment de la journée du fond animé.
-- **Interface épurée** : en-tête plein écran, prévisions 48 h et 10 jours, tuiles Vent, Humidité, Indice UV, Soleil, Pression, Précipitations, recherche mondiale, favoris, réglages °C/°F et km/h ou m/s.
+  - **MeteoAlarm (EUMETNET)**, **National Weather Service (`api.weather.gov`)**, **GDACS (`gdacs.org`, ONU / CE)**, **ReliefWeb (OCHA)** et **USGS Earthquakes**.
+  - Extraction automatique du vent soutenu officiel (`km/h`, `mph`, `knots`, `severitydata` GDACS) sans jamais inventer de valeur.
+- **Qualité de l'air Open-Meteo (sans clé API)** :
+  - Récupération parallèle de `dust`, `pm10` et `pm2_5` (`https://air-quality-api.open-meteo.com/v1/air-quality`) pour détecter brumes de sable, nuages de poussière, tempêtes de sable et haboobs.
+- **Lever et coucher du soleil multi-fuseaux (`SunCalculator`)**, **prévisions 48 h et 10 jours**, **tuiles détaillées**, **recherche mondiale**, **favoris**, **mode Démo complet** (catastrophes + 82 variantes + phénomènes secondaires).
 - **Confidentialité** : aucune télémétrie, aucun compte, aucune clé API.
 
-## Résumé des changements (v0.3.0)
+## Ordre de priorité des 82 variantes automatiques
 
-- Ajout de la couche d'alertes officielles (`WeatherAlert`, `AlertsParsers`, `AlertsClient`, cache DataStore `CityAlertsCache`) combinant MeteoAlarm, NWS, GDACS et USGS.
-- Ajout des bandeaux d'alerte en haut de l'écran principal (`AlertBannerStack`) et de la fiche détaillée (`AlertDetailSheet`).
-- Ajout de la pastille d'alerte discrète sur le fond d'écran animé (`NativeSceneRenderer`, `MeteoWallpaperService`), du réglage dédié dans `WallpaperSettingsActivity` (activé par défaut) et de la mise à jour alignée sur le `WallpaperWeatherWorker` existant.
-- Correction complète de la logique lever/coucher du soleil (`SunCalculator`) : fuseau de la ville, `utc_offset_seconds`, conversion ISO, états nuit/avant-lever/après-coucher et prochain lever.
-- Mise à jour de la licence (`Copyright (c) 2026 kanooob`) et ajout des tests unitaires `AlertsTest` et `SunCalculatorTest`.
+Lorsqu'une ville cumule plusieurs signaux, `WeatherVariantSelector` applique cet ordre strict :
+
+1. **Alertes / catastrophes officielles actives (hors démo)** :
+   - **Tornades** (NWS / MeteoAlarm) : `MULTIPLE_TORNADOES`, `WATERSPOUT`, `FUNNEL_CLOUD`, `VIOLENT_TORNADO`, `WEAK_TORNADO` selon le libellé et le niveau de gravité.
+   - **Cyclones tropicaux** (GDACS / NWS) : `TROPICAL_DEPRESSION`, `TROPICAL_STORM`, `CYCLONE`, `TYPHOON`, `HURRICANE_1..5` selon l'échelle de Saffir-Simpson (vent soutenu de l'alerte ou d'Open-Meteo) et le bassin (mots-clés ou coordonnées).
+2. **Phénomènes météorologiques en cours** :
+   - Orages & grêle (WMO 95/96/99) → Tempêtes de sable/poussière sévères (`HABOOB`, `SANDSTORM`, `DUST_CLOUD`) → Bruine/pluie verglaçantes → Neige & blizzard → Bruine → Pluie & averses → Brouillard (`COASTAL_FOG` inclus sur zone côtière) → Brume de sable (`SAND_HAZE`) → Verglas noir résiduel / Gelée blanche.
+3. **Vent fort / tempête sans précipitations** : `TEMPEST`, `VIOLENT_WIND`, `GALE`, `GUSTY`, `STRONG_WIND`.
+4. **Extrêmes thermiques, sécheresse & humidité lourde** : `TORRID`, `HEAT_WAVE`, `SWELTERING_HEAT`, `DROUGHT`, `ARID`, `HEAT`, `COLD_WAVE`, `HARD_FROST`, `FREEZING_COLD`, `FROST`, `SATURATED`, `STIFLING`, `MUGGY`.
+5. **Vent modéré, de terre, d'ouest ou faible (ciel calme 0..2)** : `WEST_WIND`, `LAND_WIND`, `MODERATE_WIND`, `LIGHT_WIND`.
+6. **Nuances de ciel (0..3) & confort thermique (repli)** : `OVERCAST`, `GREY`, `VEILED`, `SUNNY_SLIGHT`, `SUNNY_BREAKS`, `PARTLY_CLOUDY`, `SUNNY_BRIGHT`, `WARM`, `MILD`, `COOL`, `CHILLY`.
+
+### Seuils Open-Meteo Air Quality (sable / poussière, µg/m³)
+
+- **`HABOOB`** : `dust >= 1500` (ou `pm10 >= 1500`) **et** (`vent >= 50 km/h` ou `rafales >= 72 km/h`)
+- **`SANDSTORM`** : `dust >= 500` (ou `pm10 >= 600`) **et** (`vent >= 35 km/h` ou `rafales >= 52 km/h`)
+- **`DUST_CLOUD`** : `dust >= 250` (ou `pm10 >= 300`) **et** `vent >= 22 km/h`
+- **`SAND_HAZE`** : `dust >= 100` (ou `pm10 >= 150`)
+
+## Résumé des changements (v0.8.0)
+
+- Refonte visuelle complète partagée app + Live Wallpaper (`AtmosphericSceneDrawer`, `NativeSceneRenderer`, `WeatherVariantRenderer`, `ParticleEngine`) : ciels 5 arrêts, nuages volumétriques en parallaxe éclairés par le soleil/lune, voie lactée, étoiles colorées scintillantes, lune avec lumière cendrée et cratères, rayons crépusculaires, horizon stratifié avec silhouette urbaine douce, reflets sur sol mouillé, brume d'éclaboussures, débris de vent, crossfades 2,2 s, vignettage et micro-grain.
+- Lisibilité renforcée (`Color.kt`, voile adaptatif sur ciels lumineux, ombre de texte du header) et synchronisation du libellé de `HeroHeader` avec la scène réellement affichée (incluant alertes et longitude).
+- Intégration Open-Meteo Air Quality (`dust`, `pm10`, `pm2_5`) en parallèle dans `WeatherRepository` et `WallpaperWeatherWorker`, et extraction du vent soutenu (`sustainedWindKmh`) dans `AlertsParsers`.
+- Branchement automatique des **82/82 variantes** dans `WeatherVariantSelector` avec `CoastalZoneHelper` et priorité documentée.
+- Nouveaux tests unitaires dans `WeatherVariantTest` (chaque nouvelle variante + priorité + test d'atteignabilité 82/82) et `AlertsTest` (extraction de vent soutenu).
 
 ## Comment tester
 
@@ -43,45 +62,47 @@ Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compo
 ./gradlew :app:testDebugUnitTest
 ```
 
-Les tests couvrent :
-- `AlertsTest` : parsing de réponses d'exemple MeteoAlarm, NWS, GDACS et USGS ; filtrage par polygone/distance/expiration ; déduplication inter-sources ; tri par gravité puis début.
-- `SunCalculatorTest` : conversions multi-fuseaux (Pau, Tokyo, New York) au même instant UTC, états avant-lever / jour / après-coucher, prochain lever du lendemain, repli `utc_offset_seconds`.
-- `WmoWeatherTest`, `WeatherSceneTest`, `OpenMeteoParsingTest` : traduction WMO, sélection des scènes et parsing Open-Meteo.
+Couvre :
+- `WeatherVariantTest` : sélection automatique des 82 variantes (incl. 9 tropicales, 5 tornades, 4 sable/poussière, brouillard côtier, vent de terre/faible, confort thermique), ordre de priorité et vérification d'atteignabilité **82/82**.
+- `NativeSceneRendererTest` : rendu opaque (alpha = 255) et stabilité des frames sur toutes les scènes.
+- `AlertsTest` : parsing MeteoAlarm, NWS, GDACS, ReliefWeb, USGS, déduplication, démo et extraction du vent soutenu.
+- `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest`, `OpenMeteoParsingTest`.
 
-### Vérification manuelle dans l'app
+### Vérification visuelle et réelle
 
-1. Vérifier **Pau** puis ajouter une ville sur un autre fuseau (ex. **Tokyo** ou **New York**) et comparer l'heure locale affichée, l'arc Soleil et l'ambiance du fond (jour vs nuit/aube/crépuscule).
-2. Vérifier en haut de l'écran principal l'apparition des bandeaux lorsqu'une alerte est active pour la zone (et leur absence sinon), puis toucher un bandeau pour ouvrir le texte officiel et la source.
-3. Ouvrir **Réglages → Personnaliser le fond d'écran** pour vérifier le réglage **Indicateur d'alerte météo** (activé par défaut).
+- **Mode Démo (visuels)** : ouvrir **Réglages → Variantes météo (Démo)** pour prévisualiser les ciels 5 arrêts, nuages volumétriques, soleil/lune, pluie avec éclaboussures, neige, sable/haboob, ouragans et tornades dans l'app et le fond d'écran animé.
+- **Villes & alertes réelles (automatique)** : tester une ville côtière brumeuse (ex. **Biarritz**, **Brest**, **San Francisco**), une ville désertique (ex. **Dubaï**, **Riyad**, **Dakar** pour `dust`/`pm10`), une ville calme de nuit/jour (**Pau**) pour le confort thermique (`Doux`, `Tiède`, `Frais`, `Frisquet`), et des zones soumises à des alertes actives NWS/GDACS/MeteoAlarm.
 
 ## Sources des données
 
-- **Open-Meteo** (sans clé API) : `https://api.open-meteo.com/v1/forecast` et `https://geocoding-api.open-meteo.com/v1/search`
+- **Open-Meteo Forecast** (sans clé API) : `https://api.open-meteo.com/v1/forecast`
+- **Open-Meteo Geocoding** (sans clé API) : `https://geocoding-api.open-meteo.com/v1/search`
+- **Open-Meteo Air Quality** (sans clé API) : `https://air-quality-api.open-meteo.com/v1/air-quality`
 - **MeteoAlarm (EUMETNET)** (sans clé API) : `https://feeds.meteoalarm.org/api/v1/warnings/feeds-{country}`
-- **National Weather Service** (sans clé API, en-tête `User-Agent` requis) : `https://api.weather.gov/alerts/active?point={lat},{lon}`
+- **National Weather Service** (sans clé API) : `https://api.weather.gov/alerts/active?point={lat},{lon}`
 - **GDACS** (sans clé API) : `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH`
+- **ReliefWeb (OCHA)** (sans clé API) : `https://api.reliefweb.int/v1/disasters`
 - **USGS Earthquakes** (sans clé API) : `https://earthquake.usgs.gov/fdsnws/event/1/query`
 
 ## Versioning (SemVer)
 
-- **`0.3.0`** *(actuelle — bump `MINOR`)* : ajout rétrocompatible des vigilances météo / alertes / catastrophes officielles multi-sources (app + fond d'écran animé), correction du lever/coucher du soleil multi-fuseaux et nouveaux tests unitaires.
-- **`0.2.0`** : ajout du fond d'écran animé système (`WallpaperService`), moteur graphique unifié, WorkManager (45 min) et écran de réglages du fond.
-- **`0.1.0`** : première version fonctionnelle complète (Open-Meteo, cache local, GPS frais, fond dynamique animé, interface complète et tests unitaires).
+- **`0.8.0`** *(actuelle — bump `MINOR`)* : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
+- **`0.7.0`** : mode démo catastrophes & variantes météo enrichi et corrections de rendu/matching MeteoAlarm.
+- **`0.3.0`** : alertes officielles multi-sources et correction lever/coucher du soleil multi-fuseaux.
+- **`0.2.0`** : fond d'écran animé système (`WallpaperService`) et moteur unique partagé.
+- **`0.1.0`** : première version fonctionnelle complète.
 
 Règle d'auto-évaluation appliquée :
-- `PATCH` (`0.3.x`) : corrections de bugs, ajustements visuels ou traductions.
+- `PATCH` (`0.8.x`) : corrections de bugs, ajustements visuels mineurs ou traductions.
 - `MINOR` (`0.x.0`) : nouvelles fonctionnalités rétrocompatibles.
-- `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou refonte majeure du format de cache.
+- `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou changement incompatible du format de cache.
 
 ## Limites connues
 
-- **MeteoAlarm** : certains flux nationaux ne publient pas toujours de polygones géométriques précis ; dans ce cas le filtrage repose prudemment sur la correspondance textuelle ville/région (`areaDesc`), ce qui peut masquer une alerte si le nom administratif diffère. En outre, certains pays hors Europe ne sont pas couverts par MeteoAlarm.
-- **NWS (`api.weather.gov`)** : couvre uniquement les États-Unis et territoires américains.
-- **GDACS** : les distances maximales utilisées (150 km à 600 km selon le phénomène) sont heuristiques ; le niveau `Vert` GDACS est normalisé en gravité `Jaune` dans l'app avec la mention explicite `GDACS Vert`.
-- **USGS** : ne remonte que les séismes récents (M ≥ 4,0, rayon ≤ 350 km, 72 h) et pas les très petites secousses locales.
-- **Disponibilité réseau** : les flux publics peuvent connaître des pannes ou évoluer ; en cas d'indisponibilité, l'app n'invente aucune alerte et garde simplement la dernière récupération datée.
-- Pas de notifications push d'alertes en arrière-plan (le rafraîchissement du fond d'écran reste borné à 45 min via WorkManager).
-- Pas encore de widget d'écran d'accueil Android.
+- **MeteoAlarm** : certains flux nationaux ne publient pas toujours de polygones géométriques précis ; le filtrage repose alors sur la correspondance exacte normalisée (`admin2`, `admin3`, `region`).
+- **Open-Meteo Air Quality** : en cas d'indisponibilité temporaire, la météo continue de se charger normalement sans les champs `dust`/`pm10`.
+- **Vent des cyclones** : si une alerte GDACS/NWS ne précise pas de vitesse soutenue et que la ville est en périphérie, la catégorie repose prudemment sur le libellé officiel et le niveau de gravité sans inventer de vitesse.
+- **Détection côtière** : `CoastalZoneHelper` couvre les principaux littoraux via des bandes géographiques documentées.
 
 ## Licence
 
