@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.1.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.2.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -51,9 +51,11 @@ Les tests couvrent :
 
 ## Versioning (SemVer)
 
-Cette version `0.1.0` correspond à la première version fonctionnelle complète du socle (API Open-Meteo, cache local, GPS frais, fond dynamique animé, interface complète et tests unitaires).  
+- **`0.2.0`** *(actuelle)* : ajout du vrai fond d'écran animé système (`WallpaperService`), moteur graphique unifié partagé entre l'app Compose et le fond d'écran, rafraîchissement batterie optimisé via **WorkManager** (45 min, réutilisation du cache < 30 min), écran dédié de réglages avec aperçu en direct, infos discrètes optionnelles, contrôle d'intensité des particules et bouton d'activation rapide dans les réglages de l'app.
+- **`0.1.0`** : première version fonctionnelle complète (API Open-Meteo, cache local, GPS frais, fond dynamique animé, interface complète et tests unitaires).
+
 Règle d'auto-évaluation appliquée :
-- `PATCH` (`0.1.x`) : corrections de bugs, ajustements visuels ou traductions.
+- `PATCH` (`0.2.x`) : corrections de bugs, ajustements visuels ou traductions.
 - `MINOR` (`0.x.0`) : nouvelles fonctionnalités rétrocompatibles (ex. alertes météo, widgets, nouvelles scènes).
 - `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou refonte majeure du format de cache.
 

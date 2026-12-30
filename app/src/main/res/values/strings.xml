@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Météo</string>
-    <string name="app_version">0.1.0</string>
+    <string name="app_version">0.2.0</string>
     <string name="default_city_name">Pau</string>
     <string name="action_search_city">Rechercher une ville</string>
     <string name="action_my_location">Ma position</string>
@@ -29,4 +29,15 @@
     <string name="error_no_network">Aucune connexion internet. Vérifiez votre réseau et réessayez.</string>
     <string name="error_location_denied">Accès à la position refusé. Affichage de la ville par défaut.</string>
     <string name="error_location_unavailable">Position actuelle introuvable. Réessayez à l\'extérieur.</string>
+
+    <!-- Fond d'écran animé système (Live Wallpaper) -->
+    <string name="wallpaper_name">Météo animée</string>
+    <string name="wallpaper_description">Ciel dynamique synchronisé avec la météo actuelle et le lever/coucher du soleil de votre ville.</string>
+    <string name="wallpaper_settings_title">Fond d\'écran animé</string>
+    <string name="action_apply_wallpaper">Appliquer comme fond d\'écran animé</string>
+    <string name="action_open_wallpaper_settings">Personnaliser le fond d\'écran</string>
+    <string name="wallpaper_setting_animations">Animations du fond</string>
+    <string name="wallpaper_setting_info">Infos météo discrètes</string>
+    <string name="wallpaper_setting_intensity">Intensité des particules</string>
+    <string name="wallpaper_setting_city">Ville affichée</string>
 </resources>

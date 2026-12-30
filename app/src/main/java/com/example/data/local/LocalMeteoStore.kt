@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppPreferences
 import com.example.model.City
+import com.example.model.ParticleIntensity
 import com.example.model.TemperatureUnit
+import com.example.model.WallpaperPreferences
 import com.example.model.WeatherSnapshot
 import com.example.model.WindSpeedUnit
 import com.squareup.moshi.Moshi
@@ -23,8 +25,9 @@ private val Context.meteoDataStore: DataStore<Preferences> by preferencesDataSto
 /**
  * Stockage local strictement privé à l'appareil :
  * - préférences (°C/°F, km/h ou m/s, ville par défaut, animations)
+ * - préférences du fond d'écran animé système
  * - liste des villes favorites
- * - dernier cache météo réussi par ville (pour affichage hors ligne)
+ * - dernier cache météo réussi par ville (pour affichage hors ligne et fond d'écran)
  */
 class LocalMeteoStore(
     private val context: Context,
@@ -35,6 +38,13 @@ class LocalMeteoStore(
     private val defaultCityIdKey = stringPreferencesKey("pref_default_city_id")
     private val animationsEnabledKey = booleanPreferencesKey("pref_animations_enabled")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
+
+    // Clés dédiées au fond d'écran animé (Live Wallpaper)
+    private val wpCityOverrideKey = stringPreferencesKey("wp_city_override")
+    private val wpAnimationsEnabledKey = booleanPreferencesKey("wp_animations_enabled")
+    private val wpShowInfoKey = booleanPreferencesKey("wp_show_discreet_info")
+    private val wpParticleIntensityKey = stringPreferencesKey("wp_particle_intensity")
+
     private val cachePrefix = "weather_cache_"
 
     private val citiesListType = Types.newParameterizedType(List::class.java, City::class.java)
@@ -58,6 +68,19 @@ class LocalMeteoStore(
         )
     }
 
+    val wallpaperPreferencesFlow: Flow<WallpaperPreferences> = context.meteoDataStore.data.map { prefs ->
+        val intensity = prefs[wpParticleIntensityKey]?.let {
+            runCatching { ParticleIntensity.valueOf(it) }.getOrNull()
+        } ?: ParticleIntensity.NORMAL
+
+        WallpaperPreferences(
+            cityIdOverride = prefs[wpCityOverrideKey]?.takeIf { it.isNotBlank() },
+            animationsEnabled = prefs[wpAnimationsEnabledKey] ?: true,
+            showDiscreetInfo = prefs[wpShowInfoKey] ?: false,
+            particleIntensity = intensity
+        )
+    }
+
     val citiesFlow: Flow<List<City>> = context.meteoDataStore.data.map { prefs ->
         val raw = prefs[citiesJsonKey]
         val parsed = if (raw.isNullOrBlank()) null else runCatching { citiesAdapter.fromJson(raw) }.getOrNull()
@@ -70,6 +93,19 @@ class LocalMeteoStore(
             prefs[windUnitKey] = preferences.windSpeedUnit.name
             prefs[defaultCityIdKey] = preferences.defaultCityId
             prefs[animationsEnabledKey] = preferences.animationsEnabled
+        }
+    }
+
+    suspend fun saveWallpaperPreferences(preferences: WallpaperPreferences) {
+        context.meteoDataStore.edit { prefs ->
+            if (preferences.cityIdOverride.isNullOrBlank()) {
+                prefs.remove(wpCityOverrideKey)
+            } else {
+                prefs[wpCityOverrideKey] = preferences.cityIdOverride
+            }
+            prefs[wpAnimationsEnabledKey] = preferences.animationsEnabled
+            prefs[wpShowInfoKey] = preferences.showDiscreetInfo
+            prefs[wpParticleIntensityKey] = preferences.particleIntensity.name
         }
     }
 
@@ -93,10 +129,31 @@ class LocalMeteoStore(
         return runCatching { snapshotAdapter.fromJson(raw) }.getOrNull()
     }
 
+    /** Flux réactif du dernier snapshot météo enregistré pour [cityId]. */
+    fun snapshotFlow(cityId: String): Flow<WeatherSnapshot?> {
+        val key = stringPreferencesKey("$cachePrefix$cityId")
+        return context.meteoDataStore.data.map { prefs ->
+            val raw = prefs[key] ?: return@map null
+            runCatching { snapshotAdapter.fromJson(raw) }.getOrNull()
+        }
+    }
+
     suspend fun removeSnapshot(cityId: String) {
         val key = stringPreferencesKey("$cachePrefix$cityId")
         context.meteoDataStore.edit { prefs ->
             prefs.remove(key)
         }
+    }
+
+    /** Retourne la ville effectivement suivie par le fond d'écran animé. */
+    suspend fun resolveWallpaperCity(): City {
+        val wpPrefs = wallpaperPreferencesFlow.first()
+        val appPrefs = preferencesFlow.first()
+        val cities = citiesFlow.first()
+        val targetId = wpPrefs.cityIdOverride ?: appPrefs.defaultCityId
+        return cities.firstOrNull { it.id == targetId }
+            ?: cities.firstOrNull { it.id == appPrefs.defaultCityId }
+            ?: cities.firstOrNull()
+            ?: City.DEFAULT_PAU
     }
 }

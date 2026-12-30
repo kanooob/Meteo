@@ -14,20 +14,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.model.WeatherScene
-import com.example.ui.background.SceneRenderers.drawScene
 
 /**
  * Fond d'écran dynamique plein écran en Compose Canvas.
- * - Crossfade fluide (1,5 s) entre l'ancienne et la nouvelle scène lors d'un changement
- *   de condition météo, de moment de la journée ou de ville.
- * - Pause automatique lorsque l'application passe en arrière-plan.
- * - Respect du réglage utilisateur et du mode économie d'énergie Android.
+ * Réutilise directement [ParticleEngine] et [NativeSceneRenderer] (moteur unique partagé
+ * avec le fond d'écran animé système [com.example.wallpaper.MeteoWallpaperService]).
  */
 @Composable
 fun DynamicWeatherBackground(
@@ -37,13 +34,14 @@ fun DynamicWeatherBackground(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val engine = remember { ParticleEngine(seed = 2026) }
+    val renderer = remember { NativeSceneRenderer() }
     var frameTickNanos by remember { mutableLongStateOf(0L) }
 
     var previousScene by remember { mutableStateOf<WeatherScene?>(null) }
     var activeScene by remember { mutableStateOf(scene) }
     val transitionProgress = remember { Animatable(1f) }
 
-    // Déclenche le fondu enchaîné de 1,5 seconde à chaque changement de scène
+    // Fondu enchaîné fluide (1,5 s) à chaque changement de scène
     LaunchedEffect(scene.transitionKey) {
         if (scene.transitionKey != activeScene.transitionKey) {
             previousScene = activeScene
@@ -59,7 +57,6 @@ fun DynamicWeatherBackground(
             }
             previousScene = null
         } else {
-            // Met à jour la vitesse du vent sans relancer un fondu
             activeScene = scene
         }
     }
@@ -67,7 +64,6 @@ fun DynamicWeatherBackground(
     // Boucle de simulation à 60 fps bornée au cycle de vie STARTED
     LaunchedEffect(lifecycleOwner, animationsEnabled, activeScene.windSpeedKmh) {
         if (!animationsEnabled) {
-            // Assure un affichage statique net et légèrement animé au repos
             engine.step(0.016f, activeScene.windSpeedKmh)
             frameTickNanos = System.nanoTime()
             return@LaunchedEffect
@@ -88,31 +84,21 @@ fun DynamicWeatherBackground(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Lecture du tick pour redessiner à chaque frame sans allouer d'objets
         val unusedTick = frameTickNanos
         if (unusedTick >= 0L) {
-            val progress = transitionProgress.value
-            val prev = previousScene
-            if (prev != null && progress < 1f) {
-                drawScene(scene = prev, engine = engine, alpha = 1f - progress)
-                drawScene(scene = activeScene, engine = engine, alpha = progress)
-            } else {
-                drawScene(scene = activeScene, engine = engine, alpha = 1f)
-            }
-
-            // Voile sombre léger en bas pour garantir la lisibilité du texte blanc sur les cartes
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 0.14f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.18f),
-                        Color.Black.copy(alpha = 0.34f)
-                    ),
-                    startY = 0f,
-                    endY = size.height
+            drawIntoCanvas { canvas ->
+                renderer.renderFrame(
+                    canvas = canvas.nativeCanvas,
+                    width = size.width,
+                    height = size.height,
+                    activeScene = activeScene,
+                    previousScene = previousScene,
+                    transitionProgress = transitionProgress.value,
+                    engine = engine,
+                    particleScale = 1f,
+                    forWallpaper = false
                 )
-            )
+            }
         }
     }
 }

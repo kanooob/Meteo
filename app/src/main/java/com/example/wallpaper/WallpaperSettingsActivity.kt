@@ -1,0 +1,544 @@
+package com.example.wallpaper
+
+import android.os.Bundle
+import android.os.PowerManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.R
+import com.example.data.local.LocalMeteoStore
+import com.example.data.remote.OpenMeteoClient
+import com.example.model.AppPreferences
+import com.example.model.City
+import com.example.model.ParticleIntensity
+import com.example.model.SceneKind
+import com.example.model.TimeOfDay
+import com.example.model.WallpaperPreferences
+import com.example.model.WeatherFormatter
+import com.example.model.WeatherScene
+import com.example.model.WeatherSnapshot
+import com.example.model.WmoWeather
+import com.example.ui.background.NativeSceneRenderer
+import com.example.ui.background.ParticleEngine
+import com.example.ui.theme.GlassWhiteBorder
+import com.example.ui.theme.MeteoPrimary
+import com.example.ui.theme.MeteoSurfaceDark
+import com.example.ui.theme.MeteoTheme
+import com.example.ui.theme.RainAccent
+import com.example.ui.theme.TextSecondaryWhite
+import com.example.ui.theme.TextTertiaryWhite
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Écran dédié aux réglages du fond d'écran animé système, accessible depuis :
+ * - le sélecteur de fonds d'écran Android (`android:settingsActivity`)
+ * - les réglages internes de l'application Météo.
+ */
+class WallpaperSettingsActivity : ComponentActivity() {
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+
+        val client = OpenMeteoClient()
+        val store = LocalMeteoStore(applicationContext, client.moshi)
+        val isPowerSave = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+
+        setContent {
+            MeteoTheme {
+                val appPrefs by store.preferencesFlow.collectAsStateWithLifecycle(initialValue = AppPreferences())
+                val wpPrefs by store.wallpaperPreferencesFlow.collectAsStateWithLifecycle(initialValue = WallpaperPreferences())
+                val cities by store.citiesFlow.collectAsStateWithLifecycle(initialValue = listOf(City.DEFAULT_PAU))
+
+                val previewStateFlow = remember {
+                    combine(
+                        store.wallpaperPreferencesFlow,
+                        store.preferencesFlow,
+                        store.citiesFlow
+                    ) { wp, ap, list ->
+                        val targetId = wp.cityIdOverride ?: ap.defaultCityId
+                        list.firstOrNull { it.id == targetId }
+                            ?: list.firstOrNull { it.id == ap.defaultCityId }
+                            ?: list.firstOrNull()
+                            ?: City.DEFAULT_PAU
+                    }.flatMapLatest { city ->
+                        store.snapshotFlow(city.id).map { snap -> city to snap }
+                    }
+                }
+                val previewPair by previewStateFlow.collectAsStateWithLifecycle(
+                    initialValue = City.DEFAULT_PAU to null
+                )
+
+                val scope = rememberCoroutineScope()
+                val context = LocalContext.current
+
+                WallpaperSettingsContent(
+                    appPreferences = appPrefs,
+                    wallpaperPreferences = wpPrefs,
+                    cities = cities,
+                    previewCity = previewPair.first,
+                    previewSnapshot = previewPair.second,
+                    isPowerSaveMode = isPowerSave,
+                    onUpdatePreferences = { updated ->
+                        scope.launch {
+                            store.saveWallpaperPreferences(updated)
+                            WallpaperWeatherWorker.triggerImmediateIfStale(context)
+                        }
+                    },
+                    onApplyWallpaper = { WallpaperLauncher.openLiveWallpaperChooser(context) },
+                    onBack = { finish() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallpaperSettingsContent(
+    appPreferences: AppPreferences,
+    wallpaperPreferences: WallpaperPreferences,
+    cities: List<City>,
+    previewCity: City,
+    previewSnapshot: WeatherSnapshot?,
+    isPowerSaveMode: Boolean,
+    onUpdatePreferences: (WallpaperPreferences) -> Unit,
+    onApplyWallpaper: () -> Unit,
+    onBack: () -> Unit
+) {
+    val defaultCityName = cities.firstOrNull { it.id == appPreferences.defaultCityId }?.name
+        ?: City.DEFAULT_PAU.name
+
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MeteoSurfaceDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 620.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            // Barre supérieure
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("wp_settings_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = Color.White
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.wallpaper_settings_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Aperçu en temps réel utilisant le même moteur unique NativeSceneRenderer
+            WallpaperLivePreviewCard(
+                cityName = previewCity.name,
+                snapshot = previewSnapshot,
+                wallpaperPrefs = wallpaperPreferences,
+                tempUnit = appPreferences.temperatureUnit,
+                isPowerSaveMode = isPowerSaveMode
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = onApplyWallpaper,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MeteoPrimary,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("apply_live_wallpaper_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Wallpaper,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.action_apply_wallpaper),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Animations du fond d'écran
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wallpaper_setting_animations),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isPowerSaveMode) {
+                            "Pause automatique active (économie d'énergie)"
+                        } else {
+                            "S'arrête automatiquement écran éteint ou app ouverte"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isPowerSaveMode) Color(0xFFFFD86B) else TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.animationsEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(wallpaperPreferences.copy(animationsEnabled = enabled))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_animations_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Infos discrètes optionnelles
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wallpaper_setting_info),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Température et condition affichées discrètement en haut",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.showDiscreetInfo,
+                    onCheckedChange = { show ->
+                        onUpdatePreferences(wallpaperPreferences.copy(showDiscreetInfo = show))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_info_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Intensité des particules
+            Text(
+                text = stringResource(R.string.wallpaper_setting_intensity),
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ParticleIntensity.entries.forEach { level ->
+                    FilterChip(
+                        selected = wallpaperPreferences.particleIntensity == level,
+                        onClick = {
+                            onUpdatePreferences(wallpaperPreferences.copy(particleIntensity = level))
+                        },
+                        label = { Text(level.labelFr) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MeteoPrimary,
+                            selectedLabelColor = Color.White,
+                            labelColor = TextSecondaryWhite
+                        ),
+                        modifier = Modifier.testTag("wp_intensity_${level.name}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Ville affichée par le fond d'écran
+            Text(
+                text = stringResource(R.string.wallpaper_setting_city),
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Option 1 : suivre automatiquement la ville par défaut de l'app
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onUpdatePreferences(wallpaperPreferences.copy(cityIdOverride = null))
+                    }
+                    .padding(vertical = 6.dp)
+            ) {
+                RadioButton(
+                    selected = wallpaperPreferences.cityIdOverride == null,
+                    onClick = {
+                        onUpdatePreferences(wallpaperPreferences.copy(cityIdOverride = null))
+                    },
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = RainAccent,
+                        unselectedColor = TextTertiaryWhite
+                    )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Column {
+                    Text(
+                        text = "Suivre la ville par défaut ($defaultCityName)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Recommandé : reste synchronisé avec l'application",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextTertiaryWhite
+                    )
+                }
+            }
+
+            cities.forEach { city ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUpdatePreferences(wallpaperPreferences.copy(cityIdOverride = city.id))
+                        }
+                        .padding(vertical = 6.dp)
+                ) {
+                    RadioButton(
+                        selected = wallpaperPreferences.cityIdOverride == city.id,
+                        onClick = {
+                            onUpdatePreferences(wallpaperPreferences.copy(cityIdOverride = city.id))
+                        },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = RainAccent,
+                            unselectedColor = TextTertiaryWhite
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = city.name + if (city.isCurrentLocation) " (Position GPS)" else "",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = "Actualisation météo en arrière-plan toutes les 45 minutes maximum (WorkManager), en réutilisant le cache local s'il est récent.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiaryWhite
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun WallpaperLivePreviewCard(
+    cityName: String,
+    snapshot: WeatherSnapshot?,
+    wallpaperPrefs: WallpaperPreferences,
+    tempUnit: com.example.model.TemperatureUnit,
+    isPowerSaveMode: Boolean
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val engine = remember { ParticleEngine(seed = 2026) }
+    val renderer = remember { NativeSceneRenderer() }
+    var tick by remember { mutableLongStateOf(0L) }
+
+    val scene = remember(snapshot) {
+        snapshot?.currentScene() ?: WeatherScene(
+            kind = SceneKind.CLEAR_DAY,
+            timeOfDay = TimeOfDay.DAY,
+            intensity = 0,
+            windSpeedKmh = 10.0,
+            windDirectionDeg = 0.0,
+            cloudCoverage = 0.2f
+        )
+    }
+    val animate = wallpaperPrefs.animationsEnabled && !isPowerSaveMode
+
+    LaunchedEffect(lifecycleOwner, animate, scene.windSpeedKmh) {
+        if (!animate) {
+            engine.step(0.016f, scene.windSpeedKmh)
+            tick = System.nanoTime()
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var last = 0L
+            while (true) {
+                val now = withFrameNanos { it }
+                if (last != 0L) {
+                    engine.step((now - last) / 1_000_000_000f, scene.windSpeedKmh)
+                    tick = now
+                }
+                last = now
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(210.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .border(1.dp, GlassWhiteBorder, RoundedCornerShape(24.dp))
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val unused = tick
+            if (unused >= 0L) {
+                drawIntoCanvas { canvas ->
+                    renderer.renderFrame(
+                        canvas = canvas.nativeCanvas,
+                        width = size.width,
+                        height = size.height,
+                        activeScene = scene,
+                        previousScene = null,
+                        transitionProgress = 1f,
+                        engine = engine,
+                        particleScale = wallpaperPrefs.particleIntensity.scale,
+                        forWallpaper = true
+                    )
+                    if (wallpaperPrefs.showDiscreetInfo && snapshot != null) {
+                        renderer.drawDiscreetWeatherOverlay(
+                            canvas = canvas.nativeCanvas,
+                            width = size.width,
+                            height = size.height,
+                            temperatureText = WeatherFormatter.formatTemp(snapshot.current.temperatureC, tempUnit),
+                            conditionText = WmoWeather.fromCode(snapshot.current.weatherCode).labelFr,
+                            cityText = cityName
+                        )
+                    }
+                }
+            }
+        }
+
+        // Simulation discrète de lisibilité d'icônes en bas de l'aperçu
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(14.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.34f))
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "Aperçu • $cityName",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White
+            )
+        }
+    }
+}

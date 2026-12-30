@@ -1,0 +1,321 @@
+package com.example.wallpaper
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Canvas
+import android.os.Build
+import android.os.PowerManager
+import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
+import android.view.SurfaceHolder
+import androidx.core.content.ContextCompat
+import com.example.data.local.LocalMeteoStore
+import com.example.data.remote.OpenMeteoClient
+import com.example.model.City
+import com.example.model.SceneKind
+import com.example.model.TemperatureUnit
+import com.example.model.TimeOfDay
+import com.example.model.WallpaperPreferences
+import com.example.model.WeatherFormatter
+import com.example.model.WeatherScene
+import com.example.model.WeatherSnapshot
+import com.example.model.WmoWeather
+import com.example.ui.background.NativeSceneRenderer
+import com.example.ui.background.ParticleEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Fond d'écran animé système Android réutilisant directement le moteur unique
+ * [ParticleEngine] + [NativeSceneRenderer] de l'application Météo.
+ *
+ * - Pause complète de l'animation lorsque le fond n'est pas visible (écran éteint ou app devant).
+ * - Respect automatique du mode économie d'énergie Android et des réglages dédiés.
+ * - Crossfade fluide (1,5 s) lorsque la condition météo, l'heure solaire ou la ville change.
+ */
+class MeteoWallpaperService : WallpaperService() {
+
+    override fun onCreateEngine(): Engine = MeteoWallpaperEngine()
+
+    private data class WallpaperRenderState(
+        val city: City,
+        val snapshot: WeatherSnapshot?,
+        val wallpaperPrefs: WallpaperPreferences,
+        val tempUnit: TemperatureUnit
+    )
+
+    private inner class MeteoWallpaperEngine : Engine(), Choreographer.FrameCallback {
+
+        private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val choreographer = Choreographer.getInstance()
+        private val particleEngine = ParticleEngine(seed = 2026)
+        private val sceneRenderer = NativeSceneRenderer()
+        private val client = OpenMeteoClient()
+        private val store = LocalMeteoStore(this@MeteoWallpaperService, client.moshi)
+        private val powerManager = getSystemService(PowerManager::class.java)
+
+        private var isVisible = false
+        private var isPowerSaveMode = false
+        private var surfaceReady = false
+        private var surfaceWidth = 0
+        private var surfaceHeight = 0
+        private var lastFrameNanos = 0L
+        private var isFrameLoopActive = false
+
+        // État courant & fondu enchaîné (1,5 s)
+        private var activeScene = defaultScene()
+        private var previousScene: WeatherScene? = null
+        private var transitionProgress = 1f
+        private var activeCityName = City.DEFAULT_PAU.name
+        private var activeSnapshot: WeatherSnapshot? = null
+        private var tempUnit = TemperatureUnit.CELSIUS
+        private var wallpaperPrefs = WallpaperPreferences()
+
+        private val powerSaveReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                    isPowerSaveMode = powerManager?.isPowerSaveMode == true
+                    updateAnimationLoop()
+                    drawSingleFrame()
+                }
+            }
+        }
+
+        override fun onCreate(surfaceHolder: SurfaceHolder?) {
+            super.onCreate(surfaceHolder)
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+
+            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            ContextCompat.registerReceiver(
+                this@MeteoWallpaperService,
+                powerSaveReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+
+            // Planifie la tâche WorkManager uniquement si c'est le vrai fond d'écran (pas un simple aperçu)
+            if (!isPreview) {
+                WallpaperWeatherWorker.schedule(this@MeteoWallpaperService)
+            }
+
+            observeWeatherState()
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private fun observeWeatherState() {
+            val resolvedCityFlow = combine(
+                store.wallpaperPreferencesFlow,
+                store.preferencesFlow,
+                store.citiesFlow
+            ) { wpPrefs, appPrefs, cities ->
+                val targetId = wpPrefs.cityIdOverride ?: appPrefs.defaultCityId
+                val city = cities.firstOrNull { it.id == targetId }
+                    ?: cities.firstOrNull { it.id == appPrefs.defaultCityId }
+                    ?: cities.firstOrNull()
+                    ?: City.DEFAULT_PAU
+                Triple(city, wpPrefs, appPrefs.temperatureUnit)
+            }.distinctUntilChanged()
+
+            engineScope.launch {
+                resolvedCityFlow
+                    .flatMapLatest { (city, wpPrefs, unit) ->
+                        store.snapshotFlow(city.id).map { snapshot ->
+                            WallpaperRenderState(city, snapshot, wpPrefs, unit)
+                        }
+                    }
+                    .collect { state ->
+                        val previousSnapshot = activeSnapshot
+                        activeCityName = state.city.name
+                        activeSnapshot = state.snapshot
+                        wallpaperPrefs = state.wallpaperPrefs
+                        tempUnit = state.tempUnit
+
+                        val newScene = state.snapshot?.currentScene() ?: defaultScene()
+                        if (newScene.transitionKey != activeScene.transitionKey) {
+                            if (previousSnapshot != null && shouldAnimate()) {
+                                previousScene = activeScene
+                                transitionProgress = 0f
+                            } else {
+                                previousScene = null
+                                transitionProgress = 1f
+                            }
+                        }
+                        activeScene = newScene
+
+                        // Si aucun cache pour la ville ou cache trop vieux (> 30 min), déclenche WorkManager
+                        val now = System.currentTimeMillis()
+                        val snapshotAge = state.snapshot?.let { now - it.fetchedAtEpochMillis } ?: Long.MAX_VALUE
+                        if (snapshotAge > WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS && !isPreview) {
+                            WallpaperWeatherWorker.triggerImmediateIfStale(this@MeteoWallpaperService)
+                        }
+
+                        updateAnimationLoop()
+                        drawSingleFrame()
+                    }
+            }
+        }
+
+        override fun onSurfaceCreated(holder: SurfaceHolder?) {
+            super.onSurfaceCreated(holder)
+            surfaceReady = true
+            drawSingleFrame()
+        }
+
+        override fun onSurfaceChanged(holder: SurfaceHolder?, format: Int, width: Int, height: Int) {
+            super.onSurfaceChanged(holder, format, width, height)
+            surfaceWidth = width
+            surfaceHeight = height
+            surfaceReady = width > 0 && height > 0
+            drawSingleFrame()
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            super.onVisibilityChanged(visible)
+            isVisible = visible
+            if (visible) {
+                isPowerSaveMode = powerManager?.isPowerSaveMode == true
+                lastFrameNanos = 0L
+                drawSingleFrame()
+            }
+            updateAnimationLoop()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
+            super.onSurfaceDestroyed(holder)
+            surfaceReady = false
+            stopFrameLoop()
+        }
+
+        override fun onDestroy() {
+            stopFrameLoop()
+            runCatching { unregisterReceiver(powerSaveReceiver) }
+            engineScope.cancel()
+            super.onDestroy()
+        }
+
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isVisible || !surfaceReady || !shouldAnimate()) {
+                stopFrameLoop()
+                return
+            }
+
+            if (lastFrameNanos != 0L) {
+                val dt = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                particleEngine.step(dt, activeScene.windSpeedKmh)
+                if (transitionProgress < 1f) {
+                    transitionProgress = (transitionProgress + dt / CROSSFADE_DURATION_SECONDS).coerceAtMost(1f)
+                    if (transitionProgress >= 1f) {
+                        previousScene = null
+                    }
+                }
+            }
+            lastFrameNanos = frameTimeNanos
+            drawSingleFrame()
+
+            if (isVisible && shouldAnimate()) {
+                choreographer.postFrameCallback(this)
+            } else {
+                isFrameLoopActive = false
+            }
+        }
+
+        private fun shouldAnimate(): Boolean =
+            wallpaperPrefs.animationsEnabled && !isPowerSaveMode
+
+        private fun updateAnimationLoop() {
+            if (isVisible && surfaceReady && shouldAnimate()) {
+                if (!isFrameLoopActive) {
+                    isFrameLoopActive = true
+                    lastFrameNanos = 0L
+                    choreographer.postFrameCallback(this)
+                }
+            } else {
+                stopFrameLoop()
+            }
+        }
+
+        private fun stopFrameLoop() {
+            if (isFrameLoopActive) {
+                choreographer.removeFrameCallback(this)
+                isFrameLoopActive = false
+            }
+            lastFrameNanos = 0L
+        }
+
+        private fun drawSingleFrame() {
+            if (!surfaceReady) return
+            val holder = surfaceHolder ?: return
+            var canvas: Canvas? = null
+            try {
+                canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    holder.lockHardwareCanvas()
+                } else {
+                    holder.lockCanvas()
+                }
+                if (canvas != null) {
+                    val w = if (surfaceWidth > 0) surfaceWidth.toFloat() else canvas.width.toFloat()
+                    val h = if (surfaceHeight > 0) surfaceHeight.toFloat() else canvas.height.toFloat()
+
+                    // Dessine la scène via le moteur partagé unique
+                    sceneRenderer.renderFrame(
+                        canvas = canvas,
+                        width = w,
+                        height = h,
+                        activeScene = activeScene,
+                        previousScene = previousScene,
+                        transitionProgress = transitionProgress,
+                        engine = particleEngine,
+                        particleScale = wallpaperPrefs.particleIntensity.scale,
+                        forWallpaper = true
+                    )
+
+                    // Infos discrètes optionnelles (température + condition)
+                    if (wallpaperPrefs.showDiscreetInfo) {
+                        val snap = activeSnapshot
+                        if (snap != null) {
+                            val tempLabel = WeatherFormatter.formatTemp(snap.current.temperatureC, tempUnit)
+                            val condLabel = WmoWeather.fromCode(snap.current.weatherCode).labelFr
+                            sceneRenderer.drawDiscreetWeatherOverlay(
+                                canvas = canvas,
+                                width = w,
+                                height = h,
+                                temperatureText = tempLabel,
+                                conditionText = condLabel,
+                                cityText = activeCityName
+                            )
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore les erreurs transitoires de surface lors de la mise en veille
+            } finally {
+                if (canvas != null) {
+                    runCatching { holder.unlockCanvasAndPost(canvas) }
+                }
+            }
+        }
+
+        private fun defaultScene(): WeatherScene = WeatherScene(
+            kind = SceneKind.CLEAR_DAY,
+            timeOfDay = TimeOfDay.DAY,
+            intensity = 0,
+            windSpeedKmh = 8.0,
+            windDirectionDeg = 0.0,
+            cloudCoverage = 0.1f
+        )
+    }
+
+    companion object {
+        private const val CROSSFADE_DURATION_SECONDS = 1.5f
+    }
+}
