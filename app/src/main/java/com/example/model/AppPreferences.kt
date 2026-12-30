@@ -16,7 +16,8 @@ data class AppPreferences(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val windSpeedUnit: WindSpeedUnit = WindSpeedUnit.KMH,
     val defaultCityId: String = City.PAU_ID,
-    val animationsEnabled: Boolean = true
+    val animationsEnabled: Boolean = true,
+    val disasterEffectsEnabled: Boolean = true
 )
 
 object WeatherFormatter {

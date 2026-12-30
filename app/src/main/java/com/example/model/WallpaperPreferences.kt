@@ -18,5 +18,6 @@ data class WallpaperPreferences(
     val animationsEnabled: Boolean = true,
     val showDiscreetInfo: Boolean = false,
     val showAlerts: Boolean = true,
+    val showDisasterEffects: Boolean = true,
     val particleIntensity: ParticleIntensity = ParticleIntensity.NORMAL
 )

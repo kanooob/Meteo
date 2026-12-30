@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.SunPhase
@@ -430,7 +431,8 @@ private fun SunArcTile(
             text = statusCaption,
             style = MaterialTheme.typography.labelSmall,
             color = if (isNightOrOutsideDay) TextSecondaryWhite else TextTertiaryWhite,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(

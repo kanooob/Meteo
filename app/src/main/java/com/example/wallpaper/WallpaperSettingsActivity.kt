@@ -72,6 +72,7 @@ import com.example.data.remote.OpenMeteoClient
 import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
+import com.example.model.DisasterOverlay
 import com.example.model.ParticleIntensity
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
@@ -370,6 +371,40 @@ private fun WallpaperSettingsContent(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            // Effets catastrophe combinés dans la scène (la pastille reste affichée si désactivé)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.setting_disaster_effects),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = stringResource(R.string.wallpaper_setting_disaster_effects_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.showDisasterEffects,
+                    onCheckedChange = { show ->
+                        onUpdatePreferences(wallpaperPreferences.copy(showDisasterEffects = show))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_disaster_effects_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -541,6 +576,11 @@ private fun WallpaperLivePreviewCard(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val unused = tick
             if (unused >= 0L) {
+                val activeAlerts = alertsCache?.activeAlerts(System.currentTimeMillis()).orEmpty()
+                val disasterOverlay = DisasterOverlay.fromAlerts(
+                    activeAlerts = activeAlerts,
+                    enabled = wallpaperPrefs.showDisasterEffects
+                )
                 drawIntoCanvas { canvas ->
                     renderer.renderFrame(
                         canvas = canvas.nativeCanvas,
@@ -551,7 +591,8 @@ private fun WallpaperLivePreviewCard(
                         transitionProgress = 1f,
                         engine = engine,
                         particleScale = wallpaperPrefs.particleIntensity.scale,
-                        forWallpaper = true
+                        forWallpaper = true,
+                        activeDisaster = disasterOverlay
                     )
                     if (wallpaperPrefs.showDiscreetInfo && snapshot != null) {
                         renderer.drawDiscreetWeatherOverlay(

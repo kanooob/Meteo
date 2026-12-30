@@ -98,6 +98,19 @@ class ParticleEngine(seed: Int = 42) {
         )
     }
 
+    // Braises / cendres légères (incendie / volcan)
+    val embers = Array(MAX_EMBERS) {
+        EmberParticle(
+            x = random.nextFloat(),
+            y = 0.58f + random.nextFloat() * 0.42f,
+            size = 1.6f + random.nextFloat() * 2.8f,
+            speed = 0.045f + random.nextFloat() * 0.065f,
+            swayFreq = 1.2f + random.nextFloat() * 1.8f,
+            phase = random.nextFloat() * (2f * PI.toFloat()),
+            alpha = 0.35f + random.nextFloat() * 0.50f
+        )
+    }
+
     // État des éclairs (orage)
     var lightningAlpha: Float = 0f
         private set
@@ -106,6 +119,14 @@ class ParticleEngine(seed: Int = 42) {
     var lightningBoltSeed: Int = 1
         private set
     private var nextLightningInSec: Float = 3.2f
+
+    // État de secousse sismique brève et occasionnelle (jamais permanente)
+    var tremorOffsetX: Float = 0f
+        private set
+    var tremorOffsetY: Float = 0f
+        private set
+    private var tremorRemainingSec: Float = 0f
+    private var nextTremorInSec: Float = 6.5f
 
     var elapsedSeconds: Float = 0f
         private set
@@ -182,6 +203,33 @@ class ParticleEngine(seed: Int = 42) {
             lightningBoltSeed = random.nextInt(1, 9999)
             nextLightningInSec = 2.8f + random.nextFloat() * 6.5f
         }
+
+        // Braises / cendres légères montant doucement depuis l'horizon
+        for (ember in embers) {
+            ember.y -= ember.speed * dt
+            ember.x += windDrift * 0.08f * dt
+            if (ember.y < 0.44f) {
+                ember.y = 0.96f + random.nextFloat() * 0.06f
+                ember.x = random.nextFloat()
+            }
+            if (ember.x > 1.05f) ember.x -= 1.1f
+        }
+
+        // Secousse sismique très brève (0,38 s) et espacée (8 à 13 s), jamais permanente
+        if (tremorRemainingSec > 0f) {
+            tremorRemainingSec = (tremorRemainingSec - dt).coerceAtLeast(0f)
+            val decay = (tremorRemainingSec / TREMOR_DURATION_SEC).coerceIn(0f, 1f)
+            tremorOffsetX = sin(elapsedSeconds * 58f) * decay
+            tremorOffsetY = sin(elapsedSeconds * 44f + 1.3f) * decay * 0.65f
+        } else {
+            tremorOffsetX = 0f
+            tremorOffsetY = 0f
+            nextTremorInSec -= dt
+            if (nextTremorInSec <= 0f) {
+                tremorRemainingSec = TREMOR_DURATION_SEC
+                nextTremorInSec = 8.5f + random.nextFloat() * 4.5f
+            }
+        }
     }
 
     data class StarParticle(
@@ -238,6 +286,16 @@ class ParticleEngine(seed: Int = 42) {
         val alpha: Float
     )
 
+    data class EmberParticle(
+        var x: Float,
+        var y: Float,
+        val size: Float,
+        val speed: Float,
+        val swayFreq: Float,
+        val phase: Float,
+        val alpha: Float
+    )
+
     companion object {
         const val MAX_STARS = 68
         const val MAX_CLOUDS = 12
@@ -245,5 +303,7 @@ class ParticleEngine(seed: Int = 42) {
         const val MAX_RAIN = 120
         const val MAX_SNOW = 85
         const val MAX_HAIL = 56
+        const val MAX_EMBERS = 24
+        private const val TREMOR_DURATION_SEC = 0.38f
     }
 }

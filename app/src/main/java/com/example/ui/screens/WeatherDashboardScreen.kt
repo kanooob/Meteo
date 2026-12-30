@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.City
 import com.example.model.CityWeatherState
+import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
@@ -128,6 +129,9 @@ fun WeatherDashboardScreen(
     val activeAlerts = remember(uiState.activeWeather.alertsCache, nowEpochMillis) {
         uiState.activeWeather.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
     }
+    val activeDisaster = remember(activeAlerts, uiState.preferences.disasterEffectsEnabled) {
+        DisasterOverlay.fromAlerts(activeAlerts, uiState.preferences.disasterEffectsEnabled)
+    }
 
     val pagerState = rememberPagerState(
         initialPage = uiState.selectedCityIndex.coerceIn(0, (uiState.cities.size - 1).coerceAtLeast(0)),
@@ -150,10 +154,11 @@ fun WeatherDashboardScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Fond dynamique animé plein écran derrière tout le contenu
+        // Fond dynamique animé plein écran derrière tout le contenu (scène combinée météo + catastrophe)
         DynamicWeatherBackground(
             scene = activeScene,
-            animationsEnabled = uiState.effectiveAnimationsEnabled
+            animationsEnabled = uiState.effectiveAnimationsEnabled,
+            disasterOverlay = activeDisaster
         )
 
         Column(
@@ -370,7 +375,8 @@ private fun CityWeatherPage(
                     city = cityState.city,
                     snapshot = snapshot,
                     isOfflineCached = cityState.isOfflineCached,
-                    tempUnit = tempUnit
+                    tempUnit = tempUnit,
+                    nowEpochMillis = nowEpochMillis
                 )
             }
 
@@ -398,7 +404,7 @@ private fun CityWeatherPage(
                     }
                     item(key = "attribution_${cityState.city.id}") {
                         Text(
-                            text = "Météo : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, USGS",
+                            text = "Météo : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, ReliefWeb, USGS",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextTertiaryWhite,
                             textAlign = TextAlign.Center,
@@ -485,7 +491,8 @@ private fun HeroHeader(
     city: City,
     snapshot: WeatherSnapshot?,
     isOfflineCached: Boolean,
-    tempUnit: TemperatureUnit
+    tempUnit: TemperatureUnit,
+    nowEpochMillis: Long
 ) {
     val textShadow = Shadow(
         color = Color.Black.copy(alpha = 0.28f),
@@ -583,7 +590,7 @@ private fun HeroHeader(
             ) {
                 WeatherVectorIcon(
                     weatherCode = current.weatherCode,
-                    isDay = current.isDay,
+                    isDay = snapshot.sunStatus(nowEpochMillis).isDaylightNow,
                     size = 26.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))

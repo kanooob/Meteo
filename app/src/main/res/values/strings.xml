@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Météo</string>
-    <string name="app_version">0.3.0</string>
+    <string name="app_version">0.4.0</string>
     <string name="default_city_name">Pau</string>
     <string name="action_search_city">Rechercher une ville</string>
     <string name="action_my_location">Ma position</string>
@@ -39,6 +39,9 @@
     <string name="wallpaper_setting_animations">Animations du fond</string>
     <string name="wallpaper_setting_info">Infos météo discrètes</string>
     <string name="wallpaper_setting_alerts">Indicateur d\'alerte météo</string>
+    <string name="setting_disaster_effects">Effets catastrophe dans la scène</string>
+    <string name="setting_disaster_effects_desc">Combine l\'alerte active à la météo (eau, fumée, fissures…). Le bandeau reste affiché si désactivé.</string>
+    <string name="wallpaper_setting_disaster_effects_desc">Combine l\'alerte à la scène animée. La pastille d\'alerte reste affichée si désactivé.</string>
     <string name="wallpaper_setting_intensity">Intensité des particules</string>
     <string name="wallpaper_setting_city">Ville affichée</string>
 

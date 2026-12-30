@@ -38,6 +38,7 @@ class LocalMeteoStore(
     private val windUnitKey = stringPreferencesKey("pref_wind_unit")
     private val defaultCityIdKey = stringPreferencesKey("pref_default_city_id")
     private val animationsEnabledKey = booleanPreferencesKey("pref_animations_enabled")
+    private val disasterEffectsEnabledKey = booleanPreferencesKey("pref_disaster_effects_enabled")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -45,6 +46,7 @@ class LocalMeteoStore(
     private val wpAnimationsEnabledKey = booleanPreferencesKey("wp_animations_enabled")
     private val wpShowInfoKey = booleanPreferencesKey("wp_show_discreet_info")
     private val wpShowAlertsKey = booleanPreferencesKey("wp_show_alerts")
+    private val wpShowDisasterEffectsKey = booleanPreferencesKey("wp_show_disaster_effects")
     private val wpParticleIntensityKey = stringPreferencesKey("wp_particle_intensity")
 
     private val cachePrefix = "weather_cache_"
@@ -68,7 +70,8 @@ class LocalMeteoStore(
             temperatureUnit = tempUnit,
             windSpeedUnit = windUnit,
             defaultCityId = prefs[defaultCityIdKey] ?: City.PAU_ID,
-            animationsEnabled = prefs[animationsEnabledKey] ?: true
+            animationsEnabled = prefs[animationsEnabledKey] ?: true,
+            disasterEffectsEnabled = prefs[disasterEffectsEnabledKey] ?: true
         )
     }
 
@@ -82,6 +85,7 @@ class LocalMeteoStore(
             animationsEnabled = prefs[wpAnimationsEnabledKey] ?: true,
             showDiscreetInfo = prefs[wpShowInfoKey] ?: false,
             showAlerts = prefs[wpShowAlertsKey] ?: true,
+            showDisasterEffects = prefs[wpShowDisasterEffectsKey] ?: true,
             particleIntensity = intensity
         )
     }
@@ -98,6 +102,7 @@ class LocalMeteoStore(
             prefs[windUnitKey] = preferences.windSpeedUnit.name
             prefs[defaultCityIdKey] = preferences.defaultCityId
             prefs[animationsEnabledKey] = preferences.animationsEnabled
+            prefs[disasterEffectsEnabledKey] = preferences.disasterEffectsEnabled
         }
     }
 
@@ -111,6 +116,7 @@ class LocalMeteoStore(
             prefs[wpAnimationsEnabledKey] = preferences.animationsEnabled
             prefs[wpShowInfoKey] = preferences.showDiscreetInfo
             prefs[wpShowAlertsKey] = preferences.showAlerts
+            prefs[wpShowDisasterEffectsKey] = preferences.showDisasterEffects
             prefs[wpParticleIntensityKey] = preferences.particleIntensity.name
         }
     }

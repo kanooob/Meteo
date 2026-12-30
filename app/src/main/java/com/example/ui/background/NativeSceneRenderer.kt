@@ -9,6 +9,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.example.model.AlertPhenomenon
+import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WeatherScene
@@ -113,13 +115,16 @@ class NativeSceneRenderer {
     private val scratchPath = Path()
     private val scratchRect = RectF()
 
+    private val disasterRenderer = DisasterSceneRenderer()
+
     // Cache simple des shaders de ciel pour éviter les allocations par image
     private var cachedScrimHeight = -1f
     private var cachedAppScrimShader: LinearGradient? = null
     private var cachedWallpaperScrimShader: LinearGradient? = null
 
     /**
-     * Rend une frame complète avec crossfade optionnel entre [previousScene] et [activeScene].
+     * Rend une frame complète avec crossfade optionnel entre [previousScene] et [activeScene],
+     * et surimpression indépendante et fluide de l'effet catastrophe ([activeDisaster]).
      */
     fun renderFrame(
         canvas: Canvas,
@@ -130,12 +135,33 @@ class NativeSceneRenderer {
         transitionProgress: Float,
         engine: ParticleEngine,
         particleScale: Float = 1f,
-        forWallpaper: Boolean = false
+        forWallpaper: Boolean = false,
+        activeDisaster: DisasterOverlay? = null,
+        previousDisaster: DisasterOverlay? = null,
+        disasterTransitionProgress: Float = 1f
     ) {
         if (width <= 0f || height <= 0f) return
 
         val clampedProgress = transitionProgress.coerceIn(0f, 1f)
+        val clampedDisasterProgress = disasterTransitionProgress.coerceIn(0f, 1f)
         val clampedScale = particleScale.coerceIn(0.35f, 1.5f)
+
+        // Secousse sismique brève et très discrète lors d'un séisme actif
+        val quakeIntensity = if (activeDisaster?.phenomenon == AlertPhenomenon.EARTHQUAKE) {
+            activeDisaster.intensityFactor * clampedDisasterProgress
+        } else if (previousDisaster?.phenomenon == AlertPhenomenon.EARTHQUAKE && clampedDisasterProgress < 1f) {
+            previousDisaster.intensityFactor * (1f - clampedDisasterProgress)
+        } else {
+            0f
+        }
+        val tremorAmp = if (forWallpaper) 3.5f else 6.0f
+        val tx = engine.tremorOffsetX * tremorAmp * quakeIntensity
+        val ty = engine.tremorOffsetY * tremorAmp * quakeIntensity
+        val needsSave = tx != 0f || ty != 0f
+        if (needsSave) {
+            canvas.save()
+            canvas.translate(tx, ty)
+        }
 
         if (previousScene != null && clampedProgress < 1f) {
             drawScene(
@@ -169,6 +195,36 @@ class NativeSceneRenderer {
                 particleScale = clampedScale,
                 forWallpaper = forWallpaper
             )
+        }
+
+        // Scène combinée catastrophe + météo avec transition en fondu indépendante
+        if (previousDisaster != null && clampedDisasterProgress < 1f) {
+            disasterRenderer.drawOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                overlay = previousDisaster,
+                weatherScene = activeScene,
+                engine = engine,
+                alpha = 1f - clampedDisasterProgress,
+                forWallpaper = forWallpaper
+            )
+        }
+        if (activeDisaster != null) {
+            disasterRenderer.drawOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                overlay = activeDisaster,
+                weatherScene = activeScene,
+                engine = engine,
+                alpha = clampedDisasterProgress,
+                forWallpaper = forWallpaper
+            )
+        }
+
+        if (needsSave) {
+            canvas.restore()
         }
 
         drawReadabilityScrim(canvas, width, height, forWallpaper)

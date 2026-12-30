@@ -46,6 +46,69 @@ data class WeatherScene(
 }
 
 /**
+ * Couche visuelle de catastrophe/vigilance combinée à la scène météo courante.
+ * Permet des fondus indépendants lorsque l'alerte apparaît, change de niveau ou disparaît.
+ */
+data class DisasterOverlay(
+    val phenomenon: AlertPhenomenon,
+    val severity: AlertSeverity
+) {
+    /** Intensité visuelle proportionnelle à la gravité (0.45 -> 1.0), toujours lisible et mesurée. */
+    val intensityFactor: Float
+        get() = when (severity) {
+            AlertSeverity.YELLOW -> 0.45f
+            AlertSeverity.ORANGE -> 0.70f
+            AlertSeverity.RED -> 0.90f
+            AlertSeverity.VIOLET -> 1.0f
+        }
+
+    val transitionKey: String
+        get() = "${phenomenon.name}_${severity.name}"
+
+    companion object {
+        private val SUPPORTED_PHENOMENA: Set<AlertPhenomenon> = setOf(
+            AlertPhenomenon.FLOOD,
+            AlertPhenomenon.FLASH_FLOOD,
+            AlertPhenomenon.COASTAL_FLOOD,
+            AlertPhenomenon.TSUNAMI,
+            AlertPhenomenon.TORNADO,
+            AlertPhenomenon.EARTHQUAKE,
+            AlertPhenomenon.WILDFIRE,
+            AlertPhenomenon.TROPICAL_CYCLONE,
+            AlertPhenomenon.VOLCANO,
+            AlertPhenomenon.SNOW,
+            AlertPhenomenon.ICE,
+            AlertPhenomenon.EXTREME_COLD,
+            AlertPhenomenon.HEAT_WAVE,
+            AlertPhenomenon.DROUGHT,
+            AlertPhenomenon.AVALANCHE,
+            AlertPhenomenon.HIGH_WIND,
+            AlertPhenomenon.STORM,
+            AlertPhenomenon.SEVERE_THUNDERSTORM,
+            AlertPhenomenon.DENSE_FOG,
+            AlertPhenomenon.AIR_QUALITY
+        )
+
+        /**
+         * Sélectionne l'effet catastrophe à afficher à partir des alertes actives triées par gravité.
+         * Retourne null si l'option est désactivée ou si aucune alerte active n'a de rendu visuel.
+         */
+        fun fromAlerts(
+            activeAlerts: List<WeatherAlert>,
+            enabled: Boolean
+        ): DisasterOverlay? {
+            if (!enabled || activeAlerts.isEmpty()) return null
+            val selected = activeAlerts.firstOrNull { it.phenomenon in SUPPORTED_PHENOMENA }
+                ?: return null
+            return DisasterOverlay(
+                phenomenon = selected.phenomenon,
+                severity = selected.severity
+            )
+        }
+    }
+}
+
+/**
  * Calcul pur (testable en JUnit) du moment de la journée et du choix de la scène animée.
  */
 object WeatherSceneSelector {

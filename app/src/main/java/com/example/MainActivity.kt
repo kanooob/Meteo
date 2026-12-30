@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                         onWindUnitChange = viewModel::setWindSpeedUnit,
                         onDefaultCityChange = viewModel::setDefaultCity,
                         onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
+                        onDisasterEffectsEnabledChange = viewModel::setDisasterEffectsEnabled,
                         onDismiss = viewModel::closeSettingsSheet
                     )
                 }

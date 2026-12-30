@@ -452,6 +452,201 @@ object AlertsParsers {
         return AlertUtils.filterAndSort(parsed, nowEpochMillis)
     }
 
+    // --- 5. RELIEFWEB (OCHA) ---
+
+    fun parseReliefWebJson(
+        rawJson: String,
+        city: City,
+        fetchedAtEpochMillis: Long,
+        nowEpochMillis: Long = fetchedAtEpochMillis,
+        maxAgeDays: Long = 30L
+    ): List<WeatherAlert> {
+        val normCityCountry = normalizeCountryAlias(city.country)
+        if (normCityCountry.isEmpty()) return emptyList()
+
+        val root = parseRootMap(rawJson) ?: return emptyList()
+        val dataItems = asListOfMaps(root["data"])
+        val parsed = mutableListOf<WeatherAlert>()
+        val maxAgeMs = maxAgeDays * 24L * 3600_000L
+        val dateDisplayFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.FRANCE)
+            .withZone(java.time.ZoneOffset.UTC)
+
+        for (item in dataItems) {
+            val id = item["id"]?.toString()?.takeIf { it.isNotBlank() } ?: continue
+            val fields = asMap(item["fields"]) ?: continue
+
+            val status = asString(fields["status"])?.lowercase(Locale.ROOT).orEmpty()
+            // Ne garder que les événements encore actifs ou en alerte
+            if (status != "ongoing" && status != "alert") continue
+
+            // Filtrage strict par pays de la ville
+            val primaryCountry = asMap(fields["primary_country"])
+            val countryList = asListOfMaps(fields["country"])
+            val matchedCountryName = findMatchingCountryName(normCityCountry, primaryCountry, countryList)
+                ?: continue
+
+            // Filtrage par date récente (event -> changed -> created)
+            val dateObj = asMap(fields["date"])
+            val eventDateMs = AlertUtils.parseIsoToEpochMillis(asString(dateObj?.get("event")))
+                ?: AlertUtils.parseIsoToEpochMillis(asString(dateObj?.get("changed")))
+                ?: AlertUtils.parseIsoToEpochMillis(asString(dateObj?.get("created")))
+                ?: continue
+
+            if (nowEpochMillis - eventDateMs > maxAgeMs) continue
+            // Considère l'événement actif jusqu'à maxAgeDays après sa dernière date connue
+            val effectiveEndMs = eventDateMs + maxAgeMs
+            if (effectiveEndMs <= nowEpochMillis) continue
+
+            val name = asString(fields["name"])?.takeIf { it.isNotBlank() } ?: continue
+            val description = asString(fields["description"])?.takeIf { it.isNotBlank() }
+                ?.let { stripSimpleHtml(it) }
+                ?.takeIf { it.isNotBlank() }
+
+            val types = asListOfMaps(fields["type"])
+            val primaryType = types.firstOrNull()
+            val typeName = asString(primaryType?.get("name"))
+            val typeCode = asString(primaryType?.get("code"))
+            val phenomenon = mapReliefWebPhenomenon(typeCode, typeName, name)
+
+            val severity = when (status) {
+                "alert" -> AlertSeverity.ORANGE
+                else -> AlertSeverity.YELLOW
+            }
+            val rawLevel = if (status == "alert") "OCHA Alerte" else "OCHA En cours"
+            val formattedEventDate = dateDisplayFmt.format(java.time.Instant.ofEpochMilli(eventDateMs))
+
+            val rawUrl = asString(fields["url_alias"]) ?: asString(fields["url"])
+            val url = rawUrl?.takeIf { AlertUtils.isSafeHttpUrl(it) }
+
+            val summary = "${phenomenon.labelFr} ($rawLevel) • $matchedCountryName • $formattedEventDate"
+
+            parsed.add(
+                WeatherAlert(
+                    id = "rw_$id",
+                    phenomenon = phenomenon,
+                    severity = severity,
+                    title = name.trim(),
+                    summary = summary,
+                    officialDescription = description ?: summary,
+                    area = matchedCountryName,
+                    startsAtEpochMillis = eventDateMs,
+                    endsAtEpochMillis = effectiveEndMs,
+                    source = AlertSource.RELIEFWEB,
+                    sourceUrl = url,
+                    fetchedAtEpochMillis = fetchedAtEpochMillis,
+                    rawLevelLabel = rawLevel
+                )
+            )
+        }
+
+        return AlertUtils.filterAndSort(parsed, nowEpochMillis)
+    }
+
+    private fun mapReliefWebPhenomenon(code: String?, typeName: String?, title: String?): AlertPhenomenon {
+        return when (code?.uppercase(Locale.ROOT)) {
+            "FL" -> AlertPhenomenon.FLOOD
+            "FF" -> AlertPhenomenon.FLASH_FLOOD
+            "TC" -> AlertPhenomenon.TROPICAL_CYCLONE
+            "ST", "SS" -> AlertPhenomenon.STORM
+            "EQ" -> AlertPhenomenon.EARTHQUAKE
+            "TS" -> AlertPhenomenon.TSUNAMI
+            "VO" -> AlertPhenomenon.VOLCANO
+            "DR" -> AlertPhenomenon.DROUGHT
+            "WF", "FR" -> AlertPhenomenon.WILDFIRE
+            "CW" -> AlertPhenomenon.EXTREME_COLD
+            "HT" -> AlertPhenomenon.HEAT_WAVE
+            "AV" -> AlertPhenomenon.AVALANCHE
+            else -> mapPhenomenonFromText(typeName, title, null)
+        }
+    }
+
+    private fun findMatchingCountryName(
+        normalizedTargetCountry: String,
+        primaryCountry: Map<String, Any?>?,
+        countries: List<Map<String, Any?>>
+    ): String? {
+        val candidates = buildList {
+            if (primaryCountry != null) add(primaryCountry)
+            addAll(countries)
+        }
+        for (entry in candidates) {
+            val rawName = asString(entry["name"]) ?: continue
+            val normEntry = normalizeCountryAlias(rawName)
+            if (normEntry.isNotEmpty() && (
+                    normEntry == normalizedTargetCountry ||
+                        normEntry.contains(normalizedTargetCountry) ||
+                        normalizedTargetCountry.contains(normEntry)
+                    )
+            ) {
+                return rawName.trim()
+            }
+        }
+        return null
+    }
+
+    fun normalizeCountryAlias(rawCountry: String?): String {
+        val norm = AlertUtils.normalizeText(rawCountry)
+        if (norm.isEmpty()) return ""
+        return COUNTRY_ALIASES_FR_TO_EN[norm] ?: norm
+    }
+
+    private fun stripSimpleHtml(text: String): String {
+        return text
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n\n")
+            .replace(Regex("<[^>]+>"), "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+
+    private val COUNTRY_ALIASES_FR_TO_EN: Map<String, String> = mapOf(
+        "france" to "france",
+        "espagne" to "spain", "spain" to "spain",
+        "italie" to "italy", "italy" to "italy",
+        "allemagne" to "germany", "germany" to "germany",
+        "belgique" to "belgium", "belgium" to "belgium",
+        "suisse" to "switzerland", "switzerland" to "switzerland",
+        "portugal" to "portugal",
+        "royaume uni" to "united kingdom", "uk" to "united kingdom",
+        "irlande" to "ireland", "ireland" to "ireland",
+        "pays bas" to "netherlands", "netherlands" to "netherlands",
+        "etats unis" to "united states of america", "united states" to "united states of america", "usa" to "united states of america",
+        "canada" to "canada",
+        "mexique" to "mexico", "mexico" to "mexico",
+        "bresil" to "brazil", "brazil" to "brazil",
+        "argentine" to "argentina", "argentina" to "argentina",
+        "chili" to "chile", "chile" to "chile",
+        "japon" to "japan", "japan" to "japan",
+        "chine" to "china", "china" to "china",
+        "inde" to "india", "india" to "india",
+        "indonesie" to "indonesia", "indonesia" to "indonesia",
+        "philippines" to "philippines",
+        "australie" to "australia", "australia" to "australia",
+        "nouvelle zelande" to "new zealand", "new zealand" to "new zealand",
+        "maroc" to "morocco", "morocco" to "morocco",
+        "algerie" to "algeria", "algeria" to "algeria",
+        "tunisie" to "tunisia", "tunisia" to "tunisia",
+        "turquie" to "turkiye", "turkey" to "turkiye", "turkiye" to "turkiye",
+        "grece" to "greece", "greece" to "greece",
+        "pologne" to "poland", "poland" to "poland",
+        "norvege" to "norway", "norway" to "norway",
+        "suede" to "sweden", "sweden" to "sweden",
+        "finlande" to "finland", "finland" to "finland",
+        "autriche" to "austria", "austria" to "austria",
+        "haiti" to "haiti",
+        "pakistan" to "pakistan",
+        "bangladesh" to "bangladesh",
+        "vietnam" to "viet nam", "viet nam" to "viet nam",
+        "thailande" to "thailand", "thailand" to "thailand",
+        "kenya" to "kenya",
+        "afrique du sud" to "south africa", "south africa" to "south africa"
+    )
+
     // --- Mapping générique de phénomènes ---
 
     fun mapPhenomenonFromText(primary: String?, secondary: String?, tertiary: String?): AlertPhenomenon {

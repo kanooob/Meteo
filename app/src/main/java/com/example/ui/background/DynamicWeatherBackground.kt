@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.model.DisasterOverlay
 import com.example.model.WeatherScene
 
 /**
@@ -30,6 +31,7 @@ import com.example.model.WeatherScene
 fun DynamicWeatherBackground(
     scene: WeatherScene,
     animationsEnabled: Boolean,
+    disasterOverlay: DisasterOverlay? = null,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -41,7 +43,12 @@ fun DynamicWeatherBackground(
     var activeScene by remember { mutableStateOf(scene) }
     val transitionProgress = remember { Animatable(1f) }
 
-    // Fondu enchaîné fluide (1,5 s) à chaque changement de scène
+    // Transition indépendante pour la couche catastrophe (apparition, changement de niveau, disparition)
+    var previousDisaster by remember { mutableStateOf<DisasterOverlay?>(null) }
+    var activeDisaster by remember { mutableStateOf(disasterOverlay) }
+    val disasterTransitionProgress = remember { Animatable(if (disasterOverlay != null) 1f else 0f) }
+
+    // Fondu enchaîné fluide (1,5 s) à chaque changement de scène météo
     LaunchedEffect(scene.transitionKey) {
         if (scene.transitionKey != activeScene.transitionKey) {
             previousScene = activeScene
@@ -58,6 +65,26 @@ fun DynamicWeatherBackground(
             previousScene = null
         } else {
             activeScene = scene
+        }
+    }
+
+    // Fondu enchaîné fluide (1,5 s) quand une alerte apparaît, change de niveau ou disparaît
+    LaunchedEffect(disasterOverlay?.transitionKey) {
+        if (disasterOverlay?.transitionKey != activeDisaster?.transitionKey) {
+            previousDisaster = activeDisaster
+            activeDisaster = disasterOverlay
+            if (animationsEnabled) {
+                disasterTransitionProgress.snapTo(0f)
+                disasterTransitionProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing)
+                )
+            } else {
+                disasterTransitionProgress.snapTo(1f)
+            }
+            previousDisaster = null
+        } else {
+            activeDisaster = disasterOverlay
         }
     }
 
@@ -96,7 +123,10 @@ fun DynamicWeatherBackground(
                     transitionProgress = transitionProgress.value,
                     engine = engine,
                     particleScale = 1f,
-                    forWallpaper = false
+                    forWallpaper = false,
+                    activeDisaster = activeDisaster,
+                    previousDisaster = previousDisaster,
+                    disasterTransitionProgress = disasterTransitionProgress.value
                 )
             }
         }

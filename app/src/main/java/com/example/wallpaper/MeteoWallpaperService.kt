@@ -15,6 +15,7 @@ import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
 import com.example.model.City
 import com.example.model.CityAlertsCache
+import com.example.model.DisasterOverlay
 import com.example.model.SceneKind
 import com.example.model.TemperatureUnit
 import com.example.model.TimeOfDay
@@ -78,6 +79,9 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeScene = defaultScene()
         private var previousScene: WeatherScene? = null
         private var transitionProgress = 1f
+        private var activeDisaster: DisasterOverlay? = null
+        private var previousDisaster: DisasterOverlay? = null
+        private var disasterTransitionProgress = 1f
         private var activeCityName = City.DEFAULT_PAU.name
         private var activeSnapshot: WeatherSnapshot? = null
         private var activeAlertsCache: CityAlertsCache? = null
@@ -147,7 +151,8 @@ class MeteoWallpaperService : WallpaperService() {
                         wallpaperPrefs = state.wallpaperPrefs
                         tempUnit = state.tempUnit
 
-                        val newScene = state.snapshot?.currentScene(System.currentTimeMillis()) ?: defaultScene()
+                        val now = System.currentTimeMillis()
+                        val newScene = state.snapshot?.currentScene(now) ?: defaultScene()
                         if (newScene.transitionKey != activeScene.transitionKey) {
                             if (previousSnapshot != null && shouldAnimate()) {
                                 previousScene = activeScene
@@ -159,8 +164,23 @@ class MeteoWallpaperService : WallpaperService() {
                         }
                         activeScene = newScene
 
+                        val activeAlertsNow = state.alertsCache?.activeAlerts(now).orEmpty()
+                        val newDisaster = DisasterOverlay.fromAlerts(
+                            activeAlerts = activeAlertsNow,
+                            enabled = state.wallpaperPrefs.showDisasterEffects
+                        )
+                        if (newDisaster?.transitionKey != activeDisaster?.transitionKey) {
+                            if (shouldAnimate()) {
+                                previousDisaster = activeDisaster
+                                disasterTransitionProgress = 0f
+                            } else {
+                                previousDisaster = null
+                                disasterTransitionProgress = 1f
+                            }
+                        }
+                        activeDisaster = newDisaster
+
                         // Si aucun cache pour la ville ou cache trop vieux (> 30 min), déclenche WorkManager
-                        val now = System.currentTimeMillis()
                         val snapshotAge = state.snapshot?.let { now - it.fetchedAtEpochMillis } ?: Long.MAX_VALUE
                         if (snapshotAge > WallpaperWeatherWorker.FRESH_CACHE_MAX_AGE_MS && !isPreview) {
                             WallpaperWeatherWorker.triggerImmediateIfStale(this@MeteoWallpaperService)
@@ -225,6 +245,12 @@ class MeteoWallpaperService : WallpaperService() {
                         previousScene = null
                     }
                 }
+                if (disasterTransitionProgress < 1f) {
+                    disasterTransitionProgress = (disasterTransitionProgress + dt / CROSSFADE_DURATION_SECONDS).coerceAtMost(1f)
+                    if (disasterTransitionProgress >= 1f) {
+                        previousDisaster = null
+                    }
+                }
             }
             lastFrameNanos = frameTimeNanos
             drawSingleFrame()
@@ -273,7 +299,7 @@ class MeteoWallpaperService : WallpaperService() {
                     val w = if (surfaceWidth > 0) surfaceWidth.toFloat() else canvas.width.toFloat()
                     val h = if (surfaceHeight > 0) surfaceHeight.toFloat() else canvas.height.toFloat()
 
-                    // Dessine la scène via le moteur partagé unique
+                    // Dessine la scène combinée (météo + catastrophe) via le moteur partagé unique
                     sceneRenderer.renderFrame(
                         canvas = canvas,
                         width = w,
@@ -283,7 +309,10 @@ class MeteoWallpaperService : WallpaperService() {
                         transitionProgress = transitionProgress,
                         engine = particleEngine,
                         particleScale = wallpaperPrefs.particleIntensity.scale,
-                        forWallpaper = true
+                        forWallpaper = true,
+                        activeDisaster = activeDisaster,
+                        previousDisaster = previousDisaster,
+                        disasterTransitionProgress = disasterTransitionProgress
                     )
 
                     // Infos discrètes optionnelles (température + condition)

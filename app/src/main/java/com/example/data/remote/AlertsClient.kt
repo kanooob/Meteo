@@ -114,10 +114,36 @@ class AlertsClient {
             } ?: SourceResult(AlertSource.USGS, AlertSourceOutcome.UNREACHABLE, emptyList())
         }
 
+        val reliefWebDeferred = async(Dispatchers.IO) {
+            val countryQuery = AlertsParsers.normalizeCountryAlias(city.country)
+            if (countryQuery.isEmpty()) {
+                SourceResult(AlertSource.RELIEFWEB, AlertSourceOutcome.SKIPPED_OUT_OF_AREA, emptyList())
+            } else {
+                val encodedCountry = java.net.URLEncoder.encode(countryQuery, "UTF-8")
+                // Note : depuis nov. 2025, ReliefWeb API v2 exige un paramètre `appname` pré-approuvé.
+                // Si l'API renvoie 400/403, fetchJson retourne null -> statut UNREACHABLE honnête.
+                val url = "https://api.reliefweb.int/v2/disasters" +
+                    "?appname=meteo-android-app&profile=list&preset=latest&limit=20" +
+                    "&filter[field]=country.name&filter[value]=$encodedCountry" +
+                    "&fields[include][]=status&fields[include][]=description" +
+                    "&fields[include][]=type&fields[include][]=country" +
+                    "&fields[include][]=primary_country&fields[include][]=date&fields[include][]=url_alias"
+                fetchJson(url)?.let { json ->
+                    val alerts = AlertsParsers.parseReliefWebJson(json, city, nowEpochMillis, nowEpochMillis)
+                    SourceResult(
+                        source = AlertSource.RELIEFWEB,
+                        outcome = if (alerts.isEmpty()) AlertSourceOutcome.EMPTY else AlertSourceOutcome.OK,
+                        alerts = alerts
+                    )
+                } ?: SourceResult(AlertSource.RELIEFWEB, AlertSourceOutcome.UNREACHABLE, emptyList())
+            }
+        }
+
         val results = listOf(
             meteoAlarmDeferred.await(),
             nwsDeferred.await(),
             gdacsDeferred.await(),
+            reliefWebDeferred.await(),
             usgsDeferred.await()
         )
 

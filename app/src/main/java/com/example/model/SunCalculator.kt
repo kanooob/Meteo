@@ -160,15 +160,39 @@ object SunCalculator {
             else -> null
         }
 
+        // Si le cache ne contient plus exactement la date du jour (ex. hors ligne prolongé),
+        // réaligne les heures solaires sur la date locale courante pour éviter un faux « nuit en plein midi ».
+        val alignToToday = todayIndex == null && todayForecast != null
+        val sunriseIso = if (alignToToday) {
+            alignIsoToDate(todayForecast.sunriseIso, cityZone, todayDate)
+        } else {
+            todayForecast?.sunriseIso
+        }
+        val sunsetIso = if (alignToToday) {
+            alignIsoToDate(todayForecast.sunsetIso, cityZone, todayDate)
+        } else {
+            todayForecast?.sunsetIso
+        }
+        val tomorrowSunriseIso = if (alignToToday) {
+            alignIsoToDate(tomorrowForecast?.sunriseIso ?: todayForecast.sunriseIso, cityZone, todayDate.plusDays(1))
+        } else {
+            tomorrowForecast?.sunriseIso
+        }
+
         return computeStatusForDay(
             cityNow = cityLocalNow,
             cityZone = cityZone,
-            sunriseIso = todayForecast?.sunriseIso,
-            sunsetIso = todayForecast?.sunsetIso,
-            tomorrowSunriseIso = tomorrowForecast?.sunriseIso,
+            sunriseIso = sunriseIso,
+            sunsetIso = sunsetIso,
+            tomorrowSunriseIso = tomorrowSunriseIso,
             fallbackIsDay = snapshot.current.isDay,
             deviceZoneId = deviceZoneId
         )
+    }
+
+    private fun alignIsoToDate(iso: String?, cityZone: ZoneId, targetDate: LocalDate): String? {
+        val parsed = parseIsoInZone(iso, cityZone) ?: return iso
+        return parsed.toLocalTime().atDate(targetDate).atZone(cityZone).toOffsetDateTime().toString()
     }
 
     /**

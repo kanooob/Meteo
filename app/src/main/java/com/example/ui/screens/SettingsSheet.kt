@@ -67,6 +67,7 @@ fun SettingsSheet(
     onWindUnitChange: (WindSpeedUnit) -> Unit,
     onDefaultCityChange: (String) -> Unit,
     onAnimationsEnabledChange: (Boolean) -> Unit,
+    onDisasterEffectsEnabledChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -196,6 +197,38 @@ fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            // Effets catastrophe combinés dans la scène animée (bandeau conservé si désactivé)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.setting_disaster_effects),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = stringResource(R.string.setting_disaster_effects_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = preferences.disasterEffectsEnabled,
+                    onCheckedChange = onDisasterEffectsEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("disaster_effects_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -309,7 +342,7 @@ fun SettingsSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Sources : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, USGS (sans clé API, sans télémétrie) • Licence MIT",
+                text = "Sources : Open-Meteo • Alertes : MeteoAlarm, NWS, GDACS, ReliefWeb, USGS (sans clé API, sans télémétrie) • Licence MIT",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextTertiaryWhite
             )

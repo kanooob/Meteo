@@ -381,6 +381,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         updatePreferences { it.copy(animationsEnabled = enabled) }
     }
 
+    fun setDisasterEffectsEnabled(enabled: Boolean) {
+        updatePreferences { it.copy(disasterEffectsEnabled = enabled) }
+    }
+
     fun openAlertDetail(alert: WeatherAlert) {
         _uiState.update { it.copy(selectedAlertForDetail = alert) }
     }

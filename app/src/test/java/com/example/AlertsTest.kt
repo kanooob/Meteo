@@ -6,8 +6,10 @@ import com.example.model.AlertSeverity
 import com.example.model.AlertSource
 import com.example.model.AlertUtils
 import com.example.model.City
+import com.example.model.DisasterOverlay
 import com.example.model.WeatherAlert
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -296,5 +298,115 @@ class AlertsTest {
 
         val sorted = AlertUtils.filterAndSort(listOf(yellowEarly, redLate, expired, violet, redEarly), nowMs)
         assertEquals(listOf("v1", "r1", "r2", "y1"), sorted.map { it.id })
+    }
+
+    @Test
+    fun `parsing ReliefWeb filtre par pays, statut actif et date recente`() {
+        val sampleJson = """
+            {
+              "data": [
+                {
+                  "id": "51901",
+                  "fields": {
+                    "name": "Japan: Floods - Jun 2026",
+                    "status": "alert",
+                    "description": "<p>Heavy monsoon rainfall caused local flooding.</p>",
+                    "url_alias": "https://reliefweb.int/disaster/fl-2026-000101-jpn",
+                    "date": {
+                      "event": "2026-06-12T00:00:00+00:00"
+                    },
+                    "primary_country": {"name": "Japan", "iso3": "JPN"},
+                    "country": [{"name": "Japan", "iso3": "JPN"}],
+                    "type": [{"name": "Flood", "code": "FL"}]
+                  }
+                },
+                {
+                  "id": "51902",
+                  "fields": {
+                    "name": "Japan: Old Flood - Jan 2026",
+                    "status": "ongoing",
+                    "date": {"event": "2026-01-10T00:00:00+00:00"},
+                    "primary_country": {"name": "Japan", "iso3": "JPN"},
+                    "type": [{"name": "Flood", "code": "FL"}]
+                  }
+                },
+                {
+                  "id": "51903",
+                  "fields": {
+                    "name": "Japan: Past Cyclone",
+                    "status": "past",
+                    "date": {"event": "2026-06-14T00:00:00+00:00"},
+                    "primary_country": {"name": "Japan", "iso3": "JPN"},
+                    "type": [{"name": "Tropical Cyclone", "code": "TC"}]
+                  }
+                },
+                {
+                  "id": "51904",
+                  "fields": {
+                    "name": "Brazil: Floods - Jun 2026",
+                    "status": "alert",
+                    "date": {"event": "2026-06-14T00:00:00+00:00"},
+                    "primary_country": {"name": "Brazil", "iso3": "BRA"},
+                    "type": [{"name": "Flood", "code": "FL"}]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        // Vérifie aussi l'alias français « Japon » -> « Japan »
+        val tokyoFr = tokyo.copy(country = "Japon")
+        val alerts = AlertsParsers.parseReliefWebJson(sampleJson, tokyoFr, nowMs, nowMs)
+        assertEquals(1, alerts.size)
+        val alert = alerts.first()
+        assertEquals(AlertSource.RELIEFWEB, alert.source)
+        assertEquals(AlertPhenomenon.FLOOD, alert.phenomenon)
+        assertEquals(AlertSeverity.ORANGE, alert.severity)
+        assertTrue(alert.summary.contains("12/06/2026"))
+        assertEquals("Heavy monsoon rainfall caused local flooding.", alert.officialDescription)
+
+        // Déduplication avec une alerte GDACS du même pays et phénomène
+        val gdacsFlood = WeatherAlert(
+            id = "gdacs_FL_99",
+            phenomenon = AlertPhenomenon.FLOOD,
+            severity = AlertSeverity.RED,
+            title = "Flood in Japan",
+            summary = "Inondation (GDACS Rouge)",
+            area = "Japan",
+            startsAtEpochMillis = Instant.parse("2026-06-13T00:00:00Z").toEpochMilli(),
+            endsAtEpochMillis = nowMs + 86_400_000L,
+            source = AlertSource.GDACS,
+            fetchedAtEpochMillis = nowMs
+        )
+        val merged = AlertUtils.filterAndSort(alerts + gdacsFlood, nowMs)
+        assertEquals(1, merged.size)
+        assertEquals(AlertSeverity.RED, merged.first().severity)
+        assertTrue(merged.first().allSourcesLabel().contains("ReliefWeb"))
+        assertTrue(merged.first().allSourcesLabel().contains("GDACS"))
+    }
+
+    @Test
+    fun `selection DisasterOverlay respecte le reglage et la gravite`() {
+        val floodYellow = WeatherAlert(
+            id = "f1",
+            phenomenon = AlertPhenomenon.FLOOD,
+            severity = AlertSeverity.YELLOW,
+            title = "Crues",
+            summary = "Inondation jaune",
+            area = "Pau",
+            startsAtEpochMillis = nowMs - 3600_000L,
+            endsAtEpochMillis = nowMs + 3600_000L,
+            source = AlertSource.METEO_ALARM,
+            fetchedAtEpochMillis = nowMs
+        )
+        val quakeRed = floodYellow.copy(id = "q1", phenomenon = AlertPhenomenon.EARTHQUAKE, severity = AlertSeverity.RED)
+
+        assertNull(DisasterOverlay.fromAlerts(listOf(quakeRed, floodYellow), enabled = false))
+        assertNull(DisasterOverlay.fromAlerts(emptyList(), enabled = true))
+
+        val yellowOverlay = DisasterOverlay.fromAlerts(listOf(floodYellow), enabled = true)
+        val redOverlay = DisasterOverlay.fromAlerts(listOf(quakeRed, floodYellow), enabled = true)
+        assertEquals(AlertPhenomenon.EARTHQUAKE, redOverlay?.phenomenon)
+        assertTrue((redOverlay?.intensityFactor ?: 0f) > (yellowOverlay?.intensityFactor ?: 1f))
     }
 }

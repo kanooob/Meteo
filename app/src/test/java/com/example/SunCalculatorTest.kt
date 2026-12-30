@@ -134,4 +134,63 @@ class SunCalculatorTest {
         val zone = SunCalculator.resolveZoneId(timezone = "auto", utcOffsetSeconds = 9 * 3600)
         assertEquals("19:00", SunCalculator.formatHourInZone("2026-06-15T10:00:00Z", zone))
     }
+
+    @Test
+    fun `cache hors ligne de la veille reste coherent en plein midi`() {
+        val yesterdaySnap = buildSnapshot(
+            timezone = "Europe/Paris",
+            daily = listOf(
+                DailyForecast("2026-06-14", 0, 24.0, 13.0, "2026-06-14T06:15", "2026-06-14T21:45", 7.0, 0, 10.0)
+            )
+        )
+        // Ouverture le lendemain à 12:00 Paris (10:00 UTC)
+        val noonNextDayMs = Instant.parse("2026-06-15T10:00:00Z").toEpochMilli()
+        val status = SunCalculator.computeStatus(yesterdaySnap, noonNextDayMs, ZoneId.of("Europe/Paris"))
+        assertEquals(SunPhase.DAYLIGHT, status.phase)
+        assertEquals(TimeOfDay.DAY, status.timeOfDay)
+        assertEquals("06:15", status.sunriseLabel)
+        assertEquals("21:45", status.sunsetLabel)
+    }
+
+    @Test
+    fun `crepuscule apres le coucher et changement de date Honolulu vs Sydney`() {
+        val parisSnap = buildSnapshot(
+            timezone = "Europe/Paris",
+            daily = listOf(
+                DailyForecast("2026-06-15", 0, 25.0, 14.0, "2026-06-15T06:15", "2026-06-15T21:45", 8.0, 0, 10.0),
+                DailyForecast("2026-06-16", 0, 25.0, 14.0, "2026-06-16T06:14", "2026-06-16T21:46", 8.0, 0, 10.0)
+            )
+        )
+        // 22:00 Paris (20:00 UTC) = 15 min après le coucher -> crépuscule mais phase AFTER_SUNSET
+        val duskMs = Instant.parse("2026-06-15T20:00:00Z").toEpochMilli()
+        val duskStatus = SunCalculator.computeStatus(parisSnap, duskMs, ZoneId.of("Europe/Paris"))
+        assertEquals(SunPhase.AFTER_SUNSET, duskStatus.phase)
+        assertEquals(TimeOfDay.DUSK, duskStatus.timeOfDay)
+        assertEquals("06:14", duskStatus.nextSunriseLabel)
+
+        // Honolulu (UTC-10) -> 10:00 local; Sydney (UTC+10) -> 06:00 le lendemain (2026-06-16)
+        val honoluluSnap = buildSnapshot(
+            timezone = "Pacific/Honolulu",
+            daily = listOf(
+                DailyForecast("2026-06-15", 0, 29.0, 23.0, "2026-06-15T05:50", "2026-06-15T19:15", 10.0, 10, 18.0)
+            )
+        )
+        val sydneySnap = buildSnapshot(
+            timezone = "Australia/Sydney",
+            daily = listOf(
+                DailyForecast("2026-06-15", 0, 18.0, 9.0, "2026-06-15T06:58", "2026-06-15T16:53", 3.0, 20, 14.0),
+                DailyForecast("2026-06-16", 0, 17.0, 8.0, "2026-06-16T06:59", "2026-06-16T16:53", 3.0, 10, 12.0)
+            )
+        )
+        val honoluluStatus = SunCalculator.computeStatus(honoluluSnap, duskMs, ZoneId.of("Europe/Paris"))
+        assertEquals("10:00", honoluluStatus.cityLocalTimeLabel)
+        assertEquals(SunPhase.DAYLIGHT, honoluluStatus.phase)
+        assertEquals("UTC-10", honoluluStatus.timezoneOffsetLabel)
+
+        val sydneyStatus = SunCalculator.computeStatus(sydneySnap, duskMs, ZoneId.of("Europe/Paris"))
+        assertEquals("06:00", sydneyStatus.cityLocalTimeLabel)
+        assertEquals(SunPhase.BEFORE_SUNRISE, sydneyStatus.phase)
+        assertEquals("06:59", sydneyStatus.nextSunriseLabel)
+        assertEquals("UTC+10", sydneyStatus.timezoneOffsetLabel)
+    }
 }

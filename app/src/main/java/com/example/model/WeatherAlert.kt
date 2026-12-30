@@ -89,6 +89,7 @@ enum class AlertSource(val displayName: String, val shortName: String) {
     METEO_ALARM("MeteoAlarm (EUMETNET)", "MeteoAlarm"),
     NWS("National Weather Service (USA)", "NWS"),
     GDACS("GDACS (ONU / CE)", "GDACS"),
+    RELIEFWEB("ReliefWeb (OCHA)", "ReliefWeb"),
     USGS("USGS Earthquakes", "USGS")
 }
 
@@ -332,6 +333,18 @@ object AlertUtils {
             if (dist <= maxDistKm && timeDiffMs <= maxTimeDiffMs) return true
         }
 
+        // Déduplication inter-sources spécifique ReliefWeb (niveau pays, sans coordonnées précises)
+        if (a.source == AlertSource.RELIEFWEB || b.source == AlertSource.RELIEFWEB) {
+            val startDiffMs = kotlin.math.abs(a.startsAtEpochMillis - b.startsAtEpochMillis)
+            val areaA = normalizeText(a.area)
+            val areaB = normalizeText(b.area)
+            val countryMatch = areaA.isNotEmpty() && areaB.isNotEmpty() &&
+                (areaA == areaB || areaA.contains(areaB) || areaB.contains(areaA))
+            if (countryMatch && (timesOverlap(a, b) || startDiffMs <= 7L * 24L * 3600_000L)) {
+                return true
+            }
+        }
+
         // Chevauchement temporel inter-sources et zone/titre très similaires
         val timeOverlap = timesOverlap(a, b)
         if (!timeOverlap) return false
@@ -349,6 +362,7 @@ object AlertUtils {
         if (a == b) return true
         val pair = setOf(a, b)
         return pair == setOf(AlertPhenomenon.FLOOD, AlertPhenomenon.FLASH_FLOOD) ||
+            pair == setOf(AlertPhenomenon.FLOOD, AlertPhenomenon.COASTAL_FLOOD) ||
             pair == setOf(AlertPhenomenon.STORM, AlertPhenomenon.HIGH_WIND) ||
             pair == setOf(AlertPhenomenon.SNOW, AlertPhenomenon.ICE)
     }
