@@ -47,15 +47,19 @@ import com.example.ui.theme.TempWarm
 import com.example.ui.theme.TextSecondaryWhite
 import com.example.ui.theme.TextTertiaryWhite
 
+import androidx.compose.ui.platform.testTag
+
 @Composable
 fun HourlyForecastCard(
     hourly: List<HourlyForecast>,
     tempUnit: TemperatureUnit,
+    onCardClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     GlassCard(
-        modifier = modifier,
-        contentPadding = 0.dp
+        modifier = modifier.testTag("card_hourly_forecast"),
+        contentPadding = 0.dp,
+        onClick = onCardClick
     ) {
         SectionHeader(
             icon = Icons.Rounded.Schedule,
@@ -128,6 +132,7 @@ fun DailyForecastCard(
     daily: List<DailyForecast>,
     currentTempC: Double,
     tempUnit: TemperatureUnit,
+    onCardClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (daily.isEmpty()) return
@@ -135,7 +140,10 @@ fun DailyForecastCard(
     val globalMin = daily.minOf { it.tempMinC }
     val globalMax = daily.maxOf { it.tempMaxC }.coerceAtLeast(globalMin + 1.0)
 
-    GlassCard(modifier = modifier) {
+    GlassCard(
+        modifier = modifier.testTag("card_daily_forecast"),
+        onClick = onCardClick
+    ) {
         SectionHeader(
             icon = Icons.Rounded.CalendarMonth,
             title = stringResource(R.string.section_daily),

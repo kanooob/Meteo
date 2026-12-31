@@ -25,18 +25,35 @@ fun GlassCard(
     cornerRadius: Dp = 24.dp,
     containerColor: Color = GlassWhiteSurface,
     contentPadding: Dp = 18.dp,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        border = BorderStroke(1.dp, GlassWhiteBorder),
-        contentColor = Color.White
-    ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content
-        )
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = BorderStroke(1.dp, GlassWhiteBorder),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = BorderStroke(1.dp, GlassWhiteBorder),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content
+            )
+        }
     }
 }

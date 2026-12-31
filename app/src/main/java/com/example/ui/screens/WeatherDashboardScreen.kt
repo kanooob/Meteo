@@ -62,12 +62,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AirQualityStatus
 import com.example.model.AlertPhenomenon
 import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.CityWeatherState
 import com.example.model.DemoAlertFactory
 import com.example.model.DisasterOverlay
+import com.example.model.MetricDetailType
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
@@ -110,6 +112,7 @@ fun WeatherDashboardScreen(
     onSettingsClick: () -> Unit,
     onDismissBanner: () -> Unit,
     onAlertClick: (WeatherAlert) -> Unit,
+    onMetricClick: (MetricDetailType) -> Unit = {},
     onDisableDemo: () -> Unit = {}
 ) {
     // Horloge légère (1 tick/min + mise à jour immédiate au retour au premier plan) pour expirer les alertes et synchroniser lever/coucher
@@ -147,22 +150,33 @@ fun WeatherDashboardScreen(
         realAlerts,
         uiState.preferences.demoWeatherVariant,
         uiState.preferences.demoPhenomena,
+        uiState.preferences.demoMoonPhase,
         nowEpochMillis / 60_000L
     ) {
         val realTimeOfDay = activeSnapshot?.currentTimeOfDay(nowEpochMillis) ?: TimeOfDay.DAY
+        val zone = activeSnapshot?.let {
+            com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+        } ?: java.time.ZoneId.systemDefault()
+        val resolvedMoon = com.example.model.MoonCalculator.resolve(
+            demoPhase = uiState.preferences.demoMoonPhase,
+            epochMillis = nowEpochMillis,
+            latitude = uiState.activeCity.latitude,
+            zoneId = zone
+        )
         val demoVariant = uiState.preferences.demoWeatherVariant
         when {
             demoVariant != null -> demoVariant.toDemoScene(
                 fallbackTimeOfDay = realTimeOfDay,
                 extraPhenomena = uiState.preferences.demoPhenomena
-            )
+            ).copy(moonInfo = resolvedMoon)
             activeSnapshot != null -> {
                 val realScene = activeSnapshot.currentScene(
                     nowEpochMillis = nowEpochMillis,
                     latitude = uiState.activeCity.latitude,
                     longitude = uiState.activeCity.longitude,
                     hasWildfireOrSmokeAlert = hasWildfireOrSmoke,
-                    activeAlerts = realAlerts
+                    activeAlerts = realAlerts,
+                    demoMoonPhase = uiState.preferences.demoMoonPhase
                 )
                 if (uiState.preferences.demoPhenomena.isNotEmpty()) {
                     realScene.copy(phenomena = realScene.phenomena + uiState.preferences.demoPhenomena)
@@ -177,7 +191,8 @@ fun WeatherDashboardScreen(
                 windSpeedKmh = 8.0,
                 windDirectionDeg = 0.0,
                 cloudCoverage = 0.1f,
-                phenomena = uiState.preferences.demoPhenomena
+                phenomena = uiState.preferences.demoPhenomena,
+                moonInfo = resolvedMoon
             )
         }
     }
@@ -187,6 +202,39 @@ fun WeatherDashboardScreen(
     val windAlertFloor = remember(activeAlerts) {
         com.example.model.SceneWindResolver.floorFromAlerts(activeAlerts)
     }
+    val nightHoldResult = remember(
+        activeScene,
+        uiState.wallpaperPreferences,
+        activeSnapshot,
+        activeAlerts,
+        nowEpochMillis / 15_000L
+    ) {
+        if (!uiState.wallpaperPreferences.applyNightHoldToApp) {
+            null
+        } else {
+            val zone = activeSnapshot?.let {
+                com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+            } ?: java.time.ZoneId.systemDefault()
+            com.example.model.NightHoldResolver.resolve(
+                realScene = activeScene,
+                prefs = uiState.wallpaperPreferences,
+                epochMillis = nowEpochMillis,
+                zoneId = zone,
+                activeAlerts = activeAlerts
+            )
+        }
+    }
+    val backgroundScene = if (nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress <= 0f) {
+        nightHoldResult.nightScene ?: activeScene
+    } else {
+        activeScene
+    }
+    val blendPrevScene = if (nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress in 0.001f..0.999f) {
+        nightHoldResult.nightScene
+    } else {
+        null
+    }
+    val blendProgress = if (blendPrevScene != null) nightHoldResult?.fadeToRealProgress else null
 
     val pagerState = rememberPagerState(
         initialPage = uiState.selectedCityIndex.coerceIn(0, (uiState.cities.size - 1).coerceAtLeast(0)),
@@ -211,10 +259,12 @@ fun WeatherDashboardScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         // Fond dynamique animé plein écran derrière tout le contenu (scène combinée météo + catastrophe)
         DynamicWeatherBackground(
-            scene = activeScene,
+            scene = backgroundScene,
             animationsEnabled = uiState.effectiveAnimationsEnabled,
             disasterOverlay = activeDisaster,
-            windAlertFloor = windAlertFloor
+            windAlertFloor = windAlertFloor,
+            blendPreviousScene = blendPrevScene,
+            blendProgress = blendProgress
         )
 
         Column(
@@ -303,7 +353,9 @@ fun WeatherDashboardScreen(
                         windUnit = uiState.preferences.windSpeedUnit,
                         nowEpochMillis = nowEpochMillis,
                         demoVariant = uiState.preferences.demoWeatherVariant,
-                        onRetry = { onRetryCity(city) }
+                        demoMoonPhase = uiState.preferences.demoMoonPhase,
+                        onRetry = { onRetryCity(city) },
+                        onMetricClick = onMetricClick
                     )
                 }
             }
@@ -414,9 +466,19 @@ private fun CityWeatherPage(
     windUnit: WindSpeedUnit,
     nowEpochMillis: Long,
     demoVariant: WeatherVariant?,
-    onRetry: () -> Unit
+    demoMoonPhase: com.example.model.MoonPhase?,
+    onRetry: () -> Unit,
+    onMetricClick: (MetricDetailType) -> Unit
 ) {
     val snapshot = cityState.snapshot
+    val unreachableSources = remember(cityState.alertsCache, snapshot) {
+        buildList {
+            cityState.alertsCache?.unreachableSources?.forEach { add(it.shortName) }
+            if (snapshot?.airQualityStatus == AirQualityStatus.UNREACHABLE) {
+                add("Qualité de l'air")
+            }
+        }
+    }
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier.fillMaxSize()
@@ -437,8 +499,47 @@ private fun CityWeatherPage(
                     isOfflineCached = cityState.isOfflineCached,
                     tempUnit = tempUnit,
                     nowEpochMillis = nowEpochMillis,
-                    demoVariant = demoVariant
+                    demoVariant = demoVariant,
+                    onClick = if (snapshot != null) {
+                        { onMetricClick(MetricDetailType.TEMPERATURE) }
+                    } else {
+                        null
+                    }
                 )
+            }
+
+            if (unreachableSources.isNotEmpty()) {
+                item(key = "unreachable_sources_${cityState.city.id}") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1F1B10).copy(alpha = 0.72f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            Color(0xFFFFD86B).copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("unreachable_sources_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudOff,
+                                contentDescription = "Sources injoignables",
+                                tint = Color(0xFFFFD86B),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Source(s) injoignable(s) : ${unreachableSources.joinToString(", ")}. Aucune alerte ni mesure n'est supposée absente.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.94f)
+                            )
+                        }
+                    }
+                }
             }
 
             when {
@@ -446,21 +547,32 @@ private fun CityWeatherPage(
                     item(key = "hourly_${cityState.city.id}") {
                         HourlyForecastCard(
                             hourly = snapshot.hourly,
-                            tempUnit = tempUnit
+                            tempUnit = tempUnit,
+                            onCardClick = { onMetricClick(MetricDetailType.HOURLY) }
                         )
                     }
                     item(key = "daily_${cityState.city.id}") {
                         DailyForecastCard(
                             daily = snapshot.daily,
                             currentTempC = snapshot.current.temperatureC,
-                            tempUnit = tempUnit
+                            tempUnit = tempUnit,
+                            onCardClick = { onMetricClick(MetricDetailType.DAILY) }
                         )
                     }
                     item(key = "details_${cityState.city.id}") {
+                        val moon = remember(snapshot, cityState.city.latitude, demoMoonPhase, nowEpochMillis / 60_000L) {
+                            snapshot.moonInfo(
+                                nowEpochMillis = nowEpochMillis,
+                                latitude = cityState.city.latitude,
+                                demoMoonPhase = demoMoonPhase
+                            )
+                        }
                         WeatherDetailGrid(
                             snapshot = snapshot,
                             windUnit = windUnit,
-                            nowEpochMillis = nowEpochMillis
+                            nowEpochMillis = nowEpochMillis,
+                            moonInfo = moon,
+                            onTileClick = onMetricClick
                         )
                     }
                     item(key = "attribution_${cityState.city.id}") {
@@ -555,18 +667,23 @@ private fun HeroHeader(
     isOfflineCached: Boolean,
     tempUnit: TemperatureUnit,
     nowEpochMillis: Long,
-    demoVariant: WeatherVariant?
+    demoVariant: WeatherVariant?,
+    onClick: (() -> Unit)? = null
 ) {
     val textShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.42f),
+        color = Color.Black.copy(alpha = 0.52f),
         offset = Offset(0f, 3f),
-        blurRadius = 12f
+        blurRadius = 14f
     )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .let { mod ->
+                if (onClick != null) mod.clickable(onClick = onClick).testTag("hero_temperature_button") else mod
+            }
             .padding(top = 12.dp, bottom = 18.dp)
     ) {
         // Nom de la ville + icône position si GPS

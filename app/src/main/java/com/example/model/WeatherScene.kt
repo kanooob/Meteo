@@ -44,13 +44,16 @@ data class WeatherScene(
     val dryIntensity: Float = 0f,
     val phenomena: Set<ScenePhenomenon> = emptySet(),
     val relativeHumidity: Int? = null,
-    val visibilityMeters: Double? = null
+    val visibilityMeters: Double? = null,
+    val moonInfo: MoonInfo? = null,
+    val sunProgress: Float? = null
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
         get() {
             val phenoKey = if (phenomena.isEmpty()) "" else "_" + phenomena.sortedBy { it.name }.joinToString(",") { it.name }
-            return "${kind.name}_${timeOfDay.name}_${intensity}_${variant?.name ?: "BASE"}$phenoKey"
+            val moonKey = if (moonInfo?.isDemo == true) "_MD${moonInfo.phase.name}" else ""
+            return "${kind.name}_${timeOfDay.name}_${intensity}_${variant?.name ?: "BASE"}$phenoKey$moonKey"
         }
 
     /** Libellé français affiché sous la température : variante fine si justifiée, sinon libellé WMO. */

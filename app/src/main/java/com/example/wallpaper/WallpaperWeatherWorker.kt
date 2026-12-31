@@ -31,11 +31,13 @@ class WallpaperWeatherWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        // S'auto-annule si le fond d'écran animé n'est plus sélectionné par l'utilisateur
+        // S'auto-annule seulement si ni le fond d'écran animé ni aucun widget Météo n'est actif
         val activeWallpaper = runCatching {
             WallpaperManager.getInstance(applicationContext).wallpaperInfo
         }.getOrNull()
-        if (activeWallpaper != null && activeWallpaper.serviceName != MeteoWallpaperService::class.java.name) {
+        val hasWidget = com.example.widget.MeteoWidgetUpdater.hasAnyWidget(applicationContext)
+        val wallpaperIsMeteo = activeWallpaper == null || activeWallpaper.serviceName == MeteoWallpaperService::class.java.name
+        if (!wallpaperIsMeteo && !hasWidget) {
             cancel(applicationContext)
             return Result.success()
         }
@@ -51,6 +53,9 @@ class WallpaperWeatherWorker(
         val weatherFresh = cached != null && (now - cached.fetchedAtEpochMillis) < FRESH_CACHE_MAX_AGE_MS
         val alertsFresh = cachedAlerts != null && (now - cachedAlerts.fetchedAtEpochMillis) < FRESH_CACHE_MAX_AGE_MS
         if (weatherFresh && alertsFresh) {
+            if (hasWidget) {
+                runCatching { com.example.widget.MeteoWidgetUpdater.updateAll(applicationContext) }
+            }
             return Result.success()
         }
 
@@ -111,6 +116,10 @@ class WallpaperWeatherWorker(
                     alertsOk = freshAlerts.anySourceReached
                 }
             }
+        }
+
+        if (hasWidget) {
+            runCatching { com.example.widget.MeteoWidgetUpdater.updateAll(applicationContext) }
         }
 
         return if ((weatherOk && alertsOk) || runAttemptCount >= 2) Result.success() else Result.retry()

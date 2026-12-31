@@ -14,6 +14,8 @@ import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.CityWeatherState
 import com.example.model.DemoDisasterConfig
+import com.example.model.MetricDetailType
+import com.example.model.MoonPhase
 import com.example.model.SearchUiState
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
@@ -22,6 +24,7 @@ import com.example.model.WeatherUiState
 import com.example.model.WeatherVariant
 import com.example.model.WindSpeedUnit
 import com.example.wallpaper.WallpaperWeatherWorker
+import com.example.widget.MeteoWidgetUpdater
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -49,11 +52,21 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     private var searchJob: Job? = null
     private var isBootstrapped = false
+    private var pendingWidgetCityId: String? = null
     private val inFlightCityIds = mutableSetOf<String>()
 
     init {
         refreshPowerSaveState()
         bootstrap()
+        observeWallpaperPreferences()
+    }
+
+    private fun observeWallpaperPreferences() {
+        viewModelScope.launch {
+            store.wallpaperPreferencesFlow.collect { wpPrefs ->
+                _uiState.update { it.copy(wallpaperPreferences = wpPrefs) }
+            }
+        }
     }
 
     private fun bootstrap() {
@@ -75,10 +88,15 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
 
+            val initialIdx = pendingWidgetCityId?.let { targetId ->
+                savedCities.indexOfFirst { it.id == targetId }.takeIf { it >= 0 }
+            } ?: defaultIdx
+            pendingWidgetCityId = null
+
             _uiState.update {
                 it.copy(
                     cities = savedCities,
-                    selectedCityIndex = defaultIdx,
+                    selectedCityIndex = initialIdx,
                     preferences = prefs,
                     weatherByCityId = cachedStates
                 )
@@ -86,12 +104,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             isBootstrapped = true
 
             // Rafraîchit la ville active en priorité puis les autres favorites en arrière-plan.
-            val active = savedCities.getOrNull(defaultIdx)
+            val active = savedCities.getOrNull(initialIdx)
             if (active != null) {
                 launch { fetchCityWeather(active, isPullRefresh = false) }
             }
             savedCities.forEachIndexed { idx, city ->
-                if (idx != defaultIdx) {
+                if (idx != initialIdx) {
                     launch { fetchCityWeather(city, isPullRefresh = false) }
                 }
             }
@@ -252,9 +270,23 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 alertsDeferred.await()
+                if (MeteoWidgetUpdater.hasAnyWidget(getApplication())) {
+                    runCatching { MeteoWidgetUpdater.updateAll(getApplication()) }
+                }
             }
         } finally {
             inFlightCityIds.remove(city.id)
+        }
+    }
+
+    fun selectCityById(cityId: String) {
+        if (!isBootstrapped) {
+            pendingWidgetCityId = cityId
+            return
+        }
+        val idx = _uiState.value.cities.indexOfFirst { it.id == cityId }
+        if (idx >= 0) {
+            onPageSelected(idx)
         }
     }
 
@@ -513,8 +545,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setDemoMoonPhase(phase: MoonPhase?) {
+        updatePreferences { it.copy(demoMoonPhase = phase) }
+    }
+
     fun clearAllDemoVariants() {
-        updatePreferences { it.copy(demoWeatherVariant = null, demoPhenomena = emptySet()) }
+        updatePreferences { it.copy(demoWeatherVariant = null, demoPhenomena = emptySet(), demoMoonPhase = null) }
     }
 
     fun openAlertDetail(alert: WeatherAlert) {
@@ -523,6 +559,14 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeAlertDetail() {
         _uiState.update { it.copy(selectedAlertForDetail = null) }
+    }
+
+    fun openMetricDetail(metric: MetricDetailType) {
+        _uiState.update { it.copy(selectedMetricDetail = metric) }
+    }
+
+    fun closeMetricDetail() {
+        _uiState.update { it.copy(selectedMetricDetail = null) }
     }
 
     fun dismissBanner() {
@@ -534,6 +578,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             val updated = transform(_uiState.value.preferences)
             _uiState.update { it.copy(preferences = updated) }
             repository.savePreferences(updated)
+            if (MeteoWidgetUpdater.hasAnyWidget(getApplication())) {
+                runCatching { MeteoWidgetUpdater.updateAll(getApplication()) }
+            }
         }
     }
 

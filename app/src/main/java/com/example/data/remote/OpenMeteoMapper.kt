@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.model.AirQualityStatus
 import com.example.model.City
 import com.example.model.CurrentWeather
 import com.example.model.DailyForecast
@@ -63,7 +64,13 @@ object OpenMeteoMapper {
                 visibilityMeters = dto.hourly.visibility.getOrNull(i)?.coerceAtLeast(0.0),
                 capeJkg = dto.hourly.cape.getOrNull(i)?.coerceAtLeast(0.0),
                 rainMm = dto.hourly.rain.getOrNull(i)?.coerceAtLeast(0.0),
-                snowfallCm = dto.hourly.snowfall.getOrNull(i)?.coerceAtLeast(0.0)
+                snowfallCm = dto.hourly.snowfall.getOrNull(i)?.coerceAtLeast(0.0),
+                relativeHumidity = dto.hourly.relativeHumidity2m.getOrNull(i)?.coerceIn(0, 100),
+                windSpeedKmh = dto.hourly.windSpeed10m.getOrNull(i)?.coerceAtLeast(0.0),
+                windGustsKmh = dto.hourly.windGusts10m.getOrNull(i)?.coerceAtLeast(0.0),
+                windDirectionDeg = dto.hourly.windDirection10m.getOrNull(i),
+                pressureHpa = dto.hourly.pressureMsl.getOrNull(i),
+                uvIndex = dto.hourly.uvIndex.getOrNull(i)?.coerceAtLeast(0.0)
             )
         }
 
@@ -105,7 +112,8 @@ object OpenMeteoMapper {
             fetchedAtEpochMillis = fetchedAtEpochMillis,
             current = current,
             hourly = hourly48,
-            daily = daily10
+            daily = daily10,
+            airQualityStatus = if (aqCurrent != null) AirQualityStatus.OK else AirQualityStatus.UNREACHABLE
         )
     }
 

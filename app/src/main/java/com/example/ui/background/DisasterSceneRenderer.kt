@@ -472,27 +472,31 @@ class DisasterSceneRenderer(
         for (i in 0 until smokeCount) {
             val phase = ParticleEngine.wrapPositive(smokeBase + i * 0.20f, 1f)
             val fadeIn = (phase / 0.18f).coerceIn(0f, 1f)
-            val cx = width * (0.12f + i * 0.20f + smokeDrift * phase) + sin(time * 0.5f + i * 1.6f) * width * 0.04f
+            val cxNorm = 0.12f + i * 0.20f + smokeDrift * phase
+            val cx = width * cxNorm + sin(time * 0.5f + i * 1.6f) * width * 0.04f
             val cy = height * (0.94f - phase * (0.38f - engine.windStretchFactor * 0.12f))
-            val r = width * (0.14f + phase * (0.12f + engine.windStretchFactor * 0.05f))
-            val smokeAlpha = fadeIn * (1f - phase) * (0.14f + severity * 0.12f) * alpha
-            if (smokeAlpha <= 0.004f) continue
-            fillPaint.resetFill()
-            fillPaint.shader = RadialGradient(
-                cx, cy, r,
-                intArrayOf(
-                    NativeSceneRenderer.applyAlpha(0xFF3B302C.toInt(), smokeAlpha),
-                    NativeSceneRenderer.applyAlpha(0xFF3B302C.toInt(), smokeAlpha * 0.34f),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
+            val r = width * (0.16f + phase * (0.13f + engine.windStretchFactor * 0.05f))
+            val edgeFadeX = when {
+                cxNorm < 0.04f -> ((cxNorm + 0.18f) / 0.22f).coerceIn(0f, 1f)
+                cxNorm > 0.96f -> ((1.18f - cxNorm) / 0.22f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val smokeAlpha = fadeIn * (1f - phase) * edgeFadeX * (0.18f + severity * 0.16f) * alpha
+            if (smokeAlpha <= 0.004f || cx + r < 0f || cx - r > width) continue
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = cx,
+                cy = cy,
+                radiusX = r * 1.15f,
+                radiusY = r * 0.92f,
+                colorRgb = 0xFF3B302C.toInt(),
+                alpha = smokeAlpha
             )
-            canvas.drawCircle(cx, cy, r, fillPaint)
-            fillPaint.resetFill()
         }
 
-        // Quelques braises orangées flottantes (fondu doux aux bornes verticales et horizontales)
+        // Quelques braises orangées flottantes (fondu doux aux 4 bordures)
         val emberCount = (ParticleEngine.MAX_EMBERS * severity).toInt().coerceIn(5, engine.embers.size)
         fillPaint.resetFill()
         for (i in 0 until emberCount) {
@@ -500,7 +504,12 @@ class DisasterSceneRenderer(
             if (!e.x.isFinite() || !e.y.isFinite()) continue
             val topFade = ((e.y - ParticleEngine.EMBER_MIN_Y) / 0.12f).coerceIn(0f, 1f)
             val botFade = ((ParticleEngine.EMBER_MAX_Y - e.y) / 0.08f).coerceIn(0f, 1f)
-            val a = e.alpha * topFade * botFade * severity * alpha
+            val edgeX = when {
+                e.x < 0.03f -> ((e.x + 0.06f) / 0.09f).coerceIn(0f, 1f)
+                e.x > 0.97f -> ((1.06f - e.x) / 0.09f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val a = e.alpha * topFade * botFade * edgeX * severity * alpha
             if (a <= 0.004f) continue
             val sway = sin(time * e.swayFreq + e.phase) * width * 0.015f
             fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFFFB74D.toInt(), a)
@@ -586,24 +595,28 @@ class DisasterSceneRenderer(
         for (i in 0 until 6) {
             val phase = ParticleEngine.wrapPositive(smokePhaseBase + i * 0.165f, 1f)
             val fadeIn = (phase / 0.16f).coerceIn(0f, 1f)
-            val smokeAlpha = fadeIn * (1f - phase) * (0.26f + severity * 0.18f) * alpha
-            if (smokeAlpha <= 0.004f) continue
             val px = peakX + windDir * phase * width * plumeReach + sin(time + i) * 8f
             val py = peakY - phase * height * plumeRise
-            val pr = width * (0.045f + phase * (0.14f + engine.windStretchFactor * 0.05f))
-            fillPaint.resetFill()
-            fillPaint.shader = RadialGradient(
-                px, py, pr,
-                intArrayOf(
-                    NativeSceneRenderer.applyAlpha(0xFF453D3B.toInt(), smokeAlpha),
-                    NativeSceneRenderer.applyAlpha(0xFF453D3B.toInt(), smokeAlpha * 0.34f),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
+            val pr = width * (0.06f + phase * (0.16f + engine.windStretchFactor * 0.06f))
+            val pxNorm = px / width
+            val edgeFadeX = when {
+                pxNorm < 0.04f -> ((pxNorm + 0.16f) / 0.20f).coerceIn(0f, 1f)
+                pxNorm > 0.96f -> ((1.16f - pxNorm) / 0.20f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val smokeAlpha = fadeIn * (1f - phase) * edgeFadeX * (0.28f + severity * 0.20f) * alpha
+            if (smokeAlpha <= 0.004f || px + pr < 0f || px - pr > width) continue
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = px,
+                cy = py,
+                radiusX = pr * 1.15f,
+                radiusY = pr * 0.90f,
+                colorRgb = 0xFF453D3B.toInt(),
+                alpha = smokeAlpha
             )
-            canvas.drawCircle(px, py, pr, fillPaint)
-            fillPaint.resetFill()
         }
 
         // Lueur magmatique subtile au sommet/horizon
@@ -633,14 +646,19 @@ class DisasterSceneRenderer(
         fillPaint.color = NativeSceneRenderer.applyAlpha(0xFF231C1B.toInt(), (0.58f + severity * 0.26f) * alpha)
         canvas.drawPath(path, fillPaint)
 
-        // Cendres / braises discrètes avec fondu vertical doux
+        // Cendres / braises discrètes avec fondu doux aux 4 bordures
         val count = (16 * severity).toInt().coerceIn(4, engine.embers.size)
         for (i in 0 until count) {
             val e = engine.embers[i]
             if (!e.x.isFinite() || !e.y.isFinite()) continue
             val topFade = ((e.y - ParticleEngine.EMBER_MIN_Y) / 0.12f).coerceIn(0f, 1f)
             val botFade = ((ParticleEngine.EMBER_MAX_Y - e.y) / 0.08f).coerceIn(0f, 1f)
-            val a = e.alpha * 0.7f * topFade * botFade * severity * alpha
+            val edgeX = when {
+                e.x < 0.03f -> ((e.x + 0.06f) / 0.09f).coerceIn(0f, 1f)
+                e.x > 0.97f -> ((1.06f - e.x) / 0.09f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val a = e.alpha * 0.7f * topFade * botFade * edgeX * severity * alpha
             if (a <= 0.004f) continue
             val col = if (i % 3 == 0) 0xFFFF8A4C.toInt() else 0xFFB0A6A2.toInt()
             fillPaint.color = NativeSceneRenderer.applyAlpha(col, a)
@@ -855,24 +873,22 @@ class DisasterSceneRenderer(
         for (i in 0 until 4) {
             val phase = (time * 0.22f + i * 0.25f) % 1f
             val fadeIn = (phase / 0.18f).coerceIn(0f, 1f)
-            val puffAlpha = fadeIn * (1f - phase) * (0.28f + severity * 0.20f) * alpha
+            val puffAlpha = fadeIn * (1f - phase) * (0.34f + severity * 0.22f) * alpha
             if (puffAlpha <= 0.004f) continue
             val cx = width * (0.10f + phase * 0.36f)
             val cy = height * (0.80f + phase * 0.16f)
-            val r = width * (0.06f + phase * 0.08f)
-            fillPaint.resetFill()
-            fillPaint.shader = RadialGradient(
-                cx, cy, r,
-                intArrayOf(
-                    NativeSceneRenderer.applyAlpha(Color.WHITE, puffAlpha),
-                    NativeSceneRenderer.applyAlpha(Color.WHITE, puffAlpha * 0.34f),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
+            val r = width * (0.075f + phase * 0.095f)
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = cx,
+                cy = cy,
+                radiusX = r * 1.15f,
+                radiusY = r * 0.90f,
+                colorRgb = Color.WHITE,
+                alpha = puffAlpha
             )
-            canvas.drawCircle(cx, cy, r, fillPaint)
-            fillPaint.resetFill()
         }
     }
 

@@ -5,6 +5,12 @@ import com.squareup.moshi.JsonClass
 /**
  * Snapshot météo complet d'une ville, sérialisable pour le cache local hors ligne.
  */
+@JsonClass(generateAdapter = false)
+enum class AirQualityStatus {
+    OK,
+    UNREACHABLE
+}
+
 @JsonClass(generateAdapter = true)
 data class WeatherSnapshot(
     val cityId: String,
@@ -13,7 +19,8 @@ data class WeatherSnapshot(
     val fetchedAtEpochMillis: Long,
     val current: CurrentWeather,
     val hourly: List<HourlyForecast>,
-    val daily: List<DailyForecast>
+    val daily: List<DailyForecast>,
+    val airQualityStatus: AirQualityStatus? = null
 ) {
     fun sunStatus(nowEpochMillis: Long = System.currentTimeMillis()): SunStatus {
         return SunCalculator.computeStatus(
@@ -26,12 +33,27 @@ data class WeatherSnapshot(
         return sunStatus(nowEpochMillis).timeOfDay
     }
 
+    fun moonInfo(
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        latitude: Double = 43.3,
+        demoMoonPhase: MoonPhase? = null
+    ): MoonInfo {
+        val zone = SunCalculator.resolveZoneId(timezone, utcOffsetSeconds)
+        return MoonCalculator.resolve(
+            demoPhase = demoMoonPhase,
+            epochMillis = nowEpochMillis,
+            latitude = latitude,
+            zoneId = zone
+        )
+    }
+
     fun currentScene(
         nowEpochMillis: Long = System.currentTimeMillis(),
         latitude: Double? = null,
         longitude: Double? = null,
         hasWildfireOrSmokeAlert: Boolean = false,
-        activeAlerts: List<WeatherAlert> = emptyList()
+        activeAlerts: List<WeatherAlert> = emptyList(),
+        demoMoonPhase: MoonPhase? = null
     ): WeatherScene {
         val status = sunStatus(nowEpochMillis)
         val timeOfDay = status.timeOfDay
@@ -90,6 +112,12 @@ data class WeatherSnapshot(
             }
         } ?: baseScene.kind
 
+        val resolvedMoon = moonInfo(
+            nowEpochMillis = nowEpochMillis,
+            latitude = latitude ?: 43.3,
+            demoMoonPhase = demoMoonPhase
+        )
+
         return baseScene.copy(
             kind = resolvedKind,
             windGustsKmh = current.windGustsKmh,
@@ -98,7 +126,9 @@ data class WeatherSnapshot(
             dryIntensity = selection.dryIntensity,
             phenomena = selection.phenomena,
             relativeHumidity = current.relativeHumidity,
-            visibilityMeters = resolvedVisibility
+            visibilityMeters = resolvedVisibility,
+            moonInfo = resolvedMoon,
+            sunProgress = status.progress
         )
     }
 
@@ -164,7 +194,13 @@ data class HourlyForecast(
     val visibilityMeters: Double? = null,
     val capeJkg: Double? = null,
     val rainMm: Double? = null,
-    val snowfallCm: Double? = null
+    val snowfallCm: Double? = null,
+    val relativeHumidity: Int? = null,
+    val windSpeedKmh: Double? = null,
+    val windGustsKmh: Double? = null,
+    val windDirectionDeg: Double? = null,
+    val pressureHpa: Double? = null,
+    val uvIndex: Double? = null
 )
 
 @JsonClass(generateAdapter = true)

@@ -461,11 +461,17 @@ class WeatherVariantRenderer {
             val steps = 20
             for (s in 0..steps) {
                 val t = s / steps.toFloat()
-                val x = t * width
+                val x = -width * 0.06f + t * width * 1.12f
                 val y = yBase + sin(t * PI.toFloat() * 2.4f + time * (0.45f + idx * 0.12f) + idx) * height * 0.045f
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            strokePaint.color = NativeSceneRenderer.applyAlpha(col, (0.14f - idx * 0.02f) * alpha)
+            val peak = NativeSceneRenderer.applyAlpha(col, (0.14f - idx * 0.02f) * alpha)
+            strokePaint.shader = LinearGradient(
+                0f, yBase, width, yBase,
+                intArrayOf(Color.TRANSPARENT, peak, peak, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.18f, 0.82f, 1f),
+                Shader.TileMode.CLAMP
+            )
             canvas.drawPath(path, strokePaint)
         }
         strokePaint.resetStroke()
@@ -738,11 +744,18 @@ class WeatherVariantRenderer {
             path.reset()
             val steps = 18
             for (s in 0..steps) {
-                val x = (s / steps.toFloat()) * width
+                val t = s / steps.toFloat()
+                val x = -width * 0.05f + t * width * 1.10f
                 val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (4f + strength * 4f)
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            strokePaint.color = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.12f * strength * alpha)
+            val peak = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.12f * strength * alpha)
+            strokePaint.shader = LinearGradient(
+                0f, yBase, width, yBase,
+                intArrayOf(Color.TRANSPARENT, peak, peak, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.16f, 0.84f, 1f),
+                Shader.TileMode.CLAMP
+            )
             canvas.drawPath(path, strokePaint)
         }
         strokePaint.resetStroke()
@@ -823,19 +836,24 @@ class WeatherVariantRenderer {
         canvas.drawPath(path, fillPaint)
         fillPaint.resetFill()
 
-        // Volutes douces sur la crête du front de poussière
+        // Volutes très douces sur la crête du front de poussière (5 arrêts cosinus -> zéro bord d'ellipse)
         for (i in 0 until 4) {
             val puffX = wallLeftX + width * (0.04f + i * 0.17f)
             val puffY = crestTopY + height * (0.14f - i * 0.03f) + sin(time * 0.9f + i * 1.4f) * height * 0.018f
-            val puffR = width * (0.20f + (i % 2) * 0.05f)
+            val puffR = width * (0.24f + (i % 2) * 0.06f)
+            val edgeFade = ((width - puffX + puffR) / (puffR * 0.8f)).coerceIn(0f, 1f)
+            val baseA = 0.34f * alpha * edgeFade
+            if (baseA <= 0.004f) continue
             fillPaint.shader = RadialGradient(
                 puffX, puffY, puffR,
                 intArrayOf(
-                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), 0.34f * alpha),
-                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), 0.12f * alpha),
+                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA),
+                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.62f),
+                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.26f),
+                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.06f),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.52f, 1f),
+                floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(puffX, puffY, puffR, fillPaint)

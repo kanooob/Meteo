@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AlertPhenomenon
@@ -13,9 +14,11 @@ import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.DemoDisasterConfig
+import com.example.model.MoonPhase
 import com.example.model.ParticleIntensity
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
+import com.example.model.WallpaperOverlayMode
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherSnapshot
 import com.example.model.WeatherVariant
@@ -49,6 +52,7 @@ class LocalMeteoStore(
     private val demoDisasterSeverityKey = stringPreferencesKey("pref_demo_disaster_severity")
     private val demoVariantNameKey = stringPreferencesKey("pref_demo_weather_variant")
     private val demoPhenomenaKey = stringPreferencesKey("pref_demo_phenomena")
+    private val demoMoonPhaseKey = stringPreferencesKey("pref_demo_moon_phase")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -58,6 +62,14 @@ class LocalMeteoStore(
     private val wpShowAlertsKey = booleanPreferencesKey("wp_show_alerts")
     private val wpShowDisasterEffectsKey = booleanPreferencesKey("wp_show_disaster_effects")
     private val wpParticleIntensityKey = stringPreferencesKey("wp_particle_intensity")
+    private val wpHoldNightUntilWakeKey = booleanPreferencesKey("wp_hold_night_until_wake")
+    private val wpWakeHourWeekdayKey = intPreferencesKey("wp_wake_hour_weekday")
+    private val wpWakeMinuteWeekdayKey = intPreferencesKey("wp_wake_minute_weekday")
+    private val wpWakeDifferentWeekendKey = booleanPreferencesKey("wp_wake_different_weekend")
+    private val wpWakeHourWeekendKey = intPreferencesKey("wp_wake_hour_weekend")
+    private val wpWakeMinuteWeekendKey = intPreferencesKey("wp_wake_minute_weekend")
+    private val wpApplyNightHoldToAppKey = booleanPreferencesKey("wp_apply_night_hold_to_app")
+    private val wpOverlayModeKey = stringPreferencesKey("wp_overlay_mode")
 
     private val cachePrefix = "weather_cache_"
     private val alertsCachePrefix = "alerts_cache_"
@@ -101,6 +113,10 @@ class LocalMeteoStore(
             ?.toSet()
             ?: emptySet()
 
+        val demoMoonPhase = prefs[demoMoonPhaseKey]?.takeIf { it.isNotBlank() }?.let {
+            runCatching { MoonPhase.valueOf(it) }.getOrNull()
+        }
+
         AppPreferences(
             temperatureUnit = tempUnit,
             windSpeedUnit = windUnit,
@@ -109,7 +125,8 @@ class LocalMeteoStore(
             disasterEffectsEnabled = prefs[disasterEffectsEnabledKey] ?: true,
             demoDisaster = demoDisaster,
             demoWeatherVariant = demoVariant,
-            demoPhenomena = demoPhenomena
+            demoPhenomena = demoPhenomena,
+            demoMoonPhase = demoMoonPhase
         )
     }
 
@@ -117,6 +134,9 @@ class LocalMeteoStore(
         val intensity = prefs[wpParticleIntensityKey]?.let {
             runCatching { ParticleIntensity.valueOf(it) }.getOrNull()
         } ?: ParticleIntensity.NORMAL
+        val overlayMode = prefs[wpOverlayModeKey]?.let {
+            runCatching { WallpaperOverlayMode.valueOf(it) }.getOrNull()
+        } ?: WallpaperOverlayMode.DEFAULT
 
         WallpaperPreferences(
             cityIdOverride = prefs[wpCityOverrideKey]?.takeIf { it.isNotBlank() },
@@ -124,7 +144,15 @@ class LocalMeteoStore(
             showDiscreetInfo = prefs[wpShowInfoKey] ?: false,
             showAlerts = prefs[wpShowAlertsKey] ?: true,
             showDisasterEffects = prefs[wpShowDisasterEffectsKey] ?: true,
-            particleIntensity = intensity
+            particleIntensity = intensity,
+            holdNightUntilWake = prefs[wpHoldNightUntilWakeKey] ?: false,
+            wakeHourWeekday = (prefs[wpWakeHourWeekdayKey] ?: 7).coerceIn(0, 23),
+            wakeMinuteWeekday = (prefs[wpWakeMinuteWeekdayKey] ?: 0).coerceIn(0, 59),
+            wakeDifferentWeekend = prefs[wpWakeDifferentWeekendKey] ?: false,
+            wakeHourWeekend = (prefs[wpWakeHourWeekendKey] ?: 9).coerceIn(0, 23),
+            wakeMinuteWeekend = (prefs[wpWakeMinuteWeekendKey] ?: 0).coerceIn(0, 59),
+            applyNightHoldToApp = prefs[wpApplyNightHoldToAppKey] ?: false,
+            overlayMode = overlayMode
         )
     }
 
@@ -160,6 +188,12 @@ class LocalMeteoStore(
             } else {
                 prefs[demoPhenomenaKey] = preferences.demoPhenomena.joinToString(",") { it.name }
             }
+            val moonPhase = preferences.demoMoonPhase
+            if (moonPhase == null) {
+                prefs.remove(demoMoonPhaseKey)
+            } else {
+                prefs[demoMoonPhaseKey] = moonPhase.name
+            }
         }
     }
 
@@ -175,6 +209,14 @@ class LocalMeteoStore(
             prefs[wpShowAlertsKey] = preferences.showAlerts
             prefs[wpShowDisasterEffectsKey] = preferences.showDisasterEffects
             prefs[wpParticleIntensityKey] = preferences.particleIntensity.name
+            prefs[wpHoldNightUntilWakeKey] = preferences.holdNightUntilWake
+            prefs[wpWakeHourWeekdayKey] = preferences.wakeHourWeekday.coerceIn(0, 23)
+            prefs[wpWakeMinuteWeekdayKey] = preferences.wakeMinuteWeekday.coerceIn(0, 59)
+            prefs[wpWakeDifferentWeekendKey] = preferences.wakeDifferentWeekend
+            prefs[wpWakeHourWeekendKey] = preferences.wakeHourWeekend.coerceIn(0, 23)
+            prefs[wpWakeMinuteWeekendKey] = preferences.wakeMinuteWeekend.coerceIn(0, 59)
+            prefs[wpApplyNightHoldToAppKey] = preferences.applyNightHoldToApp
+            prefs[wpOverlayModeKey] = preferences.overlayMode.name
         }
     }
 

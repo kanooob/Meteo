@@ -69,6 +69,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
+import android.app.TimePickerDialog
+import com.example.model.AlertSeverity
 import com.example.model.AlertUtils
 import com.example.model.AppPreferences
 import com.example.model.City
@@ -76,10 +78,12 @@ import com.example.model.CityAlertsCache
 import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
+import com.example.model.NightHoldResolver
 import com.example.model.ParticleIntensity
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
 import com.example.model.TimeOfDay
+import com.example.model.WallpaperOverlayMode
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
@@ -240,6 +244,7 @@ private fun WallpaperSettingsContent(
                 demoDisaster = appPreferences.demoDisaster,
                 demoWeatherVariant = appPreferences.demoWeatherVariant,
                 demoPhenomena = appPreferences.demoPhenomena,
+                demoMoonPhase = appPreferences.demoMoonPhase,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
                 isPowerSaveMode = isPowerSaveMode
@@ -418,6 +423,222 @@ private fun WallpaperSettingsContent(
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
 
+            // LOT 5 : Mode d'affichage des éléments superposés (scène pure / alertes graves / par défaut)
+            Text(
+                text = "Affichage sur le fond d'écran",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = wallpaperPreferences.overlayMode.descFr,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextTertiaryWhite
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                WallpaperOverlayMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = wallpaperPreferences.overlayMode == mode,
+                        onClick = {
+                            onUpdatePreferences(wallpaperPreferences.copy(overlayMode = mode))
+                        },
+                        label = { Text(mode.labelFr, maxLines = 1) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MeteoPrimary,
+                            selectedLabelColor = Color.White,
+                            labelColor = TextSecondaryWhite
+                        ),
+                        modifier = Modifier.testTag("wp_overlay_mode_${mode.name}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // LOT 4 : Fond d'écran qui reste dans la nuit jusqu'à l'heure de lever
+            val settingsContext = LocalContext.current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Rester en nuit jusqu'au lever",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Garde une scène nocturne apaisante jusqu'à votre réveil. Les alertes graves restent immédiatement visibles.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.holdNightUntilWake,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(wallpaperPreferences.copy(holdNightUntilWake = enabled))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_night_hold_toggle")
+                )
+            }
+
+            if (wallpaperPreferences.holdNightUntilWake) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .clickable {
+                            TimePickerDialog(
+                                settingsContext,
+                                { _, h, m ->
+                                    onUpdatePreferences(
+                                        wallpaperPreferences.copy(wakeHourWeekday = h, wakeMinuteWeekday = m)
+                                    )
+                                },
+                                wallpaperPreferences.wakeHourWeekday,
+                                wallpaperPreferences.wakeMinuteWeekday,
+                                true
+                            ).show()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("wp_wake_weekday_picker")
+                ) {
+                    Text(
+                        text = if (wallpaperPreferences.wakeDifferentWeekend) "Lever en semaine" else "Heure de lever",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = WallpaperPreferences.formatTime(
+                            wallpaperPreferences.wakeHourWeekday,
+                            wallpaperPreferences.wakeMinuteWeekday
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = RainAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Horaire différent le week-end",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Switch(
+                        checked = wallpaperPreferences.wakeDifferentWeekend,
+                        onCheckedChange = { enabled ->
+                            onUpdatePreferences(wallpaperPreferences.copy(wakeDifferentWeekend = enabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MeteoPrimary
+                        ),
+                        modifier = Modifier.testTag("wp_wake_weekend_toggle")
+                    )
+                }
+
+                if (wallpaperPreferences.wakeDifferentWeekend) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable {
+                                TimePickerDialog(
+                                    settingsContext,
+                                    { _, h, m ->
+                                        onUpdatePreferences(
+                                            wallpaperPreferences.copy(wakeHourWeekend = h, wakeMinuteWeekend = m)
+                                        )
+                                    },
+                                    wallpaperPreferences.wakeHourWeekend,
+                                    wallpaperPreferences.wakeMinuteWeekend,
+                                    true
+                                ).show()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("wp_wake_weekend_picker")
+                    ) {
+                        Text(
+                            text = "Lever le week-end",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White
+                        )
+                        Text(
+                            text = WallpaperPreferences.formatTime(
+                                wallpaperPreferences.wakeHourWeekend,
+                                wallpaperPreferences.wakeMinuteWeekend
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RainAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Appliquer aussi dans l'application",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Désactivé par défaut : seul le fond d'écran est concerné",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextTertiaryWhite
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = wallpaperPreferences.applyNightHoldToApp,
+                        onCheckedChange = { enabled ->
+                            onUpdatePreferences(wallpaperPreferences.copy(applyNightHoldToApp = enabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MeteoPrimary
+                        ),
+                        modifier = Modifier.testTag("wp_night_hold_app_toggle")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Intensité des particules
             Text(
                 text = stringResource(R.string.wallpaper_setting_intensity),
@@ -541,6 +762,7 @@ private fun WallpaperLivePreviewCard(
     demoDisaster: DemoDisasterConfig?,
     demoWeatherVariant: WeatherVariant?,
     demoPhenomena: Set<ScenePhenomenon>,
+    demoMoonPhase: com.example.model.MoonPhase?,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
     isPowerSaveMode: Boolean
@@ -550,7 +772,7 @@ private fun WallpaperLivePreviewCard(
     val renderer = remember { NativeSceneRenderer() }
     var tick by remember { mutableLongStateOf(0L) }
 
-    val scene = remember(snapshot, cityLatitude, cityLongitude, alertsCache, demoWeatherVariant, demoPhenomena) {
+    val scene = remember(snapshot, cityLatitude, cityLongitude, alertsCache, demoWeatherVariant, demoPhenomena, demoMoonPhase) {
         val now = System.currentTimeMillis()
         val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
         val hasWildfire = realAlerts.any {
@@ -558,15 +780,20 @@ private fun WallpaperLivePreviewCard(
                 it.phenomenon == com.example.model.AlertPhenomenon.AIR_QUALITY
         }
         val tod = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
+        val zone = snapshot?.let {
+            com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+        } ?: java.time.ZoneId.systemDefault()
+        val moon = com.example.model.MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
         when {
-            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena)
+            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(moonInfo = moon)
             snapshot != null -> {
                 val real = snapshot.currentScene(
                     nowEpochMillis = now,
                     latitude = cityLatitude,
                     longitude = cityLongitude,
                     hasWildfireOrSmokeAlert = hasWildfire,
-                    activeAlerts = realAlerts
+                    activeAlerts = realAlerts,
+                    demoMoonPhase = demoMoonPhase
                 )
                 if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
             }
@@ -577,7 +804,8 @@ private fun WallpaperLivePreviewCard(
                 windSpeedKmh = 10.0,
                 windDirectionDeg = 0.0,
                 cloudCoverage = 0.2f,
-                phenomena = demoPhenomena
+                phenomena = demoPhenomena,
+                moonInfo = moon
             )
         }
     }
@@ -587,26 +815,47 @@ private fun WallpaperLivePreviewCard(
         val demoAlert = demoDisaster?.let { DemoAlertFactory.build(it, cityName, previewNow) }
         AlertUtils.mergeWithDemo(realAlerts, demoAlert)
     }
-    val disasterOverlay = remember(effectiveAlerts, wallpaperPrefs.showDisasterEffects) {
+    val previewZone = remember(snapshot) {
+        snapshot?.let {
+            com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+        } ?: java.time.ZoneId.systemDefault()
+    }
+    val nightHold = remember(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts) {
+        NightHoldResolver.resolve(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts)
+    }
+    val displayedScene = if (nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress <= 0.01f) {
+        nightHold.nightScene
+    } else {
+        scene
+    }
+    val displayedPreviousScene = if (nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress in 0.01f..0.99f) {
+        nightHold.nightScene
+    } else {
+        null
+    }
+    val displayedProgress = if (displayedPreviousScene != null) nightHold.fadeToRealProgress else 1f
+    val hasSevereAlert = effectiveAlerts.any { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
+    val disasterOverlay = remember(effectiveAlerts, wallpaperPrefs.showDisasterEffects, hasSevereAlert) {
         DisasterOverlay.fromAlerts(
             activeAlerts = effectiveAlerts,
-            enabled = wallpaperPrefs.showDisasterEffects
+            enabled = wallpaperPrefs.showDisasterEffects || hasSevereAlert
         )
     }
     val windAlertFloor = remember(effectiveAlerts) {
         com.example.model.SceneWindResolver.floorFromAlerts(effectiveAlerts)
     }
     val animate = wallpaperPrefs.animationsEnabled && !isPowerSaveMode
-    val latestScene by androidx.compose.runtime.rememberUpdatedState(scene)
+    val latestScene by androidx.compose.runtime.rememberUpdatedState(displayedScene)
+    val latestDisaster by androidx.compose.runtime.rememberUpdatedState(disasterOverlay)
     val latestWindFloor by androidx.compose.runtime.rememberUpdatedState(windAlertFloor)
 
     LaunchedEffect(
         lifecycleOwner,
         animate,
-        if (!animate) scene.windSpeedKmh else 0.0,
-        if (!animate) scene.windDirectionDeg else 0.0,
-        if (!animate) scene.windGustsKmh else 0.0,
-        if (!animate) scene.variant else null,
+        if (!animate) displayedScene.windSpeedKmh else 0.0,
+        if (!animate) displayedScene.windDirectionDeg else 0.0,
+        if (!animate) displayedScene.windGustsKmh else 0.0,
+        if (!animate) displayedScene.variant else null,
         if (!animate) windAlertFloor else null
     ) {
         fun boostFor(s: WeatherScene) = when (s.variant) {
@@ -616,7 +865,7 @@ private fun WallpaperLivePreviewCard(
         }
         if (!animate) {
             val s = latestScene
-            engine.step(0.016f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor)
+            engine.step(0.016f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor, s, latestDisaster)
             tick = System.nanoTime()
             return@LaunchedEffect
         }
@@ -626,7 +875,7 @@ private fun WallpaperLivePreviewCard(
                 val now = withFrameNanos { it }
                 if (last != 0L) {
                     val s = latestScene
-                    engine.step((now - last) / 1_000_000_000f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor)
+                    engine.step((now - last) / 1_000_000_000f, s.windSpeedKmh, s.windDirectionDeg, s.windGustsKmh, boostFor(s), s.variant, latestWindFloor, s, latestDisaster)
                     tick = now
                 }
                 last = now
@@ -649,15 +898,17 @@ private fun WallpaperLivePreviewCard(
                         canvas = canvas.nativeCanvas,
                         width = size.width,
                         height = size.height,
-                        activeScene = scene,
-                        previousScene = null,
-                        transitionProgress = 1f,
+                        activeScene = displayedScene,
+                        previousScene = displayedPreviousScene,
+                        transitionProgress = displayedProgress,
                         engine = engine,
                         particleScale = wallpaperPrefs.particleIntensity.scale,
                         forWallpaper = true,
                         activeDisaster = disasterOverlay
                     )
-                    if (wallpaperPrefs.showDiscreetInfo && snapshot != null) {
+                    val mode = wallpaperPrefs.overlayMode
+                    val drawInfo = mode == WallpaperOverlayMode.DEFAULT && wallpaperPrefs.showDiscreetInfo && snapshot != null
+                    if (drawInfo && snapshot != null) {
                         renderer.drawDiscreetWeatherOverlay(
                             canvas = canvas.nativeCanvas,
                             width = size.width,
@@ -667,10 +918,15 @@ private fun WallpaperLivePreviewCard(
                             cityText = cityName
                         )
                     }
-                    if (wallpaperPrefs.showAlerts) {
-                        val top = effectiveAlerts.firstOrNull()
+                    if (mode != WallpaperOverlayMode.NONE && (wallpaperPrefs.showAlerts || mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY)) {
+                        val visibleAlerts = if (mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY) {
+                            effectiveAlerts.filter { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
+                        } else {
+                            effectiveAlerts
+                        }
+                        val top = visibleAlerts.firstOrNull()
                         if (top != null) {
-                            val extra = if (effectiveAlerts.size > 1) " (+${effectiveAlerts.size - 1})" else ""
+                            val extra = if (visibleAlerts.size > 1) " (+${visibleAlerts.size - 1})" else ""
                             val demoPrefix = if (top.isDemo) "Démo • " else ""
                             renderer.drawDiscreetAlertBadge(
                                 canvas = canvas.nativeCanvas,
@@ -678,7 +934,7 @@ private fun WallpaperLivePreviewCard(
                                 height = size.height,
                                 severityColorArgb = top.severity.accentColorArgb.toInt(),
                                 labelText = "$demoPrefix${top.severity.labelFr} • ${top.phenomenon.shortLabelFr}$extra",
-                                belowDiscreetInfo = wallpaperPrefs.showDiscreetInfo && snapshot != null
+                                belowDiscreetInfo = drawInfo
                             )
                         }
                     }

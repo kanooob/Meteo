@@ -49,6 +49,52 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/meteo_wallpaper" />
         </service>
+
+        <activity
+            android:name=".widget.MeteoWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.Meteo">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.MeteoWidgetCompactProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meteo_widget_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MeteoWidgetMediumProvider"
+            android:exported="true"
+            android:label="@string/widget_medium_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meteo_widget_medium_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MeteoWidgetLargeProvider"
+            android:exported="true"
+            android:label="@string/widget_large_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meteo_widget_large_info" />
+        </receiver>
     </application>
 
 </manifest>

@@ -60,6 +60,7 @@ import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
+import com.example.model.MoonPhase
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.VariantFamily
@@ -90,6 +91,7 @@ fun SettingsSheet(
     onDemoDisasterChange: (DemoDisasterConfig?) -> Unit = {},
     onDemoVariantChange: (WeatherVariant?) -> Unit = {},
     onToggleDemoPhenomenon: (ScenePhenomenon) -> Unit = {},
+    onDemoMoonPhaseChange: (MoonPhase?) -> Unit = {},
     onClearDemoVariants: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -374,6 +376,16 @@ fun SettingsSheet(
                 onVariantChange = onDemoVariantChange,
                 onTogglePhenomenon = onToggleDemoPhenomenon,
                 onClearAll = onClearDemoVariants
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Sélecteur de phase lunaire (mode démo local)
+            DemoMoonPhaseSection(
+                activePhase = preferences.demoMoonPhase,
+                onPhaseChange = onDemoMoonPhaseChange
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -716,6 +728,59 @@ private fun DemoWeatherVariantsSection(
                     labelColor = TextSecondaryWhite
                 ),
                 modifier = Modifier.testTag("demo_phenomenon_${phenomenon.name}")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DemoMoonPhaseSection(
+    activePhase: MoonPhase?,
+    onPhaseChange: (MoonPhase?) -> Unit
+) {
+    Text(
+        text = "Phase de la lune (Démo)",
+        style = MaterialTheme.typography.titleMedium,
+        color = Color.White
+    )
+    Spacer(modifier = Modifier.height(2.dp))
+    Text(
+        text = "Force une phase lunaire locale pour vérifier le disque, le terminateur et l'éclairage nocturne.",
+        style = MaterialTheme.typography.bodySmall,
+        color = TextSecondaryWhite
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        FilterChip(
+            selected = activePhase == null,
+            onClick = { onPhaseChange(null) },
+            label = { Text("Réelle (auto)") },
+            shape = RoundedCornerShape(12.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MeteoPrimary,
+                selectedLabelColor = Color.White,
+                labelColor = TextSecondaryWhite
+            ),
+            modifier = Modifier.testTag("demo_moon_AUTO")
+        )
+        MoonPhase.entries.forEach { phase ->
+            val selected = activePhase == phase
+            FilterChip(
+                selected = selected,
+                onClick = { onPhaseChange(if (selected) null else phase) },
+                label = { Text(phase.shortLabelFr) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF7B95BD).copy(alpha = 0.55f),
+                    selectedLabelColor = Color.White,
+                    labelColor = TextSecondaryWhite
+                ),
+                modifier = Modifier.testTag("demo_moon_${phase.name}")
             )
         }
     }

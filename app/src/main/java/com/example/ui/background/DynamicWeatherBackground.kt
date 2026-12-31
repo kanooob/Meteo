@@ -36,6 +36,8 @@ fun DynamicWeatherBackground(
     animationsEnabled: Boolean,
     disasterOverlay: DisasterOverlay? = null,
     windAlertFloor: WindTarget? = null,
+    blendPreviousScene: WeatherScene? = null,
+    blendProgress: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -124,7 +126,9 @@ fun DynamicWeatherBackground(
                 windGustsKmh = s.windGustsKmh,
                 lightningFrequencyBoost = resolveLightningBoost(s),
                 variant = s.variant,
-                windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor)
+                windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor),
+                scene = s,
+                disaster = latestDisaster
             )
             frameTickNanos = System.nanoTime()
             return@LaunchedEffect
@@ -144,7 +148,9 @@ fun DynamicWeatherBackground(
                         windGustsKmh = s.windGustsKmh,
                         lightningFrequencyBoost = resolveLightningBoost(s),
                         variant = s.variant,
-                        windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor)
+                        windFloor = resolveEffectiveFloor(latestDisaster, latestWindFloor),
+                        scene = s,
+                        disaster = latestDisaster
                     )
                     frameTickNanos = frameNanos
                 }
@@ -157,13 +163,15 @@ fun DynamicWeatherBackground(
         val unusedTick = frameTickNanos
         if (unusedTick >= 0L) {
             drawIntoCanvas { canvas ->
+                val effectivePrev = blendPreviousScene ?: previousScene
+                val effectiveProgress = blendProgress ?: transitionProgress.value
                 renderer.renderFrame(
                     canvas = canvas.nativeCanvas,
                     width = size.width,
                     height = size.height,
                     activeScene = activeScene,
-                    previousScene = previousScene,
-                    transitionProgress = transitionProgress.value,
+                    previousScene = effectivePrev,
+                    transitionProgress = effectiveProgress,
                     engine = engine,
                     particleScale = 1f,
                     forWallpaper = false,

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -34,11 +36,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AirQualityStatus
+import com.example.model.MetricDetailType
+import com.example.model.MoonCalculator
+import com.example.model.MoonInfo
 import com.example.model.SunPhase
 import com.example.model.SunStatus
 import com.example.model.TimeOfDay
@@ -67,8 +74,11 @@ fun WeatherDetailGrid(
     snapshot: WeatherSnapshot,
     windUnit: WindSpeedUnit,
     nowEpochMillis: Long = System.currentTimeMillis(),
+    moonInfo: MoonInfo? = null,
+    onTileClick: (MetricDetailType) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val resolvedMoon = moonInfo ?: snapshot.moonInfo(nowEpochMillis)
     val current = snapshot.current
     val today = snapshot.daily.firstOrNull()
     val precipitation24h = snapshot.hourly.take(24).sumOf { it.precipitationMm }
@@ -89,19 +99,23 @@ fun WeatherDetailGrid(
                 gustsKmh = current.windGustsKmh,
                 directionDeg = current.windDirectionDeg,
                 unit = windUnit,
+                onClick = { onTileClick(MetricDetailType.WIND) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_wind")
             )
             HumidityTile(
                 humidity = current.relativeHumidity,
+                onClick = { onTileClick(MetricDetailType.HUMIDITY) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_humidity")
             )
         }
 
-        // Ligne 2 : UV & Soleil (Lever/Coucher)
+        // Ligne 2 : UV & Soleil (Lever/Coucher + Lune)
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
@@ -110,15 +124,20 @@ fun WeatherDetailGrid(
         ) {
             UvTile(
                 uvIndexMax = today?.uvIndexMax ?: 0.0,
+                onClick = { onTileClick(MetricDetailType.UV) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_uv")
             )
             SunArcTile(
                 sunStatus = snapshot.sunStatus(nowEpochMillis),
+                moonInfo = resolvedMoon,
+                onClick = { onTileClick(MetricDetailType.SUN_MOON) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_sun_moon")
             )
         }
 
@@ -131,18 +150,29 @@ fun WeatherDetailGrid(
         ) {
             PressureTile(
                 pressureHpa = current.pressureHpa,
+                onClick = { onTileClick(MetricDetailType.PRESSURE) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_pressure")
             )
             PrecipitationTile(
                 maxProb = today?.precipitationProbabilityMax ?: 0,
                 totalMm24h = precipitation24h,
+                onClick = { onTileClick(MetricDetailType.PRECIPITATION) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .testTag("tile_precipitation")
             )
         }
+
+        // Ligne 4 : Qualité de l'air (pleine largeur, honnête si source injoignable)
+        AirQualityTile(
+            snapshot = snapshot,
+            onClick = { onTileClick(MetricDetailType.AIR_QUALITY) },
+            modifier = Modifier.testTag("tile_air_quality")
+        )
     }
 }
 
@@ -171,10 +201,11 @@ private fun WindTile(
     gustsKmh: Double,
     directionDeg: Double,
     unit: WindSpeedUnit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardinal = WmoWeather.windDirectionLabel(directionDeg)
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.Air, title = stringResource(R.string.tile_wind))
         Spacer(modifier = Modifier.height(10.dp))
         Row(
@@ -227,8 +258,12 @@ private fun WindTile(
 }
 
 @Composable
-private fun HumidityTile(humidity: Int, modifier: Modifier = Modifier) {
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+private fun HumidityTile(
+    humidity: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.WaterDrop, title = stringResource(R.string.tile_humidity))
         Spacer(modifier = Modifier.height(10.dp))
         Text(
@@ -255,9 +290,13 @@ private fun HumidityTile(humidity: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun UvTile(uvIndexMax: Double, modifier: Modifier = Modifier) {
+private fun UvTile(
+    uvIndexMax: Double,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val level = WmoWeather.uvLevelLabel(uvIndexMax)
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.WbSunny, title = stringResource(R.string.tile_uv))
         Spacer(modifier = Modifier.height(10.dp))
         Text(
@@ -301,6 +340,8 @@ private fun UvTile(uvIndexMax: Double, modifier: Modifier = Modifier) {
 @Composable
 private fun SunArcTile(
     sunStatus: SunStatus,
+    moonInfo: MoonInfo,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isNightOrOutsideDay = sunStatus.phase == SunPhase.BEFORE_SUNRISE ||
@@ -320,7 +361,7 @@ private fun SunArcTile(
         else -> "Jour en cours"
     }
 
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.WbTwilight, title = stringResource(R.string.tile_sun))
         Spacer(modifier = Modifier.height(6.dp))
         Canvas(
@@ -466,13 +507,96 @@ private fun SunArcTile(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            MiniMoonPhaseDisc(
+                moonInfo = moonInfo,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = moonInfo.phase.labelFr + if (moonInfo.isDemo) " • Démo" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${moonInfo.illuminationPercent} % • ${moonInfo.formatAgeDays()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiaryWhite,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun PressureTile(pressureHpa: Double, modifier: Modifier = Modifier) {
+fun MiniMoonPhaseDisc(
+    moonInfo: MoonInfo,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val r = size.minDimension * 0.48f
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val norm = moonInfo.normalizedPhase.toDouble()
+        val illum = moonInfo.illuminationFraction.coerceIn(0f, 1f)
+        val side = if (moonInfo.litOnRight) 1f else -1f
+
+        // Disque sombre (lumière cendrée)
+        drawCircle(
+            color = Color(0xFF314466).copy(alpha = 0.72f),
+            radius = r,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.25f),
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1.2f)
+        )
+        if (illum > 0.015f) {
+            val k = cos(2.0 * PI * norm).toFloat()
+            val path = Path().apply {
+                if (illum >= 0.988f) {
+                    addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r))
+                } else {
+                    val steps = 28
+                    for (i in 0..steps) {
+                        val t = (i / steps.toFloat()) * PI.toFloat()
+                        val x = cx + side * r * sin(t)
+                        val y = cy - r * cos(t)
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    for (i in steps downTo 0) {
+                        val t = (i / steps.toFloat()) * PI.toFloat()
+                        val x = cx + side * k * r * sin(t)
+                        val y = cy - r * cos(t)
+                        lineTo(x, y)
+                    }
+                    close()
+                }
+            }
+            drawPath(path = path, color = Color(0xFFEEF4FF))
+        }
+    }
+}
+
+@Composable
+private fun PressureTile(
+    pressureHpa: Double,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val normalized = ((pressureHpa - 980.0) / 60.0).toFloat().coerceIn(0f, 1f)
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.Speed, title = stringResource(R.string.tile_pressure))
         Spacer(modifier = Modifier.height(10.dp))
         Text(
@@ -502,9 +626,10 @@ private fun PressureTile(pressureHpa: Double, modifier: Modifier = Modifier) {
 private fun PrecipitationTile(
     maxProb: Int,
     totalMm24h: Double,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier = modifier, contentPadding = 16.dp) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.WaterDrop, title = stringResource(R.string.tile_precipitation))
         Spacer(modifier = Modifier.height(10.dp))
         Text(
@@ -527,6 +652,59 @@ private fun PrecipitationTile(
                 .fillMaxWidth()
                 .height(6.dp)
         )
+    }
+}
+
+@Composable
+private fun AirQualityTile(
+    snapshot: WeatherSnapshot,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val current = snapshot.current
+    val unreachable = snapshot.airQualityStatus == AirQualityStatus.UNREACHABLE ||
+        (current.pm25UgM3 == null && current.pm10UgM3 == null && current.dustUgM3 == null)
+    val pm25 = current.pm25UgM3 ?: 0.0
+    val label = when {
+        unreachable -> "Source injoignable"
+        pm25 >= 50.0 -> "Dégradée"
+        pm25 >= 25.0 -> "Médiocre"
+        pm25 >= 12.0 -> "Moyenne"
+        else -> "Bonne"
+    }
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                TileHeader(
+                    icon = if (unreachable) Icons.Rounded.CloudOff else Icons.Rounded.Grain,
+                    title = "Qualité de l'air"
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (unreachable) Color(0xFFFFD86B) else Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (unreachable) {
+                        "Open-Meteo Air Quality indisponible — touchez pour en savoir plus"
+                    } else {
+                        "PM2,5 : ${String.format(java.util.Locale.FRANCE, "%.1f", pm25)} µg/m³" +
+                            (current.dustUgM3?.let { " • Poussières : ${it.roundToInt()} µg/m³" } ?: "")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondaryWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

@@ -22,6 +22,19 @@ data class SearchUiState(
     val errorMessage: String? = null
 )
 
+enum class MetricDetailType(val labelFr: String) {
+    TEMPERATURE("Température & ressenti"),
+    WIND("Vent & rafales"),
+    HUMIDITY("Humidité & point de rosée"),
+    PRESSURE("Pression & tendance"),
+    UV("Indice UV & conseils"),
+    PRECIPITATION("Précipitations"),
+    SUN_MOON("Soleil & lune"),
+    AIR_QUALITY("Qualité de l'air"),
+    HOURLY("Prévisions 48 h"),
+    DAILY("Prévisions 10 jours")
+}
+
 /**
  * État unique de l'écran principal (Single Source of Truth).
  */
@@ -30,6 +43,7 @@ data class WeatherUiState(
     val selectedCityIndex: Int = 0,
     val weatherByCityId: Map<String, CityWeatherState> = emptyMap(),
     val preferences: AppPreferences = AppPreferences(),
+    val wallpaperPreferences: WallpaperPreferences = WallpaperPreferences(),
     val isRefreshing: Boolean = false,
     val isLocating: Boolean = false,
     val isPowerSaveMode: Boolean = false,
@@ -38,7 +52,8 @@ data class WeatherUiState(
     val isSearchSheetOpen: Boolean = false,
     val isFavoritesSheetOpen: Boolean = false,
     val isSettingsSheetOpen: Boolean = false,
-    val selectedAlertForDetail: WeatherAlert? = null
+    val selectedAlertForDetail: WeatherAlert? = null,
+    val selectedMetricDetail: MetricDetailType? = null
 ) {
     val activeCity: City
         get() = cities.getOrNull(selectedCityIndex) ?: cities.firstOrNull() ?: City.DEFAULT_PAU

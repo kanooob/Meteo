@@ -49,7 +49,13 @@ data class HourlyDto(
     @Json(name = "visibility") val visibility: List<Double?> = emptyList(),
     @Json(name = "cape") val cape: List<Double?> = emptyList(),
     @Json(name = "rain") val rain: List<Double?> = emptyList(),
-    @Json(name = "snowfall") val snowfall: List<Double?> = emptyList()
+    @Json(name = "snowfall") val snowfall: List<Double?> = emptyList(),
+    @Json(name = "relative_humidity_2m") val relativeHumidity2m: List<Int?> = emptyList(),
+    @Json(name = "wind_speed_10m") val windSpeed10m: List<Double?> = emptyList(),
+    @Json(name = "wind_gusts_10m") val windGusts10m: List<Double?> = emptyList(),
+    @Json(name = "wind_direction_10m") val windDirection10m: List<Double?> = emptyList(),
+    @Json(name = "pressure_msl") val pressureMsl: List<Double?> = emptyList(),
+    @Json(name = "uv_index") val uvIndex: List<Double?> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)

@@ -20,7 +20,8 @@ data class AppPreferences(
     val disasterEffectsEnabled: Boolean = true,
     val demoDisaster: DemoDisasterConfig? = null,
     val demoWeatherVariant: WeatherVariant? = null,
-    val demoPhenomena: Set<ScenePhenomenon> = emptySet()
+    val demoPhenomena: Set<ScenePhenomenon> = emptySet(),
+    val demoMoonPhase: MoonPhase? = null
 )
 
 object WeatherFormatter {

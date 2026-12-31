@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Météo</string>
-    <string name="app_version">0.9.1</string>
+    <string name="app_version">0.10.0</string>
     <string name="default_city_name">Pau</string>
     <string name="action_search_city">Rechercher une ville</string>
     <string name="action_my_location">Ma position</string>
@@ -61,4 +61,14 @@
     <string name="demo_variants_desc">Force une variante fine ou un phénomène dans l\'app et le fond d\'écran sans attendre la météo réelle.</string>
     <string name="demo_variants_family_label">Catégorie</string>
     <string name="demo_phenomena_label">Phénomènes complémentaires</string>
+
+    <!-- Widgets écran d'accueil -->
+    <string name="widget_compact_name">Météo (compact)</string>
+    <string name="widget_medium_name">Météo (moyen)</string>
+    <string name="widget_large_name">Météo (grand)</string>
+    <string name="widget_compact_desc">Température, condition et scène animée figée (2×2)</string>
+    <string name="widget_medium_desc">Ville, température, min/max et prochaines heures (4×2)</string>
+    <string name="widget_large_desc">Prévisions horaires et journalières sur la scène météo (4×3)</string>
+    <string name="widget_scene_cd">Aperçu météo de la ville</string>
+    <string name="widget_config_title">Ville du widget</string>
 </resources>

@@ -16,11 +16,14 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.WeatherViewModel
 import com.example.ui.components.AlertDetailSheet
+import com.example.ui.components.MetricDetailSheet
 import com.example.ui.screens.CitySearchSheet
 import com.example.ui.screens.FavoritesSheet
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.WeatherDashboardScreen
+import android.content.Intent
 import com.example.ui.theme.MeteoTheme
+import com.example.widget.MeteoWidgetRenderer
 
 class MainActivity : ComponentActivity() {
 
@@ -28,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleWidgetCityIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -83,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     onSettingsClick = viewModel::openSettingsSheet,
                     onDismissBanner = viewModel::dismissBanner,
                     onAlertClick = viewModel::openAlertDetail,
+                    onMetricClick = viewModel::openMetricDetail,
                     onDisableDemo = viewModel::disableDemoDisaster
                 )
 
@@ -127,6 +132,7 @@ class MainActivity : ComponentActivity() {
                         onDemoDisasterChange = viewModel::setDemoDisaster,
                         onDemoVariantChange = viewModel::setDemoWeatherVariant,
                         onToggleDemoPhenomenon = viewModel::toggleDemoPhenomenon,
+                        onDemoMoonPhaseChange = viewModel::setDemoMoonPhase,
                         onClearDemoVariants = viewModel::clearAllDemoVariants,
                         onDismiss = viewModel::closeSettingsSheet
                     )
@@ -143,7 +149,38 @@ class MainActivity : ComponentActivity() {
                         onDismiss = viewModel::closeAlertDetail
                     )
                 }
+
+                val selectedMetric = uiState.selectedMetricDetail
+                val activeSnapshot = uiState.activeWeather.snapshot
+                if (selectedMetric != null && activeSnapshot != null) {
+                    val now = System.currentTimeMillis()
+                    val moon = activeSnapshot.moonInfo(
+                        nowEpochMillis = now,
+                        latitude = uiState.activeCity.latitude,
+                        demoMoonPhase = uiState.preferences.demoMoonPhase
+                    )
+                    MetricDetailSheet(
+                        metric = selectedMetric,
+                        snapshot = activeSnapshot,
+                        tempUnit = uiState.preferences.temperatureUnit,
+                        windUnit = uiState.preferences.windSpeedUnit,
+                        moonInfo = moon,
+                        nowEpochMillis = now,
+                        onDismiss = viewModel::closeMetricDetail
+                    )
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetCityIntent(intent)
+    }
+
+    private fun handleWidgetCityIntent(intent: Intent?) {
+        val cityId = intent?.getStringExtra(MeteoWidgetRenderer.EXTRA_CITY_ID) ?: return
+        viewModel.selectCityById(cityId)
     }
 }

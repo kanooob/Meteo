@@ -13,6 +13,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.model.MoonInfo
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WeatherScene
@@ -128,7 +129,8 @@ data class CelestialLight(
     val ridgeMidColor: Int,
     val ridgeNearColor: Int,
     val groundReflectionColor: Int,
-    val horizonHazeColor: Int
+    val horizonHazeColor: Int,
+    val moonIllumination: Float = 0.35f
 )
 
 /**
@@ -142,6 +144,7 @@ object SceneLightingResolver {
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
         val isDawn = scene.timeOfDay == TimeOfDay.DAWN
         val isDusk = scene.timeOfDay == TimeOfDay.DUSK
+        val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
         val isSand = v == WeatherVariant.SANDSTORM || v == WeatherVariant.HABOOB ||
             v == WeatherVariant.SAND_HAZE || v == WeatherVariant.DUST_CLOUD
         val isTornado = v == WeatherVariant.VIOLENT_TORNADO || v == WeatherVariant.MULTIPLE_TORNADOES ||
@@ -159,15 +162,24 @@ object SceneLightingResolver {
             scene.kind == SceneKind.HEAVY_SHOWERS
         val isRain = scene.kind == SceneKind.RAIN
 
+        val sunProgress = scene.sunProgress
         val sunX = when {
-            isDawn || isDusk -> 0.50f
             isNight -> 0.76f
+            sunProgress != null -> 0.14f + sunProgress.coerceIn(0f, 1f) * 0.72f
+            isDawn -> 0.24f
+            isDusk -> 0.76f
             else -> 0.79f
         }
         val sunY = when {
-            isDawn -> 0.43f
-            isDusk -> 0.46f
             isNight -> 0.17f
+            sunProgress != null -> {
+                val p = sunProgress.coerceIn(0f, 1f)
+                val arc = sin(p * PI).toFloat()
+                // Lever / coucher derrière la crête (0.78) jusqu'au zénith (0.16)
+                (0.76f - arc * 0.60f).coerceIn(0.16f, 0.77f)
+            }
+            isDawn -> 0.62f
+            isDusk -> 0.64f
             else -> 0.16f
         }
 
@@ -238,17 +250,21 @@ object SceneLightingResolver {
                 groundReflectionColor = 0xFFFFA66B.toInt(),
                 horizonHazeColor = 0xFFEA8E6C.toInt()
             )
-            isNight -> CelestialLight(
-                xFraction = sunX, yFraction = sunY, isNight = true, isWarm = false,
-                glowColor = 0xFFDCE8FF.toInt(),
-                cloudLitColor = 0xFF4A628A.toInt(),
-                cloudShadowColor = 0xFF16213A.toInt(),
-                ridgeFarColor = 0xFF16223D.toInt(),
-                ridgeMidColor = 0xFF0E172C.toInt(),
-                ridgeNearColor = 0xFF080E1C.toInt(),
-                groundReflectionColor = 0xFFC5DCFA.toInt(),
-                horizonHazeColor = 0xFF24375C.toInt()
-            )
+            isNight -> {
+                val lift = 0.25f + 0.75f * moonIllum
+                CelestialLight(
+                    xFraction = sunX, yFraction = sunY, isNight = true, isWarm = false,
+                    glowColor = blendColorsStatic(0xFF566B8F.toInt(), 0xFFEAF2FF.toInt(), moonIllum),
+                    cloudLitColor = blendColorsStatic(0xFF1F2B42.toInt(), 0xFF7B95BD.toInt(), moonIllum),
+                    cloudShadowColor = blendColorsStatic(0xFF0A0F1D.toInt(), 0xFF1E2D4C.toInt(), moonIllum),
+                    ridgeFarColor = blendColorsStatic(0xFF0A1020.toInt(), 0xFF283D66.toInt(), moonIllum),
+                    ridgeMidColor = blendColorsStatic(0xFF060B16.toInt(), 0xFF1B2B4B.toInt(), moonIllum),
+                    ridgeNearColor = blendColorsStatic(0xFF04070F.toInt(), 0xFF101C34.toInt(), moonIllum),
+                    groundReflectionColor = blendColorsStatic(0xFF42597E.toInt(), 0xFFE4F0FF.toInt(), moonIllum),
+                    horizonHazeColor = blendColorsStatic(0xFF0C1528.toInt(), 0xFF3E5A88.toInt(), moonIllum),
+                    moonIllumination = lift
+                )
+            }
             isSnow || isCold -> CelestialLight(
                 xFraction = 0.72f, yFraction = 0.17f, isNight = false, isWarm = false,
                 glowColor = 0xFFF2F8FF.toInt(),
@@ -305,6 +321,14 @@ object SceneLightingResolver {
                 horizonHazeColor = 0xFFBCE0FA.toInt()
             )
         }
+    }
+
+    private fun blendColorsStatic(a: Int, b: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt()
+        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt()
+        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt()
+        return Color.argb(255, r, g, bl)
     }
 }
 
@@ -518,66 +542,116 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         cx: Float,
         cy: Float,
         radius: Float,
-        alpha: Float
+        alpha: Float,
+        moonInfo: MoonInfo? = null
     ) {
         if (alpha <= 0.01f) return
-        // Halo lunaire nacré large
-        textures.drawTintedPuff(
-            canvas, puffPaint, scratchRect,
-            cx = cx, cy = cy,
-            radiusX = radius * 4.4f, radiusY = radius * 4.4f,
-            colorRgb = 0xFFBCD3FA.toInt(), alpha = 0.22f * alpha
-        )
-        textures.drawTintedPuff(
-            canvas, puffPaint, scratchRect,
-            cx = cx, cy = cy,
-            radiusX = radius * 2.1f, radiusY = radius * 2.1f,
-            colorRgb = 0xFFEAF2FF.toInt(), alpha = 0.26f * alpha
-        )
+        val norm = (moonInfo?.normalizedPhase ?: 0.14f).toDouble()
+        val illum = (moonInfo?.illuminationFraction ?: 0.25f).coerceIn(0f, 1f)
+        val litOnRight = moonInfo?.litOnRight ?: true
+        val tiltDeg = if (moonInfo?.isSouthernHemisphere == true) 11f else -11f
 
-        // Lumière cendrée (face dans l'ombre faiblement éclairée par le reflet de la Terre)
-        fillPaint.resetFill()
-        fillPaint.color = applyAlpha(0xFF425575.toInt(), 0.30f * alpha)
-        canvas.drawCircle(cx, cy, radius * 0.98f, fillPaint)
+        // 1. Halo lunaire nacré proportionnel à la phase réelle
+        if (illum > 0.04f) {
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = cx, cy = cy,
+                radiusX = radius * (3.2f + 2.4f * illum),
+                radiusY = radius * (3.2f + 2.4f * illum),
+                colorRgb = blendColor(0xFF9CB6DF.toInt(), 0xFFD9E9FF.toInt(), illum),
+                alpha = (0.08f + 0.30f * illum) * alpha
+            )
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = cx, cy = cy,
+                radiusX = radius * (1.8f + 0.9f * illum),
+                radiusY = radius * (1.8f + 0.9f * illum),
+                colorRgb = 0xFFEAF3FF.toInt(),
+                alpha = (0.10f + 0.32f * illum) * alpha
+            )
+        }
 
-        // Croissant découpé proprement en calque local avec cratères discrets
-        val pad = radius * 1.4f
-        val layer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, null)
+        val save = canvas.save()
         try {
-            fillPaint.resetFill()
-            fillPaint.shader = RadialGradient(
-                cx - radius * 0.28f, cy + radius * 0.16f, radius * 1.5f,
-                intArrayOf(
-                    applyAlpha(0xFFF9FBFF.toInt(), 0.96f * alpha),
-                    applyAlpha(0xFFE1EAF7.toInt(), 0.90f * alpha),
-                    applyAlpha(0xFFC0CEE3.toInt(), 0.84f * alpha)
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, radius, fillPaint)
-            fillPaint.resetFill()
+            canvas.rotate(tiltDeg, cx, cy)
 
-            // Cratères lunaires très discrets côté éclairé
-            val craters = arrayOf(
-                floatArrayOf(-0.42f, -0.18f, 0.16f),
-                floatArrayOf(-0.56f, 0.24f, 0.12f),
-                floatArrayOf(-0.24f, 0.48f, 0.18f),
-                floatArrayOf(-0.18f, -0.52f, 0.10f),
-                floatArrayOf(-0.48f, 0.04f, 0.08f)
-            )
-            for (c in craters) {
-                fillPaint.color = applyAlpha(0xFF9AAEC9.toInt(), 0.24f * alpha)
-                canvas.drawCircle(cx + c[0] * radius, cy + c[1] * radius, c[2] * radius, fillPaint)
+            // 2. Lumière cendrée (face dans l'ombre faiblement éclairée par le reflet de la Terre)
+            val earthshineAlpha = (0.13f + 0.15f * (1f - illum)) * alpha
+            fillPaint.resetFill()
+            fillPaint.color = applyAlpha(0xFF394C6E.toInt(), earthshineAlpha)
+            canvas.drawCircle(cx, cy, radius * 0.985f, fillPaint)
+
+            // Fin liseré sombre-bleuté sur nouvelle lune pour suggérer le disque sans éblouir
+            if (illum < 0.06f) {
+                strokePaint.resetStroke((radius * 0.035f).coerceAtLeast(1f))
+                strokePaint.color = applyAlpha(0xFF8AA4CC.toInt(), 0.22f * alpha)
+                canvas.drawCircle(cx, cy, radius * 0.98f, strokePaint)
+                strokePaint.resetStroke()
             }
 
-            // Découpe de la phase croissante (DST_OUT strictement dans le calque local)
-            fillPaint.xfermode = dstOutXfermode
-            fillPaint.color = Color.BLACK
-            canvas.drawCircle(cx + radius * 0.36f, cy - radius * 0.20f, radius * 0.88f, fillPaint)
+            // 3. Disque éclairé selon la géométrie exacte du terminateur (sphère lambertienne)
+            if (illum > 0.015f) {
+                val side = if (litOnRight) 1f else -1f
+                val k = cos(2.0 * PI * norm).toFloat() // +1 = nouvelle, 0 = quartier, -1 = pleine
+                scratchPath.reset()
+                if (illum >= 0.988f) {
+                    scratchPath.addCircle(cx, cy, radius, Path.Direction.CW)
+                } else {
+                    val steps = 40
+                    for (i in 0..steps) {
+                        val t = (i / steps.toFloat()) * PI.toFloat()
+                        val x = cx + side * radius * sin(t)
+                        val y = cy - radius * cos(t)
+                        if (i == 0) scratchPath.moveTo(x, y) else scratchPath.lineTo(x, y)
+                    }
+                    for (i in steps downTo 0) {
+                        val t = (i / steps.toFloat()) * PI.toFloat()
+                        val x = cx + side * k * radius * sin(t)
+                        val y = cy - radius * cos(t)
+                        scratchPath.lineTo(x, y)
+                    }
+                    scratchPath.close()
+                }
+
+                val clipSave = canvas.save()
+                try {
+                    canvas.clipPath(scratchPath)
+                    fillPaint.resetFill()
+                    fillPaint.shader = RadialGradient(
+                        cx + side * radius * 0.24f, cy - radius * 0.14f, radius * 1.55f,
+                        intArrayOf(
+                            applyAlpha(0xFFFCFDFF.toInt(), (0.94f + 0.06f * illum) * alpha),
+                            applyAlpha(0xFFE4ECF8.toInt(), (0.88f + 0.08f * illum) * alpha),
+                            applyAlpha(0xFFBFCFDF.toInt(), (0.80f + 0.10f * illum) * alpha)
+                        ),
+                        null,
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, radius * 1.02f, fillPaint)
+                    fillPaint.resetFill()
+
+                    // Mers et cratères lunaires discrets répartis sur le disque
+                    val craters = arrayOf(
+                        floatArrayOf(-0.28f, -0.22f, 0.24f),
+                        floatArrayOf(0.24f, -0.10f, 0.20f),
+                        floatArrayOf(-0.18f, 0.26f, 0.22f),
+                        floatArrayOf(0.32f, 0.28f, 0.15f),
+                        floatArrayOf(0.06f, -0.44f, 0.13f),
+                        floatArrayOf(-0.48f, 0.04f, 0.11f),
+                        floatArrayOf(0.46f, -0.34f, 0.10f)
+                    )
+                    for (c in craters) {
+                        fillPaint.color = applyAlpha(0xFF93A8C4.toInt(), (0.16f + 0.10f * illum) * alpha)
+                        canvas.drawCircle(cx + c[0] * radius, cy + c[1] * radius, c[2] * radius, fillPaint)
+                    }
+                } finally {
+                    canvas.restoreToCount(clipSave)
+                }
+            }
         } finally {
             fillPaint.resetFill()
-            canvas.restoreToCount(layer)
+            strokePaint.resetStroke()
+            canvas.restoreToCount(save)
         }
     }
 
@@ -760,7 +834,8 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
 
     /**
      * Horizon en couches douces (collines lointaines, crête intermédiaire + silhouette urbaine
-     * très floue en fond) donnant une vraie profondeur photographique à toutes les scènes.
+     * très floue en fond) interagissant progressivement avec toutes les conditions météo
+     * et catastrophes via [ParticleEngine.landscape].
      */
     fun drawHorizonLandscape(
         canvas: Canvas,
@@ -769,21 +844,56 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         scene: WeatherScene,
         light: CelestialLight,
         time: Float,
-        alpha: Float
+        alpha: Float,
+        engine: ParticleEngine? = null
     ) {
         if (alpha <= 0.01f) return
-        val isSnow = scene.kind == SceneKind.SNOW ||
+        val ls = engine?.landscape
+        val snowAmt = ls?.snowAccumulation ?: if (
+            scene.kind == SceneKind.SNOW ||
             scene.variant == WeatherVariant.HOAR_FROST ||
             scene.variant == WeatherVariant.HARD_FROST ||
             scene.variant == WeatherVariant.COLD_WAVE
-        val isWet = scene.kind == SceneKind.RAIN ||
+        ) 0.75f else 0f
+        val frostAmt = ls?.frostAmount ?: if (
+            scene.variant == WeatherVariant.HOAR_FROST ||
+            scene.variant == WeatherVariant.HARD_FROST ||
+            scene.variant == WeatherVariant.FROST
+        ) 0.72f else 0f
+        val rainAmt = ls?.rainWetness ?: if (
+            scene.kind == SceneKind.RAIN ||
             scene.kind == SceneKind.HEAVY_SHOWERS ||
             scene.kind == SceneKind.THUNDERSTORM ||
             scene.kind == SceneKind.HAIL
+        ) 0.75f else 0f
+        val floodAmt = ls?.floodLevel ?: 0f
+        val valleyFogAmt = ls?.fogValleyDepth ?: if (scene.kind == SceneKind.FOG) 0.72f else 0f
+        val windBend = ls?.windBend ?: engine?.windStretchFactor ?: 0f
+        val windDir = engine?.windDirX ?: 1f
+        val wildfireAmt = ls?.wildfireSpread ?: 0f
+        val droughtAmt = ls?.droughtLevel ?: scene.dryIntensity.coerceIn(0f, 1f)
+        val lightningFlash = ls?.lightningHillFlash ?: engine?.lightningAlpha ?: 0f
 
         val farY = height * 0.795f
         val midY = height * 0.848f
         val nearY = height * 0.898f
+        val farAmp1 = height * 0.036f
+        val farAmp2 = height * 0.018f
+        val midAmp1 = height * 0.025f
+        val midAmp2 = height * 0.012f
+        val nearAmp1 = height * 0.014f
+        val nearAmp2 = height * 0.007f
+
+        // Teintes modulées par la sécheresse (jaunissement progressif des versants)
+        val farTopColor = if (droughtAmt > 0.05f) {
+            blendColor(light.ridgeFarColor, 0xFF9C8454.toInt(), droughtAmt * 0.55f)
+        } else light.ridgeFarColor
+        val midBaseColor = if (droughtAmt > 0.05f) {
+            blendColor(light.ridgeMidColor, 0xFF83683E.toInt(), droughtAmt * 0.62f)
+        } else light.ridgeMidColor
+        val nearBaseColor = if (droughtAmt > 0.05f) {
+            blendColor(light.ridgeNearColor, 0xFF5D4629.toInt(), droughtAmt * 0.68f)
+        } else light.ridgeNearColor
 
         // 1. Brume atmosphérique de séparation ciel / horizon (module selon humidité et visibilité)
         val humidityBoost = ((scene.relativeHumidity ?: 55) - 45).coerceAtLeast(0) / 55f
@@ -811,51 +921,198 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         canvas.drawRect(0f, farY - height * 0.14f, width, nearY + height * 0.04f, fillPaint)
         fillPaint.resetFill()
 
+        // 1b. Halo de soleil / lune sur la crête lorsqu'un astre est bas sur l'horizon
+        if (light.yFraction > 0.34f && (scene.kind == SceneKind.CLEAR_DAWN_DUSK ||
+                scene.kind == SceneKind.CLEAR_DAY || scene.kind == SceneKind.CLEAR_NIGHT ||
+                scene.kind == SceneKind.CLOUDY)
+        ) {
+            val lowFactor = ((light.yFraction - 0.34f) / 0.42f).coerceIn(0f, 1f)
+            val haloAlpha = lowFactor * (if (light.isNight) 0.28f * light.moonIllumination else 0.52f) * alpha
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = width * light.xFraction,
+                cy = farY - farAmp1 * 0.5f,
+                radiusX = width * 0.36f,
+                radiusY = height * 0.095f,
+                colorRgb = light.glowColor,
+                alpha = haloAlpha
+            )
+        }
+
         // 2. Crête lointaine douce (montagnes/collines)
         drawRidge(
             canvas, width, height, farY,
-            amp1 = height * 0.036f, amp2 = height * 0.018f, phase = 0.6f,
-            topColor = light.ridgeFarColor,
-            bottomColor = blendColor(light.ridgeFarColor, light.ridgeMidColor, 0.5f),
-            alpha = alpha * 0.58f
+            amp1 = farAmp1, amp2 = farAmp2, phase = 0.6f,
+            topColor = if (snowAmt > 0.05f) blendColor(farTopColor, 0xFFEAF3FC.toInt(), snowAmt * 0.38f) else farTopColor,
+            bottomColor = blendColor(farTopColor, midBaseColor, 0.5f),
+            alpha = alpha * 0.60f
         )
 
-        // 3. Silhouette de ville très douce et distante dans la vallée
+        // Manteau neigeux sur la crête lointaine
+        if (snowAmt > 0.06f) {
+            drawRidgeSnowCap(
+                canvas, width, farY, farAmp1, farAmp2, 0.6f,
+                thickness = height * (0.004f + 0.014f * snowAmt),
+                color = blendColor(0xFFDCEBF8.toInt(), 0xFFFFFFFF.toInt(), if (light.isNight) 0.25f + light.moonIllumination * 0.4f else 0.85f),
+                alpha = alpha * (0.35f + 0.55f * snowAmt)
+            )
+        }
+
+        // 2b. Brouillard accroché dans le creux entre la crête lointaine et la colline intermédiaire
+        if (valleyFogAmt > 0.05f) {
+            drawValleyFogBand(
+                canvas, width, height,
+                centerY = farY + height * 0.032f,
+                time = time,
+                windDir = windDir,
+                color = light.cloudLitColor,
+                alpha = alpha * valleyFogAmt * 0.52f,
+                seedOffset = 0f
+            )
+        }
+
+        // 2c. Incendie de forêt progressant sur le versant lointain/intermédiaire avec fumée
+        if (wildfireAmt > 0.05f) {
+            drawWildfireOnHillside(
+                canvas, width, height,
+                baseY = midY - height * 0.008f,
+                amp1 = midAmp1, amp2 = midAmp2, phase = 2.4f,
+                spread = wildfireAmt,
+                windDir = windDir,
+                time = time,
+                alpha = alpha
+            )
+        }
+
+        // 3. Silhouette de ville très douce dans la vallée (+ neige sur les toits)
+        val skylineBaseY = midY + height * 0.008f
         drawDistantSoftSkyline(
-            canvas, width, height, midY + height * 0.008f,
-            color = blendColor(light.ridgeFarColor, light.ridgeMidColor, 0.65f),
+            canvas, width, height, skylineBaseY,
+            color = blendColor(farTopColor, midBaseColor, 0.65f),
             windowGlow = light.isNight || scene.timeOfDay == TimeOfDay.DUSK,
-            alpha = alpha * 0.34f
+            alpha = alpha * (0.36f * (1f - floodAmt * 0.35f)),
+            snowAmount = snowAmt
         )
+
+        // 3b. Inondation montant contre la colline et noyant le bas de la ville en premier
+        if (floodAmt > 0.04f) {
+            val waterTopY = nearY + height * 0.025f - floodAmt * height * 0.095f
+            drawRisingFloodWater(
+                canvas, width, height,
+                waterTopY = waterTopY,
+                light = light,
+                time = time,
+                floodLevel = floodAmt,
+                alpha = alpha
+            )
+        }
 
         // 4. Colline intermédiaire
         drawRidge(
             canvas, width, height, midY,
-            amp1 = height * 0.025f, amp2 = height * 0.012f, phase = 2.4f,
-            topColor = if (isSnow) blendColor(light.ridgeMidColor, 0xFFE6F0FA.toInt(), 0.35f) else light.ridgeMidColor,
-            bottomColor = light.ridgeNearColor,
-            alpha = alpha * 0.72f
+            amp1 = midAmp1, amp2 = midAmp2, phase = 2.4f,
+            topColor = if (snowAmt > 0.05f) blendColor(midBaseColor, 0xFFE6F0FA.toInt(), snowAmt * 0.55f) else midBaseColor,
+            bottomColor = nearBaseColor,
+            alpha = alpha * 0.74f
         )
+
+        // Neige / gelée blanche sur la crête intermédiaire
+        if (snowAmt > 0.06f) {
+            drawRidgeSnowCap(
+                canvas, width, midY, midAmp1, midAmp2, 2.4f,
+                thickness = height * (0.005f + 0.016f * snowAmt),
+                color = blendColor(0xFFD5E6F5.toInt(), 0xFFFFFFFF.toInt(), if (light.isNight) 0.25f + light.moonIllumination * 0.4f else 0.90f),
+                alpha = alpha * (0.40f + 0.52f * snowAmt)
+            )
+        }
+        if (frostAmt > 0.06f) {
+            drawFrostRim(
+                canvas, width, midY, midAmp1, midAmp2, 2.4f,
+                time = time,
+                alpha = alpha * frostAmt * 0.68f
+            )
+        }
+
+        // 4b. Brouillard accroché dans le creux avant la colline proche (les sommets dépassent)
+        if (valleyFogAmt > 0.12f) {
+            drawValleyFogBand(
+                canvas, width, height,
+                centerY = midY + height * 0.036f,
+                time = time,
+                windDir = windDir,
+                color = light.horizonHazeColor,
+                alpha = alpha * valleyFogAmt * 0.58f,
+                seedOffset = 3.7f
+            )
+        }
 
         // 5. Sol premier plan (adapté : mouillé brillant, enneigé, sec ou neutre)
         drawRidge(
             canvas, width, height, nearY,
-            amp1 = height * 0.014f, amp2 = height * 0.007f, phase = 4.1f,
+            amp1 = nearAmp1, amp2 = nearAmp2, phase = 4.1f,
             topColor = when {
-                isSnow -> blendColor(light.ridgeNearColor, 0xFFDCEBF7.toInt(), 0.45f)
-                isWet -> blendColor(light.ridgeNearColor, 0xFF28425E.toInt(), 0.35f)
-                else -> light.ridgeNearColor
+                snowAmt > 0.15f -> blendColor(nearBaseColor, 0xFFDCEBF7.toInt(), snowAmt * 0.60f)
+                rainAmt > 0.15f -> blendColor(nearBaseColor, 0xFF28425E.toInt(), rainAmt * 0.42f)
+                else -> nearBaseColor
             },
-            bottomColor = blendColor(light.ridgeNearColor, Color.BLACK, 0.35f),
-            alpha = alpha * 0.88f
+            bottomColor = blendColor(nearBaseColor, Color.BLACK, 0.35f),
+            alpha = alpha * 0.89f
         )
 
+        // Manteau neigeux et givre au premier plan
+        if (snowAmt > 0.08f) {
+            drawRidgeSnowCap(
+                canvas, width, nearY, nearAmp1, nearAmp2, 4.1f,
+                thickness = height * (0.005f + 0.015f * snowAmt),
+                color = blendColor(0xFFD8E9F7.toInt(), 0xFFFFFFFF.toInt(), if (light.isNight) 0.28f + light.moonIllumination * 0.42f else 0.92f),
+                alpha = alpha * (0.38f + 0.52f * snowAmt)
+            )
+        }
+        if (frostAmt > 0.08f) {
+            drawFrostRim(
+                canvas, width, nearY, nearAmp1, nearAmp2, 4.1f,
+                time = time,
+                alpha = alpha * frostAmt * 0.62f
+            )
+        }
+
+        // 5b. Craquelures de sécheresse sur la pente proche
+        if (droughtAmt > 0.35f) {
+            drawDroughtCracks(
+                canvas, width, height, nearY, nearAmp1, nearAmp2, 4.1f,
+                intensity = ((droughtAmt - 0.35f) / 0.65f).coerceIn(0f, 1f),
+                alpha = alpha
+            )
+        }
+
+        // 5c. Végétation en silhouette qui se couche sous le vent (arbres / herbes de crête)
+        drawRidgeVegetation(
+            canvas, width, height,
+            baseY = nearY, amp1 = nearAmp1, amp2 = nearAmp2, phase = 4.1f,
+            color = blendColor(nearBaseColor, Color.BLACK, 0.32f),
+            windBend = windBend,
+            windDir = windDir,
+            gustPulse = engine?.gustPulse ?: 0f,
+            snowAmount = snowAmt,
+            time = time,
+            alpha = alpha * 0.85f
+        )
+
+        // 5d. Flash d'orage illuminant les crêtes de la colline
+        if (lightningFlash > 0.04f) {
+            drawLightningRidgeFlash(canvas, width, farY, farAmp1, farAmp2, 0.6f, lightningFlash * alpha * 0.72f)
+            drawLightningRidgeFlash(canvas, width, midY, midAmp1, midAmp2, 2.4f, lightningFlash * alpha * 0.92f)
+        }
+
         // 6. Reflets lumineux du soleil / de la lune sur le sol mouillé ou les nappes d'eau
-        if (isWet || scene.kind == SceneKind.CLEAR_DAWN_DUSK || scene.kind == SceneKind.CLEAR_NIGHT) {
+        if (rainAmt > 0.08f || floodAmt > 0.06f || scene.kind == SceneKind.CLEAR_DAWN_DUSK || scene.kind == SceneKind.CLEAR_NIGHT) {
+            val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
             val shimmerStrength = when {
-                isWet -> 0.28f
+                floodAmt > 0.1f -> 0.24f + floodAmt * 0.18f
+                rainAmt > 0.08f && light.isNight -> 0.12f + 0.18f * moonIllum * rainAmt
+                rainAmt > 0.08f -> 0.28f * rainAmt
                 scene.kind == SceneKind.CLEAR_DAWN_DUSK -> 0.16f
-                else -> 0.11f
+                else -> 0.02f + 0.22f * moonIllum
             }
             drawGroundLightReflection(
                 canvas = canvas,
@@ -869,23 +1126,411 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             )
         }
 
-        // 7. Légère brume d'éclaboussure et vaguelettes fines sous la pluie
-        if (isWet) {
-            val intensity = when (scene.kind) {
-                SceneKind.HEAVY_SHOWERS, SceneKind.THUNDERSTORM, SceneKind.HAIL -> 1.0f
-                else -> 0.45f + scene.intensity * 0.18f
-            }
+        // 7. Filets de pluie ruisselant sur les pentes + brume d'éclaboussure au pied
+        if (rainAmt > 0.06f) {
+            drawRainRivulets(
+                canvas = canvas,
+                width = width,
+                height = height,
+                midY = midY,
+                midAmp1 = midAmp1,
+                midAmp2 = midAmp2,
+                nearY = nearY,
+                time = time,
+                wetness = rainAmt,
+                color = light.groundReflectionColor,
+                alpha = alpha
+            )
             drawRainGroundMistAndRipples(
                 canvas = canvas,
                 width = width,
                 height = height,
                 groundY = nearY + height * 0.012f,
                 time = time,
-                intensity = intensity,
+                intensity = rainAmt,
                 color = light.groundReflectionColor,
                 alpha = alpha
             )
         }
+    }
+
+    private fun ridgeY(t: Float, baseY: Float, amp1: Float, amp2: Float, phase: Float): Float {
+        return baseY -
+            sin(t * PI.toFloat() * 1.65f + phase) * amp1 -
+            sin(t * PI.toFloat() * 3.8f + phase * 1.9f) * amp2
+    }
+
+    private fun drawRidgeSnowCap(
+        canvas: Canvas,
+        width: Float,
+        baseY: Float,
+        amp1: Float,
+        amp2: Float,
+        phase: Float,
+        thickness: Float,
+        color: Int,
+        alpha: Float
+    ) {
+        val steps = 28
+        scratchPath.reset()
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val y = ridgeY(t, baseY, amp1, amp2, phase) - thickness * 0.2f
+            if (i == 0) scratchPath.moveTo(x, y) else scratchPath.lineTo(x, y)
+        }
+        for (i in steps downTo 0) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val drape = thickness * (0.65f + 0.55f * ((sin(t * 17f + phase * 2f) + 1f) * 0.5f))
+            val y = ridgeY(t, baseY, amp1, amp2, phase) + drape
+            scratchPath.lineTo(x, y)
+        }
+        scratchPath.close()
+        fillPaint.resetFill()
+        fillPaint.color = applyAlpha(color, alpha)
+        canvas.drawPath(scratchPath, fillPaint)
+        fillPaint.resetFill()
+    }
+
+    private fun drawFrostRim(
+        canvas: Canvas,
+        width: Float,
+        baseY: Float,
+        amp1: Float,
+        amp2: Float,
+        phase: Float,
+        time: Float,
+        alpha: Float
+    ) {
+        val steps = 28
+        scratchPath.reset()
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val y = ridgeY(t, baseY, amp1, amp2, phase)
+            if (i == 0) scratchPath.moveTo(x, y) else scratchPath.lineTo(x, y)
+        }
+        strokePaint.resetStroke(2.2f)
+        strokePaint.color = applyAlpha(0xFFE8F6FF.toInt(), alpha * 0.72f)
+        canvas.drawPath(scratchPath, strokePaint)
+
+        // Petits éclats de gelée blanche scintillant sur les hauteurs
+        fillPaint.resetFill()
+        for (i in 0 until 14) {
+            val t = 0.04f + (i / 14f) * 0.92f
+            val glint = (0.35f + 0.65f * ((sin(time * 2.2f + i * 2.7f) + 1f) * 0.5f))
+            val gx = t * width
+            val gy = ridgeY(t, baseY, amp1, amp2, phase) + ((i * 13) % 7) * 1.4f
+            fillPaint.color = applyAlpha(Color.WHITE, alpha * glint * 0.75f)
+            canvas.drawCircle(gx, gy, 1.2f + glint * 0.9f, fillPaint)
+        }
+        fillPaint.resetFill()
+        strokePaint.resetStroke()
+    }
+
+    private fun drawValleyFogBand(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        centerY: Float,
+        time: Float,
+        windDir: Float,
+        color: Int,
+        alpha: Float,
+        seedOffset: Float
+    ) {
+        if (alpha <= 0.01f) return
+        val count = 6
+        val period = 1.65f
+        for (i in 0 until count) {
+            val raw = (i / count.toFloat()) + (time * 0.012f * windDir) + seedOffset * 0.1f
+            val norm = ((raw % period) + period) % period - 0.32f
+            val cx = norm * width
+            val edgeFade = when {
+                norm < 0.05f -> ((norm + 0.32f) / 0.37f).coerceIn(0f, 1f)
+                norm > 0.95f -> ((1.33f - norm) / 0.38f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            if (edgeFade <= 0.02f) continue
+            val ry = height * (0.028f + (i % 2) * 0.010f)
+            val rx = width * (0.24f + (i % 3) * 0.06f)
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = cx,
+                cy = centerY + sin(time * 0.4f + i * 1.7f) * height * 0.005f,
+                radiusX = rx,
+                radiusY = ry,
+                colorRgb = color,
+                alpha = alpha * edgeFade * 0.85f
+            )
+        }
+    }
+
+    private fun drawRisingFloodWater(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        waterTopY: Float,
+        light: CelestialLight,
+        time: Float,
+        floodLevel: Float,
+        alpha: Float
+    ) {
+        val steps = 26
+        scratchPath.reset()
+        scratchPath.moveTo(0f, height)
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val wave = sin(t * PI.toFloat() * 4f + time * 1.9f) * height * (0.003f + 0.004f * floodLevel) +
+                sin(t * PI.toFloat() * 9f - time * 1.3f) * height * 0.0018f
+            scratchPath.lineTo(x, waterTopY + wave)
+        }
+        scratchPath.lineTo(width, height)
+        scratchPath.close()
+
+        val waterTop = blendColor(0xFF284862.toInt(), light.horizonHazeColor, 0.25f)
+        val waterBot = blendColor(0xFF102030.toInt(), light.ridgeNearColor, 0.35f)
+        fillPaint.resetFill()
+        fillPaint.shader = LinearGradient(
+            0f, waterTopY, 0f, height,
+            intArrayOf(applyAlpha(waterTop, alpha * 0.82f), applyAlpha(waterBot, alpha * 0.94f)),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(scratchPath, fillPaint)
+        fillPaint.resetFill()
+
+        // Ligne d'écume / reflet doux sur la crête de la crue
+        scratchPath.reset()
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val wave = sin(t * PI.toFloat() * 4f + time * 1.9f) * height * (0.003f + 0.004f * floodLevel)
+            val y = waterTopY + wave
+            if (i == 0) scratchPath.moveTo(x, y) else scratchPath.lineTo(x, y)
+        }
+        strokePaint.resetStroke(2.2f)
+        strokePaint.color = applyAlpha(0xFFD6EAFA.toInt(), alpha * (0.35f + 0.35f * floodLevel))
+        canvas.drawPath(scratchPath, strokePaint)
+        strokePaint.resetStroke()
+    }
+
+    private fun drawWildfireOnHillside(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        baseY: Float,
+        amp1: Float,
+        amp2: Float,
+        phase: Float,
+        spread: Float,
+        windDir: Float,
+        time: Float,
+        alpha: Float
+    ) {
+        val centerT = 0.68f
+        val halfSpan = 0.06f + spread * 0.16f
+        val count = (4 + (spread * 7).toInt()).coerceAtMost(11)
+        for (i in 0 until count) {
+            val u = (i / (count - 1f).coerceAtLeast(1f)) * 2f - 1f
+            val t = (centerT + u * halfSpan).coerceIn(0.08f, 0.92f)
+            val x = t * width
+            val y = ridgeY(t, baseY, amp1, amp2, phase) + height * 0.005f
+            val flicker = 0.72f + 0.28f * sin(time * 5.2f + i * 2.1f)
+            // Lueur orange rampante sur le versant
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = x, cy = y - height * 0.006f,
+                radiusX = width * (0.042f + spread * 0.025f),
+                radiusY = height * (0.022f + spread * 0.014f),
+                colorRgb = if (i % 2 == 0) 0xFFFF6A1A.toInt() else 0xFFFFA038.toInt(),
+                alpha = alpha * (0.36f + 0.36f * spread) * flicker
+            )
+            // Panache de fumée porté par le vent
+            val drift = windDir * width * (0.04f + spread * 0.06f)
+            val rise = height * (0.032f + (i % 3) * 0.016f) * (0.6f + 0.4f * spread)
+            textures.drawTintedPuff(
+                canvas, puffPaint, scratchRect,
+                cx = x + drift * (0.5f + 0.3f * ((time * 0.3f + i * 0.2f) % 1f)),
+                cy = y - rise,
+                radiusX = width * (0.085f + spread * 0.05f),
+                radiusY = height * (0.042f + spread * 0.022f),
+                colorRgb = 0xFF3E3532.toInt(),
+                alpha = alpha * (0.20f + 0.22f * spread)
+            )
+        }
+    }
+
+    private fun drawDroughtCracks(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        nearY: Float,
+        nearAmp1: Float,
+        nearAmp2: Float,
+        phase: Float,
+        intensity: Float,
+        alpha: Float
+    ) {
+        if (intensity <= 0.01f) return
+        strokePaint.resetStroke(1.3f)
+        strokePaint.color = applyAlpha(0xFF2B1D0E.toInt(), alpha * intensity * 0.55f)
+        val crackCount = (5 + (intensity * 6).toInt()).coerceAtMost(11)
+        for (i in 0 until crackCount) {
+            val t = 0.08f + (i / crackCount.toFloat()) * 0.84f
+            val sx = t * width
+            val sy = ridgeY(t, nearY, nearAmp1, nearAmp2, phase) + height * 0.012f
+            val h = height * (0.028f + (i % 3) * 0.014f)
+            val midX = sx + (if (i % 2 == 0) 1f else -1f) * width * 0.014f
+            scratchPath.reset()
+            scratchPath.moveTo(sx, sy)
+            scratchPath.lineTo(midX, sy + h * 0.52f)
+            scratchPath.lineTo(midX + (if (i % 3 == 0) -1f else 1f) * width * 0.018f, sy + h)
+            canvas.drawPath(scratchPath, strokePaint)
+            // Petite bifurcation
+            canvas.drawLine(midX, sy + h * 0.52f, midX - width * 0.012f, sy + h * 0.78f, strokePaint)
+        }
+        strokePaint.resetStroke()
+    }
+
+    private fun drawRidgeVegetation(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        baseY: Float,
+        amp1: Float,
+        amp2: Float,
+        phase: Float,
+        color: Int,
+        windBend: Float,
+        windDir: Float,
+        gustPulse: Float,
+        snowAmount: Float,
+        time: Float,
+        alpha: Float
+    ) {
+        val trees = floatArrayOf(
+            0.05f, 0.024f,
+            0.085f, 0.032f,
+            0.13f, 0.020f,
+            0.19f, 0.028f,
+            0.24f, 0.018f,
+            0.74f, 0.022f,
+            0.79f, 0.034f,
+            0.84f, 0.026f,
+            0.89f, 0.030f,
+            0.94f, 0.022f
+        )
+        strokePaint.resetStroke()
+        fillPaint.resetFill()
+        val treeColor = if (snowAmount > 0.25f) blendColor(color, 0xFFB8CFE4.toInt(), snowAmount * 0.35f) else color
+        var idx = 0
+        while (idx + 1 < trees.size) {
+            val t = trees[idx]
+            val h = trees[idx + 1] * height
+            val x = t * width
+            val y = ridgeY(t, baseY, amp1, amp2, phase) + 2f
+            val flutter = sin(time * (1.8f + windBend * 4.5f) + idx * 1.4f) * (0.08f + windBend * 0.22f)
+            val lean = windDir * (windBend * 0.72f + gustPulse * windBend * 0.25f + flutter * 0.35f) * h
+            val tipX = x + lean
+            val tipY = y - h * (1f - windBend * 0.22f)
+
+            // Tronc souple
+            strokePaint.strokeWidth = (h * 0.09f).coerceIn(1.5f, 3.6f)
+            strokePaint.color = applyAlpha(treeColor, alpha)
+            scratchPath.reset()
+            scratchPath.moveTo(x, y)
+            scratchPath.quadTo(x + lean * 0.35f, y - h * 0.5f, tipX, tipY)
+            canvas.drawPath(scratchPath, strokePaint)
+
+            // Houppier / sapin stylisé couché par le vent
+            val crownW = h * 0.34f
+            scratchPath.reset()
+            scratchPath.moveTo(tipX, tipY - h * 0.16f)
+            scratchPath.lineTo(x + lean * 0.28f - crownW, y - h * 0.26f)
+            scratchPath.lineTo(x + lean * 0.28f + crownW, y - h * 0.26f)
+            scratchPath.close()
+            fillPaint.color = applyAlpha(treeColor, alpha)
+            canvas.drawPath(scratchPath, fillPaint)
+
+            if (snowAmount > 0.25f) {
+                fillPaint.color = applyAlpha(0xFFEAF3FC.toInt(), alpha * snowAmount * 0.65f)
+                scratchPath.reset()
+                scratchPath.moveTo(tipX, tipY - h * 0.16f)
+                scratchPath.lineTo(x + lean * 0.58f - crownW * 0.55f, y - h * 0.60f)
+                scratchPath.lineTo(x + lean * 0.58f + crownW * 0.55f, y - h * 0.60f)
+                scratchPath.close()
+                canvas.drawPath(scratchPath, fillPaint)
+            }
+            idx += 2
+        }
+        fillPaint.resetFill()
+        strokePaint.resetStroke()
+    }
+
+    private fun drawLightningRidgeFlash(
+        canvas: Canvas,
+        width: Float,
+        baseY: Float,
+        amp1: Float,
+        amp2: Float,
+        phase: Float,
+        alpha: Float
+    ) {
+        val steps = 28
+        scratchPath.reset()
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = t * width
+            val y = ridgeY(t, baseY, amp1, amp2, phase)
+            if (i == 0) scratchPath.moveTo(x, y) else scratchPath.lineTo(x, y)
+        }
+        strokePaint.resetStroke(5.0f)
+        strokePaint.color = applyAlpha(0xFF9ACBFF.toInt(), alpha * 0.36f)
+        canvas.drawPath(scratchPath, strokePaint)
+        strokePaint.strokeWidth = 1.8f
+        strokePaint.color = applyAlpha(0xFFF2F8FF.toInt(), alpha * 0.85f)
+        canvas.drawPath(scratchPath, strokePaint)
+        strokePaint.resetStroke()
+    }
+
+    private fun drawRainRivulets(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        midY: Float,
+        midAmp1: Float,
+        midAmp2: Float,
+        nearY: Float,
+        time: Float,
+        wetness: Float,
+        color: Int,
+        alpha: Float
+    ) {
+        if (wetness <= 0.05f) return
+        strokePaint.resetStroke(1.3f)
+        val count = (6 + (wetness * 8).toInt()).coerceAtMost(14)
+        for (i in 0 until count) {
+            val t = 0.05f + (i / count.toFloat()) * 0.90f
+            val topX = t * width
+            val topY = ridgeY(t, midY, midAmp1, midAmp2, 2.4f) + height * 0.008f
+            val slopeLen = (nearY - topY).coerceAtLeast(height * 0.03f)
+            val cycle = (time * (0.55f + (i % 3) * 0.22f) + i * 0.29f) % 1f
+            val segStart = (cycle - 0.28f).coerceAtLeast(0f)
+            val segEnd = cycle.coerceAtMost(1f)
+            if (segEnd <= segStart) continue
+            val drift = (if (i % 2 == 0) 1f else -1f) * width * 0.012f
+            val x1 = topX + drift * segStart
+            val y1 = topY + slopeLen * segStart
+            val x2 = topX + drift * segEnd
+            val y2 = topY + slopeLen * segEnd
+            val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f) * wetness * 0.42f * alpha
+            strokePaint.color = applyAlpha(color, fade)
+            canvas.drawLine(x1, y1, x2, y2, strokePaint)
+        }
+        strokePaint.resetStroke()
     }
 
     private fun drawRidge(
@@ -931,7 +1576,8 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         baseY: Float,
         color: Int,
         windowGlow: Boolean,
-        alpha: Float
+        alpha: Float,
+        snowAmount: Float = 0f
     ) {
         val buildings = floatArrayOf(
             0.06f, 0.025f, 0.032f,
@@ -963,6 +1609,12 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             fillPaint.color = applyAlpha(color, alpha * 0.55f)
             scratchRect.set(bx, baseY - bh, bx + bw, baseY + height * 0.04f)
             canvas.drawRoundRect(scratchRect, 4f, 4f, fillPaint)
+            if (snowAmount > 0.12f) {
+                fillPaint.color = applyAlpha(0xFFEAF4FC.toInt(), (alpha * 1.45f * snowAmount).coerceAtMost(0.88f))
+                val capH = (height * (0.003f + 0.006f * snowAmount)).coerceAtLeast(2f)
+                scratchRect.set(bx - 1f, baseY - bh - capH * 0.5f, bx + bw + 1f, baseY - bh + capH * 0.65f)
+                canvas.drawRoundRect(scratchRect, 3f, 3f, fillPaint)
+            }
             if (windowGlow) {
                 fillPaint.color = applyAlpha(0xFFFFD9A0.toInt(), alpha * 0.50f)
                 canvas.drawCircle(bx + bw * 0.35f, baseY - bh * 0.65f, 1.3f, fillPaint)

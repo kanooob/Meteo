@@ -1,6 +1,8 @@
 package com.example.ui.background
 
+import com.example.model.DisasterOverlay
 import com.example.model.SceneWindResolver
+import com.example.model.WeatherScene
 import com.example.model.WeatherVariant
 import com.example.model.WindTarget
 import kotlin.math.PI
@@ -231,6 +233,8 @@ class ParticleEngine(seed: Int = 42) {
     private var tremorRemainingSec: Float = 0f
     private var nextTremorInSec: Float = 6.5f
 
+    val landscape = LandscapeAnimator()
+
     var elapsedSeconds: Float = 0f
         private set
 
@@ -246,7 +250,9 @@ class ParticleEngine(seed: Int = 42) {
         windGustsKmh: Double = windSpeedKmh,
         lightningFrequencyBoost: Float = 1.0f,
         variant: WeatherVariant? = null,
-        windFloor: WindTarget? = null
+        windFloor: WindTarget? = null,
+        scene: WeatherScene? = null,
+        disaster: DisasterOverlay? = null
     ) {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         elapsedSeconds += dt
@@ -475,6 +481,17 @@ class ParticleEngine(seed: Int = 42) {
                 tremorRemainingSec = TREMOR_DURATION_SEC
                 nextTremorInSec = 8.5f + random.nextFloat() * 4.5f
             }
+        }
+
+        // Interaction météo / catastrophes avec la colline et l'horizon (transitions douces)
+        if (scene != null || disaster != null) {
+            landscape.step(
+                dtSeconds = dt,
+                scene = scene,
+                disaster = disaster,
+                windStretchFactor = windStretchFactor,
+                lightningAlpha = lightningAlpha
+            )
         }
     }
 
