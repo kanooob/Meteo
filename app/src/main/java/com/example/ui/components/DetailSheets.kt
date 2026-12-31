@@ -229,7 +229,8 @@ private fun TemperatureDetailContent(snapshot: WeatherSnapshot, tempUnit: Temper
 private fun WindDetailContent(snapshot: WeatherSnapshot, windUnit: WindSpeedUnit) {
     val current = snapshot.current
     val next24 = snapshot.hourly.take(24)
-    val cardinal = WmoWeather.windDirectionLabel(current.windDirectionDeg)
+    val fromCardinal = WmoWeather.windDirectionLabel(current.windDirectionDeg)
+    val toCardinal = WmoWeather.windToDirectionLabel(current.windDirectionDeg)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -238,13 +239,15 @@ private fun WindDetailContent(snapshot: WeatherSnapshot, windUnit: WindSpeedUnit
     ) {
         MetricHeroValue(
             primary = WeatherFormatter.formatWind(current.windSpeedKmh, windUnit),
-            secondary = "Rafales ${WeatherFormatter.formatWind(current.windGustsKmh, windUnit)} • $cardinal (${current.windDirectionDeg.roundToInt()}°)",
+            secondary = "Rafales ${WeatherFormatter.formatWind(current.windGustsKmh, windUnit)} • D'où : $fromCardinal (${current.windDirectionDeg.roundToInt()}°) → vers $toCardinal",
             modifier = Modifier.weight(1f)
         )
         Canvas(
             modifier = Modifier
                 .size(64.dp)
-                .semantics { contentDescription = "Boussole de direction du vent : $cardinal" }
+                .semantics {
+                    contentDescription = "Vent venant de $fromCardinal et soufflant vers $toCardinal"
+                }
         ) {
             val r = size.minDimension * 0.44f
             val center = Offset(size.width / 2f, size.height / 2f)
@@ -254,7 +257,8 @@ private fun WindDetailContent(snapshot: WeatherSnapshot, windUnit: WindSpeedUnit
                 center = center,
                 style = Stroke(width = 3f)
             )
-            rotate(degrees = current.windDirectionDeg.toFloat(), pivot = center) {
+            // Convention claire : la flèche pointe dans le sens où souffle le vent (+180°).
+            rotate(degrees = (current.windDirectionDeg + 180.0).toFloat(), pivot = center) {
                 val arrow = Path().apply {
                     moveTo(center.x, center.y - r * 0.72f)
                     lineTo(center.x + r * 0.34f, center.y + r * 0.44f)
@@ -274,7 +278,7 @@ private fun WindDetailContent(snapshot: WeatherSnapshot, windUnit: WindSpeedUnit
         current.windSpeedKmh >= 20.0 -> "Brise modérée à assez fraîche, bien ressentie en terrain dégagé."
         else -> "Vent faible à calme, peu d'effet sur la sensation thermique."
     }
-    ExplanationCard(windNote)
+    ExplanationCard("$windNote La flèche indique la direction vers laquelle souffle le vent.")
 
     val speeds = next24.mapNotNull { it.windSpeedKmh?.toFloat() }
     if (speeds.size >= 3) {
@@ -341,13 +345,15 @@ private fun HumidityDetailContent(snapshot: WeatherSnapshot, tempUnit: Temperatu
 @Composable
 private fun PressureDetailContent(snapshot: WeatherSnapshot) {
     val current = snapshot.current
-    val next12 = snapshot.hourly.take(12)
-    val futurePressure = next12.lastOrNull()?.pressureHpa
+    val next24 = snapshot.hourly.take(24)
+    val startPressure = next24.firstNotNullOfOrNull { it.pressureHpa } ?: current.pressureHpa
+    val endPressure = next24.lastOrNull { it.pressureHpa != null }?.pressureHpa
+    val delta = endPressure?.let { it - startPressure }
     val trendLabel = when {
-        futurePressure == null -> "Tendance non disponible"
-        futurePressure - current.pressureHpa >= 2.0 -> "En hausse (+${String.format(Locale.FRANCE, "%.1f", futurePressure - current.pressureHpa)} hPa)"
-        futurePressure - current.pressureHpa <= -2.0 -> "En baisse (${String.format(Locale.FRANCE, "%.1f", futurePressure - current.pressureHpa)} hPa)"
-        else -> "Stable"
+        delta == null -> "Tendance non disponible"
+        delta >= 2.0 -> "En hausse (+${String.format(Locale.FRANCE, "%.1f", delta)} hPa sur 24 h)"
+        delta <= -2.0 -> "En baisse (${String.format(Locale.FRANCE, "%.1f", delta)} hPa sur 24 h)"
+        else -> "Stable (${String.format(Locale.FRANCE, "%+.1f", delta)} hPa sur 24 h)"
     }
 
     MetricHeroValue(
@@ -438,7 +444,7 @@ private fun PrecipitationDetailContent(snapshot: WeatherSnapshot) {
     )
     Spacer(modifier = Modifier.height(12.dp))
     HourlyMetricList(
-        rows = next24.take(12).map { h ->
+        rows = next24.map { h ->
             Triple(
                 WeatherFormatter.formatHourLabel(h.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds),
                 "${h.precipitationProbability} %",
@@ -603,11 +609,12 @@ private fun HourlyDetailContent(
                 color = Color.White,
                 modifier = Modifier.width(56.dp)
             )
-            WeatherVectorIcon(weatherCode = h.weatherCode, isDay = h.isDay, size = 24.dp)
+            val effectiveCode = effectiveHourlyWeatherCode(h)
+            WeatherVectorIcon(weatherCode = effectiveCode, isDay = h.isDay, size = 24.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = WmoWeather.fromCode(h.weatherCode).labelFr,
+                    text = WmoWeather.fromCode(effectiveCode).labelFr,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White
                 )

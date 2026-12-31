@@ -170,24 +170,26 @@ private fun DrawScope.drawMiniSun(center: Offset, radius: Float) {
 }
 
 private fun DrawScope.drawMiniMoon(center: Offset, radius: Float) {
-    val path = Path().apply {
+    val fullMoon = Path().apply {
         addOval(androidx.compose.ui.geometry.Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
     }
-    drawCircle(color = MoonSilver.copy(alpha = 0.20f), radius = radius * 1.4f, center = center)
-    drawCircle(color = MoonSilver, radius = radius, center = center)
-    // Découpe par croissant avec couleur de fond semi-sombre douce via cercle superposé subtil
-    drawCircle(
-        color = Color(0xFF1F2D4A),
-        radius = radius * 0.80f,
-        center = Offset(center.x + radius * 0.38f, center.y - radius * 0.24f)
-    )
+    val shadow = Path().apply {
+        val sx = center.x + radius * 0.42f
+        val sy = center.y - radius * 0.22f
+        val sr = radius * 0.84f
+        addOval(androidx.compose.ui.geometry.Rect(sx - sr, sy - sr, sx + sr, sy + sr))
+    }
+    val crescent = Path().apply {
+        op(fullMoon, shadow, androidx.compose.ui.graphics.PathOperation.Difference)
+    }
+    drawCircle(color = MoonSilver.copy(alpha = 0.22f), radius = radius * 1.38f, center = center)
+    drawPath(path = crescent, color = MoonSilver)
     // Étoile minuscule à côté
     drawCircle(
         color = Color.White.copy(alpha = 0.9f),
         radius = radius * 0.14f,
         center = Offset(center.x - radius * 0.95f, center.y - radius * 0.65f)
     )
-    path.reset()
 }
 
 private fun DrawScope.drawCloudShape(

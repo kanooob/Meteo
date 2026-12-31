@@ -254,6 +254,7 @@ private fun WallpaperSettingsContent(
                 demoPhenomena = appPreferences.demoPhenomena,
                 demoMoonPhase = appPreferences.demoMoonPhase,
                 demoPrecipitationMmH = appPreferences.demoPrecipitationMmH,
+                demoForceNight = appPreferences.demoForceNight,
                 previewTransitionProgress = if (previewTransitionActive) previewTransitionProgress else null,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
@@ -646,7 +647,21 @@ private fun WallpaperSettingsContent(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            val quietNow = remember(settingsContext) { SystemQuietModeDetector.isQuietModeActive(settingsContext) }
+            val dndActiveNow = remember(settingsContext) { SystemQuietModeDetector.isDndActive(settingsContext) }
+            val silentActiveNow = remember(settingsContext) { SystemQuietModeDetector.isSilentActive(settingsContext) }
+            Text(
+                text = "Déclencheurs de nuit forcée",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White
+            )
+            Text(
+                text = "Cochez individuellement les états qui basculent la scène en nuit douce. Les alertes graves restent immédiatement visibles.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondaryWhite
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 1. Ne pas déranger
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -654,31 +669,95 @@ private fun WallpaperSettingsContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Nuit forcée en mode Sommeil / Ne pas déranger",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Ne pas déranger",
+                        style = MaterialTheme.typography.bodyLarge,
                         color = Color.White
                     )
                     Text(
-                        text = if (quietNow) {
-                            "Mode silencieux / Ne pas déranger détecté actuellement. Les alertes graves restent immédiatement visibles."
-                        } else {
-                            "Bascule en nuit douce dès que le mode Sommeil, Ne pas déranger ou silencieux est actif, puis fondu vers la vraie météo au retour."
-                        },
+                        text = if (dndActiveNow) "Actif actuellement sur l'appareil" else "Filtre d'interruption Android activé",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (quietNow) RainAccent else TextSecondaryWhite
+                        color = if (dndActiveNow) RainAccent else TextTertiaryWhite
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Switch(
-                    checked = wallpaperPreferences.forceNightOnDndOrBedtime,
+                    checked = wallpaperPreferences.forceNightOnDnd,
                     onCheckedChange = { enabled ->
-                        onUpdatePreferences(wallpaperPreferences.copy(forceNightOnDndOrBedtime = enabled))
+                        onUpdatePreferences(wallpaperPreferences.copy(forceNightOnDnd = enabled))
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = MeteoPrimary
                     ),
                     modifier = Modifier.testTag("wp_force_night_dnd_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 2. Mode silencieux
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Mode silencieux",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (silentActiveNow) "Actif actuellement sur l'appareil" else "Sonnerie coupée (hors vibreur seul)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (silentActiveNow) RainAccent else TextTertiaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.forceNightOnSilent,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(wallpaperPreferences.copy(forceNightOnSilent = enabled))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_force_night_silent_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3. Mode Sommeil
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Mode Sommeil",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Détecté via le filtre d'interruption système activé par Bien-être numérique / Sommeil",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.forceNightOnBedtime,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(wallpaperPreferences.copy(forceNightOnBedtime = enabled))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_force_night_bedtime_toggle")
                 )
             }
 
@@ -879,6 +958,7 @@ private fun WallpaperLivePreviewCard(
     demoPhenomena: Set<ScenePhenomenon>,
     demoMoonPhase: com.example.model.MoonPhase?,
     demoPrecipitationMmH: Double?,
+    demoForceNight: Boolean,
     previewTransitionProgress: Float?,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
@@ -898,7 +978,8 @@ private fun WallpaperLivePreviewCard(
         demoWeatherVariant,
         demoPhenomena,
         demoMoonPhase,
-        demoPrecipitationMmH
+        demoPrecipitationMmH,
+        demoForceNight
     ) {
         val now = System.currentTimeMillis()
         val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
@@ -911,7 +992,7 @@ private fun WallpaperLivePreviewCard(
             com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
         } ?: java.time.ZoneId.systemDefault()
         val moon = com.example.model.MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
-        when {
+        val raw = when {
             demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
                 moonInfo = moon,
                 precipitationRateMmH = demoPrecipitationMmH,
@@ -944,6 +1025,17 @@ private fun WallpaperLivePreviewCard(
                 isPrecipitationDemo = demoPrecipitationMmH != null
             )
         }
+        if (demoForceNight) {
+            raw.copy(
+                kind = when (raw.kind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                    else -> raw.kind
+                },
+                timeOfDay = TimeOfDay.NIGHT
+            )
+        } else {
+            raw
+        }
     }
     val previewNow = remember(alertsCache, demoDisaster, snapshot) { System.currentTimeMillis() }
     val effectiveAlerts = remember(alertsCache, demoDisaster, cityName, previewNow) {
@@ -956,7 +1048,9 @@ private fun WallpaperLivePreviewCard(
             com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
         } ?: java.time.ZoneId.systemDefault()
     }
-    val isQuietNow = remember(context, previewNow) { SystemQuietModeDetector.isQuietModeActive(context) }
+    val isQuietNow = remember(context, wallpaperPrefs, previewNow) {
+        SystemQuietModeDetector.isQuietModeActive(context, wallpaperPrefs)
+    }
     val nightHold = remember(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts, isQuietNow) {
         NightHoldResolver.resolve(
             realScene = scene,

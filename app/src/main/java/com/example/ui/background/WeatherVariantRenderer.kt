@@ -528,35 +528,29 @@ class WeatherVariantRenderer(
         melting: Boolean,
         alpha: Float
     ) {
-        val baseY = height * (1f - heightFactor)
-        path.reset()
-        path.moveTo(0f, height)
-        path.lineTo(0f, baseY)
-        path.cubicTo(
-            width * 0.26f, baseY - height * 0.025f,
-            width * 0.54f, baseY + height * 0.02f,
-            width, baseY - height * 0.015f
-        )
-        path.lineTo(width, height)
-        path.close()
-        val topCol = when {
+        // Plus de rectangle/dalle blanche en bas : l'enneigement progressif est peint directement sur les collines.
+        val driftColor = when {
             melting -> 0xFFB8C7D4.toInt()
-            isNight -> 0xFF9FB3CA.toInt()
-            else -> 0xFFF2F7FC.toInt()
+            isNight -> 0xFFADC2D8.toInt()
+            else -> 0xFFF4F8FC.toInt()
         }
-        val botCol = if (melting) 0xFF6B7F90.toInt() else 0xFFCDE0F0.toInt()
-        fillPaint.resetFill()
-        fillPaint.shader = LinearGradient(
-            0f, baseY - 20f, 0f, height,
-            intArrayOf(
-                NativeSceneRenderer.applyAlpha(topCol, 0.72f * alpha),
-                NativeSceneRenderer.applyAlpha(botCol, 0.85f * alpha)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(path, fillPaint)
-        fillPaint.resetFill()
+        val baseY = height * (AtmosphericSceneDrawer.NEAR_RIDGE_Y + 0.045f)
+        val puffs = 4
+        for (i in 0 until puffs) {
+            val cx = width * (0.14f + i * 0.24f)
+            val cy = baseY + (i % 2) * height * 0.018f
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = cx,
+                cy = cy,
+                radiusX = width * (0.20f + heightFactor * 0.6f),
+                radiusY = height * (0.025f + heightFactor * 0.18f),
+                colorRgb = driftColor,
+                alpha = (if (melting) 0.18f else 0.28f) * alpha
+            )
+        }
     }
 
     private fun drawBlackIceGround(
@@ -567,28 +561,12 @@ class WeatherVariantRenderer(
         mirror: Boolean,
         alpha: Float
     ) {
-        val topY = height * 0.855f
-        val topCol = if (mirror) 0xFF1F2B38.toInt() else 0xFF8AB5D4.toInt()
-        val botCol = if (mirror) 0xFF0A111A.toInt() else 0xFF4F7896.toInt()
-        fillPaint.resetFill()
-        fillPaint.shader = LinearGradient(
-            0f, topY - 18f, 0f, height,
-            intArrayOf(
-                NativeSceneRenderer.applyAlpha(topCol, 0f),
-                NativeSceneRenderer.applyAlpha(topCol, (if (mirror) 0.72f else 0.48f) * alpha),
-                NativeSceneRenderer.applyAlpha(botCol, 0.86f * alpha)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, topY - 18f, width, height, fillPaint)
-        fillPaint.resetFill()
-
+        val topY = height * (AtmosphericSceneDrawer.NEAR_RIDGE_Y + 0.04f)
         strokePaint.resetStroke(if (mirror) 2.2f else 1.8f)
         for (i in 0 until 7) {
             val p = ((time * 0.14f + i * 0.17f) % 1f)
             val x = p * width * 1.4f - width * 0.2f
-            val y = topY + (height - topY) * (0.20f + (i % 3) * 0.28f)
+            val y = topY + (height - topY) * (0.20f + (i % 3) * 0.26f)
             val fade = sin(p * PI.toFloat()).coerceIn(0f, 1f)
             strokePaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, (if (mirror) 0.42f else 0.26f) * fade * alpha)
             canvas.drawLine(x, y, x + width * 0.16f, y - 4f, strokePaint)
@@ -604,28 +582,15 @@ class WeatherVariantRenderer(
         intensity: Float,
         alpha: Float
     ) {
-        val topY = height * (0.87f - intensity * 0.04f)
+        val topY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y
+        // Scintillements discrets de givre sur les versants (sans dalle opaque en bas)
         fillPaint.resetFill()
-        fillPaint.shader = LinearGradient(
-            0f, topY - 12f, 0f, height,
-            intArrayOf(
-                NativeSceneRenderer.applyAlpha(0xFFEAF5FF.toInt(), 0f),
-                NativeSceneRenderer.applyAlpha(0xFFEAF5FF.toInt(), (0.42f + intensity * 0.22f) * alpha),
-                NativeSceneRenderer.applyAlpha(0xFFC7DFEE.toInt(), (0.58f + intensity * 0.20f) * alpha)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, topY - 12f, width, height, fillPaint)
-        fillPaint.resetFill()
-
-        // Scintillements discrets de givre
-        for (i in 0 until 14) {
+        for (i in 0 until 18) {
             val twinkle = 0.35f + 0.65f * ((sin(time * 2.1f + i * 1.7f) + 1f) * 0.5f)
             val x = ((i * 73) % 100) / 100f * width
             val y = topY + (((i * 29) % 100) / 100f) * (height - topY)
-            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, twinkle * intensity * 0.65f * alpha)
-            canvas.drawCircle(x, y, 2.2f, fillPaint)
+            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, twinkle * intensity * 0.62f * alpha)
+            canvas.drawCircle(x, y, 2.1f, fillPaint)
         }
         fillPaint.resetFill()
     }
@@ -638,25 +603,9 @@ class WeatherVariantRenderer(
         dryIntensity: Float,
         alpha: Float
     ) {
-        val topY = height * (0.86f - dryIntensity * 0.04f)
-        val earthLight = if (isNight) 0xFF5A422B.toInt() else 0xFFB88C5A.toInt()
-        val earthDark = if (isNight) 0xFF322214.toInt() else 0xFF7B5733.toInt()
-        fillPaint.resetFill()
-        fillPaint.shader = LinearGradient(
-            0f, topY - 12f, 0f, height,
-            intArrayOf(
-                NativeSceneRenderer.applyAlpha(earthLight, 0f),
-                NativeSceneRenderer.applyAlpha(earthLight, (0.35f + dryIntensity * 0.30f) * alpha),
-                NativeSceneRenderer.applyAlpha(earthDark, (0.55f + dryIntensity * 0.28f) * alpha)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, topY - 12f, width, height, fillPaint)
-        fillPaint.resetFill()
-
-        strokePaint.resetStroke(1.6f + dryIntensity * 1.4f)
-        strokePaint.color = NativeSceneRenderer.applyAlpha(0xFF3A2414.toInt(), (0.28f + dryIntensity * 0.38f) * alpha)
+        strokePaint.resetStroke(1.4f + dryIntensity * 1.2f)
+        val crackCol = if (isNight) 0xFF1F1610.toInt() else 0xFF3A2414.toInt()
+        strokePaint.color = NativeSceneRenderer.applyAlpha(crackCol, (0.24f + dryIntensity * 0.32f) * alpha)
         val cracks = arrayOf(
             floatArrayOf(0.08f, 0.92f, 0.22f, 0.95f, 0.16f, 0.99f),
             floatArrayOf(0.22f, 0.95f, 0.38f, 0.92f, 0.44f, 0.98f),
@@ -714,31 +663,37 @@ class WeatherVariantRenderer(
     }
 
     private fun drawBouncingHail(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
-        val groundY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y + height * 0.06f
-        val count = min(18, engine.hailStones.size)
+        // Voile blanc granuleux léger + grêlons rebondissant au pied des collines
         fillPaint.resetFill()
+        fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFEAF3FA.toInt(), 0.16f * alpha)
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+
+        val groundY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y + height * 0.055f
+        val count = min(22, engine.hailStones.size)
         for (i in 0 until count) {
             val h = engine.hailStones[i]
             if (!h.x.isFinite()) continue
-            val bouncePhase = (engine.elapsedSeconds * 3.8f + i * 0.57f) % 1f
-            val bounceArc = abs(sin(bouncePhase * PI.toFloat())) * height * 0.032f
+            val bouncePhase = (engine.elapsedSeconds * (3.6f + (i % 3) * 0.5f) + i * 0.57f) % 1f
+            val bounceArc = abs(sin(bouncePhase * PI.toFloat())) * height * 0.036f
             val cx = h.x * width
-            val cy = groundY - bounceArc
-            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, h.alpha * 0.78f * alpha)
+            val cy = groundY + (i % 4) * height * 0.016f - bounceArc
+            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, h.alpha * 0.85f * alpha)
             canvas.drawCircle(cx, cy, h.size * 0.92f, fillPaint)
+            fillPaint.color = NativeSceneRenderer.applyAlpha(0xFFA7C8E4.toInt(), h.alpha * 0.45f * alpha)
+            canvas.drawCircle(cx + h.size * 0.2f, cy + h.size * 0.2f, h.size * 0.42f, fillPaint)
         }
         fillPaint.resetFill()
     }
 
     private fun drawHeatShimmer(canvas: Canvas, width: Float, height: Float, time: Float, strength: Float, alpha: Float) {
-        val hazeTop = height * 0.59f
+        val hazeTop = height * 0.72f
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, hazeTop, 0f, height,
             intArrayOf(
                 NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0f),
-                NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0.18f * strength * alpha),
-                NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), 0.26f * strength * alpha)
+                NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0.11f * strength * alpha),
+                NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), 0.19f * strength * alpha)
             ),
             null,
             Shader.TileMode.CLAMP
@@ -746,23 +701,23 @@ class WeatherVariantRenderer(
         canvas.drawRect(0f, hazeTop, width, height, fillPaint)
         fillPaint.resetFill()
 
-        strokePaint.resetStroke(5f + strength * 3f)
-        for (i in 0 until 5) {
-            val yBase = hazeTop + (height - hazeTop) * (0.20f + i * 0.18f)
+        strokePaint.resetStroke(3.2f + strength * 1.8f)
+        for (i in 0 until 3) {
+            val yBase = height * (0.83f + i * 0.052f)
             path.reset()
             val steps = 18
             for (s in 0..steps) {
                 val t = s / steps.toFloat()
                 val x = -width * 0.05f + t * width * 1.10f
-                val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (4f + strength * 4f)
+                val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (2.5f + strength * 2.5f)
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            val peak = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.12f * strength * alpha)
+            val peak = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.05f * strength * alpha)
             val zero = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0f)
             strokePaint.shader = LinearGradient(
                 0f, yBase, width, yBase,
                 intArrayOf(zero, peak, peak, zero),
-                floatArrayOf(0f, 0.16f, 0.84f, 1f),
+                floatArrayOf(0f, 0.20f, 0.80f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawPath(path, strokePaint)

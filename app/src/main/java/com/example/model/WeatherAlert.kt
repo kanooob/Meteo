@@ -30,6 +30,7 @@ enum class AlertPhenomenon(val labelFr: String, val shortLabelFr: String) {
     STORM("Tempête", "Tempête"),
     HIGH_WIND("Vent violent", "Vent"),
     SNOW("Neige", "Neige"),
+    HAIL("Grêle", "Grêle"),
     ICE("Verglas", "Verglas"),
     HEAT_WAVE("Canicule", "Canicule"),
     EXTREME_COLD("Grand froid", "Grand froid"),

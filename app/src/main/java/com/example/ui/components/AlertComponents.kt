@@ -102,6 +102,7 @@ fun AlertPhenomenon.iconVector(): ImageVector = when (this) {
     AlertPhenomenon.STORM -> Icons.Rounded.Thunderstorm
     AlertPhenomenon.HIGH_WIND -> Icons.Rounded.Air
     AlertPhenomenon.SNOW -> Icons.Rounded.AcUnit
+    AlertPhenomenon.HAIL -> Icons.Rounded.Grain
     AlertPhenomenon.ICE -> Icons.Rounded.SevereCold
     AlertPhenomenon.HEAT_WAVE -> Icons.Rounded.WbSunny
     AlertPhenomenon.EXTREME_COLD -> Icons.Rounded.SevereCold
@@ -177,8 +178,10 @@ fun AlertBannerStack(
                     Text(
                         text = if (expanded) {
                             "Réduire les alertes"
+                        } else if (hiddenCount == 1) {
+                            "Voir l'autre alerte active"
                         } else {
-                            "Voir les $hiddenCount autre(s) alerte(s) active(s)"
+                            "Voir les $hiddenCount autres alertes actives"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White
@@ -427,12 +430,17 @@ fun AlertDetailSheet(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        if (!alert.isDemo && !alert.rawLevelLabel.isNullOrBlank() &&
-                            !alert.rawLevelLabel.equals(alert.severity.labelFr, ignoreCase = true)
+                        val cleanLevelLabel = if (alert.isDemo) {
+                            null
+                        } else {
+                            com.example.data.remote.AlertsParsers.translateRawLevelLabel(alert.rawLevelLabel)
+                        }
+                        if (!cleanLevelLabel.isNullOrBlank() &&
+                            !cleanLevelLabel.equals(alert.severity.labelFr, ignoreCase = true)
                         ) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = alert.rawLevelLabel,
+                                text = cleanLevelLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondaryWhite
                             )
@@ -543,7 +551,8 @@ fun AlertDetailSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Honnêteté : sources et heure réelle de récupération
-            DetailRow(icon = Icons.Rounded.Info, label = "Source(s)", value = alert.allSourcesLabel())
+            val sourceLabel = if (alert.secondarySources.isEmpty()) "Source" else "Sources"
+            DetailRow(icon = Icons.Rounded.Info, label = sourceLabel, value = alert.allSourcesLabel())
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (alert.isDemo) "Générée localement le $fetchedLabel" else "Récupérée le $fetchedLabel",
@@ -552,10 +561,16 @@ fun AlertDetailSheet(
             )
 
             if (!alert.isDemo && alertsCache != null && alertsCache.unreachableSources.isNotEmpty()) {
+                val unreachableCount = alertsCache.unreachableSources.size
                 val names = alertsCache.unreachableSources.joinToString(", ") { it.shortName }
+                val prefix = if (unreachableCount == 1) {
+                    "Source temporairement injoignable"
+                } else {
+                    "Sources temporairement injoignables"
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Source(s) temporairement injoignable(s) lors de la dernière vérification : $names.",
+                    text = "$prefix lors de la dernière vérification : $names.",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFFFFD86B)
                 )

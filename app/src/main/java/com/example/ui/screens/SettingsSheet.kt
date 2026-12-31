@@ -95,6 +95,7 @@ fun SettingsSheet(
     onDemoVariantChange: (WeatherVariant?) -> Unit = {},
     onToggleDemoPhenomenon: (ScenePhenomenon) -> Unit = {},
     onDemoMoonPhaseChange: (MoonPhase?) -> Unit = {},
+    onDemoForceNightChange: (Boolean) -> Unit = {},
     onDemoPrecipitationChange: (Double?) -> Unit = {},
     onClearDemoVariants: () -> Unit = {},
     onDismiss: () -> Unit
@@ -104,6 +105,7 @@ fun SettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF161F30),
+        scrimColor = Color.Black.copy(alpha = 0.68f),
         contentColor = Color.White
     ) {
         Column(
@@ -389,7 +391,9 @@ fun SettingsSheet(
             // Sélecteur de phase lunaire (mode démo local)
             DemoMoonPhaseSection(
                 activePhase = preferences.demoMoonPhase,
-                onPhaseChange = onDemoMoonPhaseChange
+                forceNight = preferences.demoForceNight,
+                onPhaseChange = onDemoMoonPhaseChange,
+                onForceNightChange = onDemoForceNightChange
             )
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -612,8 +616,10 @@ private fun DemoWeatherVariantsSection(
     var selectedFamily by remember {
         mutableStateOf(activeVariant?.family ?: VariantFamily.RAIN)
     }
-    if (activeVariant != null) {
-        selectedFamily = activeVariant.family
+    androidx.compose.runtime.LaunchedEffect(activeVariant) {
+        if (activeVariant != null) {
+            selectedFamily = activeVariant.family
+        }
     }
 
     Text(
@@ -632,7 +638,10 @@ private fun DemoWeatherVariantsSection(
         Spacer(modifier = Modifier.height(10.dp))
         val activeSummary = buildList {
             activeVariant?.let { add(it.labelFr) }
-            if (activePhenomena.isNotEmpty()) add("${activePhenomena.size} phénomène(s)")
+            if (activePhenomena.isNotEmpty()) {
+                val count = activePhenomena.size
+                add(if (count == 1) "1 phénomène" else "$count phénomènes")
+            }
         }.joinToString(" • ")
         OutlinedButton(
             onClick = onClearAll,
@@ -751,7 +760,9 @@ private fun DemoWeatherVariantsSection(
 @Composable
 private fun DemoMoonPhaseSection(
     activePhase: MoonPhase?,
-    onPhaseChange: (MoonPhase?) -> Unit
+    forceNight: Boolean,
+    onPhaseChange: (MoonPhase?) -> Unit,
+    onForceNightChange: (Boolean) -> Unit
 ) {
     Text(
         text = "Phase de la lune (Démo)",
@@ -764,6 +775,35 @@ private fun DemoMoonPhaseSection(
         style = MaterialTheme.typography.bodySmall,
         color = TextSecondaryWhite
     )
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Forcer la nuit en démo",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White
+            )
+            Text(
+                text = "Permet de voir la pleine ou nouvelle lune même en plein jour.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextTertiaryWhite
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = forceNight,
+            onCheckedChange = onForceNightChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MeteoPrimary
+            ),
+            modifier = Modifier.testTag("demo_force_night_toggle")
+        )
+    }
     Spacer(modifier = Modifier.height(10.dp))
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -787,7 +827,7 @@ private fun DemoMoonPhaseSection(
             FilterChip(
                 selected = selected,
                 onClick = { onPhaseChange(if (selected) null else phase) },
-                label = { Text(phase.shortLabelFr) },
+                label = { Text(phase.labelFr) },
                 shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color(0xFF7B95BD).copy(alpha = 0.55f),
@@ -806,6 +846,30 @@ private fun DemoPrecipitationSection(
     activeMmH: Double?,
     onChange: (Double?) -> Unit
 ) {
+    // Courbe non linéaire (puissance 2,6) pour rendre 0,05..20 mm/h finement réglable au doigt.
+    fun mmToSlider(mm: Double?): Float {
+        if (mm == null || mm <= 0.0) return 0f
+        return Math.pow(mm.coerceIn(0.0, 20.0) / 20.0, 1.0 / 2.6).toFloat().coerceIn(0f, 1f)
+    }
+    fun sliderToMm(pos: Float): Double? {
+        if (pos <= 0.02f) return null
+        val raw = 20.0 * Math.pow(pos.coerceIn(0f, 1f).toDouble(), 2.6)
+        return when {
+            raw < 0.05 -> 0.05
+            raw < 1.0 -> kotlin.math.round(raw * 20.0) / 20.0
+            else -> kotlin.math.round(raw * 2.0) / 2.0
+        }
+    }
+
+    var dragPos by remember { mutableStateOf(mmToSlider(activeMmH)) }
+    var isDragging by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(activeMmH, isDragging) {
+        if (!isDragging) {
+            dragPos = mmToSlider(activeMmH)
+        }
+    }
+    val displayedMmH = if (isDragging) sliderToMm(dragPos) else activeMmH
+
     Text(
         text = "Quantité de précipitations (Démo)",
         style = MaterialTheme.typography.titleMedium,
@@ -819,10 +883,15 @@ private fun DemoPrecipitationSection(
     )
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        text = if (activeMmH == null) {
+        text = if (displayedMmH == null) {
             "Actuel : ${PrecipitationScale.describeRateFr(null)}"
         } else {
-            String.format(java.util.Locale.FRANCE, "Actuel : %.2f mm/h — %s", activeMmH, PrecipitationScale.describeRateFr(activeMmH))
+            String.format(
+                java.util.Locale.FRANCE,
+                "Actuel : %.2f mm/h — %s",
+                displayedMmH,
+                PrecipitationScale.describeRateFr(displayedMmH)
+            )
         },
         style = MaterialTheme.typography.labelLarge,
         color = RainAccent,
@@ -836,7 +905,11 @@ private fun DemoPrecipitationSection(
     ) {
         FilterChip(
             selected = activeMmH == null,
-            onClick = { onChange(null) },
+            onClick = {
+                isDragging = false
+                dragPos = 0f
+                onChange(null)
+            },
             label = { Text("Auto (réel)") },
             shape = RoundedCornerShape(12.dp),
             colors = FilterChipDefaults.filterChipColors(
@@ -855,7 +928,12 @@ private fun DemoPrecipitationSection(
             }
             FilterChip(
                 selected = selected,
-                onClick = { onChange(if (selected) null else preset) },
+                onClick = {
+                    isDragging = false
+                    val next = if (selected) null else preset
+                    dragPos = mmToSlider(next)
+                    onChange(next)
+                },
                 label = { Text(label) },
                 shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
@@ -869,9 +947,16 @@ private fun DemoPrecipitationSection(
     }
     Spacer(modifier = Modifier.height(6.dp))
     Slider(
-        value = (activeMmH ?: 0.0).toFloat().coerceIn(0f, 20f),
-        onValueChange = { onChange(it.toDouble()) },
-        valueRange = 0f..20f,
+        value = dragPos,
+        onValueChange = {
+            isDragging = true
+            dragPos = it
+        },
+        onValueChangeFinished = {
+            isDragging = false
+            onChange(sliderToMm(dragPos))
+        },
+        valueRange = 0f..1f,
         colors = SliderDefaults.colors(
             thumbColor = RainAccent,
             activeTrackColor = RainAccent

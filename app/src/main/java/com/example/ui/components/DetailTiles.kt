@@ -205,6 +205,7 @@ private fun WindTile(
     modifier: Modifier = Modifier
 ) {
     val cardinal = WmoWeather.windDirectionLabel(directionDeg)
+    val toCardinal = WmoWeather.windToDirectionLabel(directionDeg)
     GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
         TileHeader(icon = Icons.Rounded.Air, title = stringResource(R.string.tile_wind))
         Spacer(modifier = Modifier.height(10.dp))
@@ -222,9 +223,11 @@ private fun WindTile(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Direction $cardinal",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondaryWhite
+                    text = "D'où : $cardinal → $toCardinal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Canvas(modifier = Modifier.size(44.dp)) {
@@ -236,7 +239,8 @@ private fun WindTile(
                     center = center,
                     style = Stroke(width = 2.5f)
                 )
-                rotate(degrees = directionDeg.toFloat(), pivot = center) {
+                // La flèche pointe dans la direction vers laquelle le vent souffle (+180°).
+                rotate(degrees = (directionDeg + 180.0).toFloat(), pivot = center) {
                     val arrow = Path().apply {
                         moveTo(center.x, center.y - r * 0.72f)
                         lineTo(center.x + r * 0.34f, center.y + r * 0.44f)
@@ -311,27 +315,36 @@ private fun UvTile(
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondaryWhite
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
+                .height(14.dp)
         ) {
             val h = size.height
             val w = size.width
+            val barH = 6.dp.toPx().coerceAtMost(h * 0.55f)
+            val barTop = (h - barH) * 0.5f
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     colors = listOf(TempMild, TempWarm, TempHot, Color(0xFFD14DF5))
                 ),
-                topLeft = Offset(0f, h * 0.2f),
-                size = Size(w, h * 0.6f),
-                cornerRadius = CornerRadius(h * 0.3f, h * 0.3f)
+                topLeft = Offset(0f, barTop),
+                size = Size(w, barH),
+                cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f)
             )
             val frac = (uvIndexMax / 11.0).toFloat().coerceIn(0f, 1f)
+            val outerR = (h * 0.44f).coerceAtMost(6.dp.toPx())
+            val cx = (w * frac).coerceIn(outerR, (w - outerR).coerceAtLeast(outerR))
+            drawCircle(
+                color = Color(0xFF0E1B2E).copy(alpha = 0.55f),
+                radius = outerR,
+                center = Offset(cx, h * 0.5f)
+            )
             drawCircle(
                 color = Color.White,
-                radius = h * 0.56f,
-                center = Offset(w * frac, h * 0.5f)
+                radius = outerR * 0.72f,
+                center = Offset(cx, h * 0.5f)
             )
         }
     }
@@ -371,9 +384,9 @@ private fun SunArcTile(
         ) {
             val w = size.width
             val h = size.height
-            val horizonY = h * 0.78f
-            val arcRadiusX = w * 0.42f
-            val arcRadiusY = h * 0.62f
+            val horizonY = h * 0.70f
+            val arcRadiusX = w * 0.40f
+            val arcRadiusY = h * 0.48f
             val centerX = w * 0.5f
 
             // Ligne d'horizon
@@ -431,12 +444,12 @@ private fun SunArcTile(
                     )
                     drawCircle(
                         color = SunGold.copy(alpha = 0.34f),
-                        radius = 12f,
+                        radius = 10f.coerceAtMost(h * 0.20f),
                         center = Offset(sunX, sunY)
                     )
                     drawCircle(
                         color = Color(0xFFFFF6D1),
-                        radius = 6f,
+                        radius = 5.5f.coerceAtMost(h * 0.11f),
                         center = Offset(sunX, sunY)
                     )
                 }
@@ -448,19 +461,19 @@ private fun SunArcTile(
                     } else {
                         centerX + arcRadiusX
                     }
-                    val markerY = horizonY + 8f
+                    val markerY = (horizonY + 6f).coerceAtMost(h - 9f)
                     val glowColor = when (sunStatus.timeOfDay) {
                         TimeOfDay.DAWN, TimeOfDay.DUSK -> Color(0xFFFFA56B)
                         else -> Color(0xFF9DB9E8)
                     }
                     drawCircle(
                         color = glowColor.copy(alpha = 0.28f),
-                        radius = 10f,
+                        radius = 8f,
                         center = Offset(markerX, markerY)
                     )
                     drawCircle(
                         color = glowColor,
-                        radius = 4.5f,
+                        radius = 4f,
                         center = Offset(markerX, markerY)
                     )
                 }

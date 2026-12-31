@@ -23,7 +23,9 @@ data class AppPreferences(
     val demoPhenomena: Set<ScenePhenomenon> = emptySet(),
     val demoMoonPhase: MoonPhase? = null,
     /** Quantité de précipitations (mm/h) forcée en mode démo pour tester l'échelle de pluie/neige/grêle. */
-    val demoPrecipitationMmH: Double? = null
+    val demoPrecipitationMmH: Double? = null,
+    /** Force le ciel de nuit en mode démo afin de visualiser pleine lune / nouvelle lune même en journée. */
+    val demoForceNight: Boolean = false
 )
 
 object WeatherFormatter {
@@ -57,8 +59,16 @@ object WeatherFormatter {
         return if (isoTime.length >= 16) isoTime.substring(11, 16) else isoTime
     }
 
-    fun formatTimestamp(epochMillis: Long): String {
+    fun formatTimestamp(
+        epochMillis: Long,
+        timezoneId: String? = null,
+        utcOffsetSeconds: Int? = null
+    ): String {
         val formatter = java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE)
+        if (!timezoneId.isNullOrBlank() || utcOffsetSeconds != null) {
+            val zone = SunCalculator.resolveZoneId(timezoneId, utcOffsetSeconds)
+            formatter.timeZone = java.util.TimeZone.getTimeZone(zone)
+        }
         return formatter.format(java.util.Date(epochMillis))
     }
 
@@ -76,8 +86,10 @@ object WeatherFormatter {
         }
     }
 
-    fun formatPrecipitationMm(mm: Double): String {
-        return if (mm < 0.1) "0 mm" else String.format(java.util.Locale.FRANCE, "%.1f mm", mm)
+    fun formatPrecipitationMm(mm: Double): String = when {
+        mm < 0.005 -> "0 mm"
+        mm < 0.1 -> "< 0,1 mm"
+        else -> String.format(java.util.Locale.FRANCE, "%.1f mm", mm)
     }
 
     fun formatPressure(hpa: Double): String = "${hpa.roundToInt()} hPa"

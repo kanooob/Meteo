@@ -78,11 +78,17 @@ object MeteoWidgetRenderer {
             ?: ZoneId.systemDefault()
         val moon = MoonCalculator.resolve(appPrefs.demoMoonPhase, now, city.latitude, zone)
         val realTimeOfDay = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
-        val scene = when {
+        val demoMm = appPrefs.demoPrecipitationMmH
+        val baseScene = when {
             appPrefs.demoWeatherVariant != null -> appPrefs.demoWeatherVariant.toDemoScene(
                 fallbackTimeOfDay = realTimeOfDay,
                 extraPhenomena = appPrefs.demoPhenomena
-            ).copy(moonInfo = moon)
+            ).copy(
+                moonInfo = moon,
+                precipitationRateMmH = demoMm,
+                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                isPrecipitationDemo = demoMm != null
+            )
             snapshot != null -> {
                 val real = snapshot.currentScene(
                     nowEpochMillis = now,
@@ -90,7 +96,8 @@ object MeteoWidgetRenderer {
                     longitude = city.longitude,
                     hasWildfireOrSmokeAlert = hasWildfire,
                     activeAlerts = realAlerts,
-                    demoMoonPhase = appPrefs.demoMoonPhase
+                    demoMoonPhase = appPrefs.demoMoonPhase,
+                    demoPrecipitationMmH = demoMm
                 )
                 if (appPrefs.demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + appPrefs.demoPhenomena) else real
             }
@@ -101,8 +108,22 @@ object MeteoWidgetRenderer {
                 windSpeedKmh = 10.0,
                 windDirectionDeg = 270.0,
                 cloudCoverage = 0.2f,
-                moonInfo = moon
+                moonInfo = moon,
+                precipitationRateMmH = demoMm,
+                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                isPrecipitationDemo = demoMm != null
             )
+        }
+        val scene = if (appPrefs.demoForceNight) {
+            baseScene.copy(
+                kind = when (baseScene.kind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                    else -> baseScene.kind
+                },
+                timeOfDay = TimeOfDay.NIGHT
+            )
+        } else {
+            baseScene
         }
         val disaster = DisasterOverlay.fromAlerts(effectiveAlerts, appPrefs.disasterEffectsEnabled)
 

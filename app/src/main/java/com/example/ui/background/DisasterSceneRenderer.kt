@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.example.model.AlertPhenomenon
 import com.example.model.DisasterOverlay
+import com.example.model.ReliefType
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WeatherScene
@@ -109,7 +110,11 @@ class DisasterSceneRenderer(
             )
 
             AlertPhenomenon.AVALANCHE -> drawAvalancheSlope(
-                canvas, width, height, engine, isNight, time, severity, effectiveAlpha
+                canvas, width, height, engine, weatherScene, isNight, time, severity, effectiveAlpha
+            )
+
+            AlertPhenomenon.HAIL -> drawHailDisasterOverlay(
+                canvas, width, height, engine, weatherScene, isNight, time, severity, effectiveAlpha
             )
 
             AlertPhenomenon.HIGH_WIND,
@@ -147,8 +152,8 @@ class DisasterSceneRenderer(
         alpha: Float,
         choppy: Boolean
     ) {
-        // Hauteur relevée avec les collines (jaune ~16%, orange ~21%, rouge ~26%, violet ~30%)
-        val waterFraction = 0.11f + severity * 0.19f
+        // Hauteur relevée au pied des collines (jaune ~20%, orange ~25%, rouge ~31%, violet ~36%)
+        val waterFraction = 0.14f + severity * 0.22f
         val baseY = height * (1f - waterFraction)
         val waveAmp = (if (choppy) 10f else 6f) + severity * (if (choppy) 14f else 8f)
         val speed = if (choppy) 2.2f else 1.25f
@@ -331,8 +336,8 @@ class DisasterSceneRenderer(
         }
 
         val anchorX = width * 0.78f
-        val topY = height * 0.28f
-        val bottomY = height * 0.88f
+        val topY = height * 0.22f
+        val bottomY = height * (AtmosphericSceneDrawer.NEAR_RIDGE_Y + 0.04f)
         val rings = 20
         val baseFunnelColor = 0xFF4A5662.toInt()
         val highlightColor = 0xFFB8C4CF.toInt()
@@ -667,7 +672,7 @@ class DisasterSceneRenderer(
         fillPaint.resetFill()
     }
 
-    /** Couche de neige au sol + flocons légers si la météo n'en affiche pas déjà. */
+    /** Flocons complémentaires si la météo ne rend pas déjà la neige (le manteau est dessiné sur les collines). */
     private fun drawSnowGround(
         canvas: Canvas,
         width: Float,
@@ -678,40 +683,14 @@ class DisasterSceneRenderer(
         severity: Float,
         alpha: Float
     ) {
-        val snowY = height * (0.87f - severity * 0.05f)
-        path.reset()
-        path.moveTo(0f, height)
-        path.lineTo(0f, snowY)
-        path.cubicTo(
-            width * 0.25f, snowY - 18f * severity,
-            width * 0.55f, snowY + 12f * severity,
-            width, snowY - 6f * severity
-        )
-        path.lineTo(width, height)
-        path.close()
-
-        val topSnow = if (isNight) 0xFF9EB4CE.toInt() else 0xFFF2F7FC.toInt()
-        val bottomSnow = if (isNight) 0xFF6B819B.toInt() else 0xFFD4E2F0.toInt()
-        fillPaint.resetFill()
-        fillPaint.shader = LinearGradient(
-            0f, snowY - 18f, 0f, height,
-            intArrayOf(
-                NativeSceneRenderer.applyAlpha(topSnow, (0.58f + severity * 0.26f) * alpha),
-                NativeSceneRenderer.applyAlpha(bottomSnow, (0.76f + severity * 0.18f) * alpha)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(path, fillPaint)
-        fillPaint.resetFill()
-
         if (weatherScene.kind != SceneKind.SNOW) {
-            val flakeCount = (30 * severity).toInt().coerceIn(10, engine.snowFlakes.size)
+            val flakeCount = (34 * severity).toInt().coerceIn(12, engine.snowFlakes.size)
+            val tint = if (isNight) 0xFFDCEAF7.toInt() else Color.WHITE
             for (i in 0 until flakeCount) {
                 val f = engine.snowFlakes[i]
                 if (!f.x.isFinite() || !f.y.isFinite()) continue
-                fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, f.alpha * 0.65f * alpha)
-                canvas.drawCircle(f.x * width, f.y * height, f.radius * 0.85f, fillPaint)
+                fillPaint.color = NativeSceneRenderer.applyAlpha(tint, f.alpha * 0.72f * alpha)
+                canvas.drawCircle(f.x * width, f.y * height, f.radius * 0.90f, fillPaint)
             }
             fillPaint.resetFill()
         }
@@ -759,7 +738,7 @@ class DisasterSceneRenderer(
         strokePaint.resetStroke()
     }
 
-    /** Voile de chaleur ondulant à l'horizon pour les alertes canicule. */
+    /** Voile de chaleur bas et discret à l'horizon pour les alertes canicule (sans couper les cartes). */
     private fun drawHeatHaze(
         canvas: Canvas,
         width: Float,
@@ -769,15 +748,15 @@ class DisasterSceneRenderer(
         severity: Float,
         alpha: Float
     ) {
-        val hazeTop = height * (0.62f - severity * 0.08f)
+        val hazeTop = height * (0.72f - severity * 0.04f)
         val warmCol = if (isNight) 0xFFD9783B.toInt() else 0xFFFFB24D.toInt()
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, hazeTop, 0f, height,
             intArrayOf(
                 NativeSceneRenderer.applyAlpha(warmCol, 0f),
-                NativeSceneRenderer.applyAlpha(warmCol, (0.16f + severity * 0.16f) * alpha),
-                NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), (0.26f + severity * 0.18f) * alpha)
+                NativeSceneRenderer.applyAlpha(warmCol, (0.10f + severity * 0.10f) * alpha),
+                NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), (0.18f + severity * 0.12f) * alpha)
             ),
             null,
             Shader.TileMode.CLAMP
@@ -785,24 +764,24 @@ class DisasterSceneRenderer(
         canvas.drawRect(0f, hazeTop, width, height, fillPaint)
         fillPaint.resetFill()
 
-        // Rubans ondulants de mirage thermique sans bords latéraux nets
+        // Très légers mirages près du pied des collines (alpha contenu pour ne pas traverser les textes)
         val shimmerRgb = 0xFFFFE5B5.toInt()
         val shimmerZero = NativeSceneRenderer.applyAlpha(shimmerRgb, 0f)
-        strokePaint.resetStroke(6f + severity * 4f)
-        for (i in 0 until 5) {
-            val yBase = hazeTop + (height - hazeTop) * (0.20f + i * 0.18f)
+        strokePaint.resetStroke(3.5f + severity * 2f)
+        for (i in 0 until 3) {
+            val yBase = height * (0.83f + i * 0.05f)
             path.reset()
-            val steps = 20
+            val steps = 18
             for (s in 0..steps) {
                 val x = -width * 0.04f + (s / steps.toFloat()) * width * 1.08f
-                val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (5f + severity * 4f)
+                val y = yBase + sin(s * 0.65f + time * (1.8f + i * 0.2f) + i) * (3f + severity * 2.5f)
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            val peak = NativeSceneRenderer.applyAlpha(shimmerRgb, (0.09f + severity * 0.08f) * alpha)
+            val peak = NativeSceneRenderer.applyAlpha(shimmerRgb, (0.035f + severity * 0.025f) * alpha)
             strokePaint.shader = LinearGradient(
                 0f, yBase, width, yBase,
                 intArrayOf(shimmerZero, peak, peak, shimmerZero),
-                floatArrayOf(0f, 0.18f, 0.82f, 1f),
+                floatArrayOf(0f, 0.20f, 0.80f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawPath(path, strokePaint)
@@ -859,108 +838,84 @@ class DisasterSceneRenderer(
     }
 
     /**
-     * Scène d'avalanche alignée sur les collines relevées : versant enneigé abrupt à gauche,
-     * coulées de plaques/langues de neige, nuage de poudreuse dévalant la pente et embruns
-     * neigeux soulevés dans le sens du vent (adapté jour/nuit et gravité).
+     * Coulée d'avalanche suivant directement le relief des collines existantes (MID/FAR_RIDGE_Y) :
+     * aucun versant factice superposé, la poudreuse dévale la pente réelle du paysage.
      */
     private fun drawAvalancheSlope(
         canvas: Canvas,
         width: Float,
         height: Float,
         engine: ParticleEngine,
+        weatherScene: WeatherScene,
         isNight: Boolean,
         time: Float,
         severity: Float,
         alpha: Float
     ) {
-        val speed = 0.26f + severity * 0.18f
-        val slopeTopY = height * 0.57f
-        val slopeMidX = width * 0.31f
-        val slopeMidY = height * 0.76f
-        val slopeToeX = width * 0.72f
+        val relief = weatherScene.reliefType
+        val isMountain = relief == ReliefType.MOUNTAIN
+        val isCoastal = relief == ReliefType.COASTAL
+        val farAmp1 = height * AtmosphericSceneDrawer.FAR_AMP1 * when { isMountain -> 1.48f; isCoastal -> 0.42f; else -> 1.0f }
+        val farAmp2 = height * AtmosphericSceneDrawer.FAR_AMP2 * when { isMountain -> 1.55f; isCoastal -> 0.35f; else -> 1.0f }
+        val farBaseY = height * AtmosphericSceneDrawer.FAR_RIDGE_Y
 
-        // 1. Versant montagneux enneigé avec dégradé de relief (zéro contour blanc dur sur la crête)
-        val crestCol = if (isNight) 0xFF8AA4C2.toInt() else 0xFFEBF3FA.toInt()
-        val midCol = if (isNight) 0xFF536B88.toInt() else 0xFFB8CCE0.toInt()
-        val baseCol = if (isNight) 0xFF283952.toInt() else 0xFF7E9AB8.toInt()
+        val speed = 0.28f + severity * 0.20f
+        val startT = 0.14f
+        val endT = 0.78f
+        val ridgePhase = 0.35f
+
+        // 1. Coulée enneigée épousant la ligne de crête existante (clipsée sous la crête)
         path.reset()
-        path.moveTo(-4f, height + 4f)
-        path.lineTo(-4f, slopeTopY)
-        path.cubicTo(
-            width * 0.14f, slopeTopY + height * 0.055f,
-            slopeMidX, slopeMidY - height * 0.01f,
-            slopeToeX, height + 4f
-        )
+        val steps = 20
+        val startX = width * startT
+        val startY = AtmosphericSceneDrawer.sampleRidgeY(startT, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
+        path.moveTo(startX, startY)
+        for (s in 1..steps) {
+            val u = s / steps.toFloat()
+            val t = startT + (endT - startT) * u
+            val cx = width * t
+            val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
+            val descendY = ridgeY + (height * 0.96f - ridgeY) * (u * u * 0.85f)
+            path.lineTo(cx, descendY)
+        }
+        path.lineTo(width * (endT + 0.08f), height + 4f)
+        path.lineTo(width * (startT - 0.04f), height + 4f)
         path.close()
+
+        val crestCol = if (isNight) 0xFFADC5DE.toInt() else 0xFFFFFFFF.toInt()
+        val baseCol = if (isNight) 0xFF5D7898.toInt() else 0xFFD9E8F6.toInt()
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
-            0f, slopeTopY, 0f, height,
+            startX, startY, width * endT, height * 0.96f,
             intArrayOf(
-                NativeSceneRenderer.applyAlpha(crestCol, (0.70f + severity * 0.20f) * alpha),
-                NativeSceneRenderer.applyAlpha(midCol, (0.78f + severity * 0.16f) * alpha),
-                NativeSceneRenderer.applyAlpha(baseCol, (0.88f + severity * 0.10f) * alpha)
+                NativeSceneRenderer.applyAlpha(crestCol, (0.68f + severity * 0.22f) * alpha),
+                NativeSceneRenderer.applyAlpha(baseCol, (0.42f + severity * 0.24f) * alpha),
+                NativeSceneRenderer.applyAlpha(baseCol, 0f)
             ),
-            floatArrayOf(0f, 0.45f, 1f),
+            floatArrayOf(0f, 0.72f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(path, fillPaint)
         fillPaint.resetFill()
 
-        // Ombre du versant pour donner du volume aux langues de neige qui dévalent
-        val clipSave = canvas.save()
-        try {
-            canvas.clipPath(path)
-
-            // 2. Coulées / plaques de neige en mouvement le long de la pente
-            val slideCount = 3 + (severity * 2f).toInt().coerceAtMost(2)
-            val tongueRgb = if (isNight) 0xFFD2E2F2.toInt() else 0xFFFFFFFF.toInt()
-            for (s in 0 until slideCount) {
-                val p = ((time * speed * (0.85f + s * 0.10f) + s * (1f / slideCount)) % 1f)
-                val fadeIn = (p / 0.12f).coerceIn(0f, 1f)
-                val fadeOut = ((1f - p) / 0.20f).coerceIn(0f, 1f)
-                val slideAlpha = fadeIn * fadeOut * (0.42f + severity * 0.28f) * alpha
-                if (slideAlpha <= 0.005f) continue
-
-                val laneOffset = (s % 3 - 1) * 0.025f
-                val headX = width * (0.04f + p * 0.56f)
-                val headY = slopeTopY + (height - slopeTopY) * (p * 0.96f) + height * laneOffset
-                val rx = width * (0.075f + p * 0.085f + severity * 0.02f)
-                val ry = height * (0.028f + p * 0.022f)
-                atmosphericTextures.drawTintedPuff(
-                    canvas = canvas,
-                    paint = puffPaint,
-                    dst = rect,
-                    cx = headX,
-                    cy = headY,
-                    radiusX = rx,
-                    radiusY = ry,
-                    colorRgb = tongueRgb,
-                    alpha = slideAlpha
-                )
-            }
-        } finally {
-            canvas.restoreToCount(clipSave)
-        }
-
-        // 3. Nuage de poudreuse épais et déferlant sur la pente (8 volutes multicouches)
-        val cloudRgb = if (isNight) 0xFFC5D8EC.toInt() else 0xFFF7FBFF.toInt()
-        val windBias = engine.windDirX * engine.windStretchFactor * width * 0.06f
-        val puffCount = 8
+        // 2. Nuage de poudreuse épais dévalant le versant existant (8 volutes multicouches)
+        val cloudRgb = if (isNight) 0xFFD2E3F4.toInt() else 0xFFF7FBFF.toInt()
+        val windBias = engine.windDirX * engine.windStretchFactor * width * 0.05f
+        val puffCount = 9
         for (i in 0 until puffCount) {
-            val phase = ((time * speed * (0.90f + (i % 3) * 0.08f) + i * (1f / puffCount)) % 1f)
-            val fadeIn = (phase / 0.16f).coerceIn(0f, 1f)
-            val fadeOut = ((1f - phase) / 0.22f).coerceIn(0f, 1f)
-            val puffAlpha = fadeIn * fadeOut * (0.36f + severity * 0.26f) * alpha
+            val u = ((time * speed * (0.90f + (i % 3) * 0.09f) + i * (1f / puffCount)) % 1f)
+            val fadeIn = (u / 0.14f).coerceIn(0f, 1f)
+            val fadeOut = ((1f - u) / 0.22f).coerceIn(0f, 1f)
+            val puffAlpha = fadeIn * fadeOut * (0.42f + severity * 0.30f) * alpha
             if (puffAlpha <= 0.004f) continue
 
-            // Trajectoire courbe qui épouse la pente puis s'étale vers le bas de l'écran
-            val u = phase
-            val cx = width * (0.02f + u * 0.58f) + windBias * u + sin(time * 1.4f + i * 2.1f) * width * 0.015f
-            val slopeCurveY = slopeTopY + (height * 0.96f - slopeTopY) * (u * (0.68f + 0.32f * u))
-            val cy = slopeCurveY - height * (0.018f + (i % 2) * 0.022f) * sin(u * PI.toFloat())
-            val rx = width * (0.08f + u * 0.135f + severity * 0.025f)
-            val ry = rx * (0.70f + (i % 2) * 0.16f)
-
+            val t = startT + (endT - startT) * u
+            val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
+            val flowY = ridgeY + (height * 0.95f - ridgeY) * (u * (0.62f + 0.38f * u))
+            val cx = width * t + windBias * u + sin(time * 1.4f + i * 2.1f) * width * 0.015f
+            val cy = flowY - height * (0.016f + (i % 2) * 0.020f) * sin(u * PI.toFloat())
+            val rx = width * (0.075f + u * 0.135f + severity * 0.025f)
+            val ry = rx * (0.66f + (i % 2) * 0.16f)
             atmosphericTextures.drawTintedPuff(
                 canvas = canvas,
                 paint = puffPaint,
@@ -974,21 +929,84 @@ class DisasterSceneRenderer(
             )
         }
 
-        // 4. Embruns de poudreuse (spindrift) projetés vers le bas et la droite
-        val sprayCount = (14 + severity * 16).toInt().coerceIn(10, 32)
-        val sprayRgb = if (isNight) 0xFFDCEAF7.toInt() else 0xFFFFFFFF.toInt()
+        // 3. Embruns de poudreuse (spindrift) soulevés le long de la coulée
+        val sprayCount = (18 + severity * 18).toInt().coerceIn(12, 36)
+        val sprayRgb = if (isNight) 0xFFE2EFFA.toInt() else 0xFFFFFFFF.toInt()
         fillPaint.resetFill()
         for (i in 0 until sprayCount) {
-            val p = ((time * (0.42f + (i % 5) * 0.09f) + i * 0.173f) % 1f)
+            val p = ((time * (0.44f + (i % 5) * 0.09f) + i * 0.173f) % 1f)
             val fade = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-            val a = fade * (0.35f + severity * 0.35f) * alpha
+            val a = fade * (0.42f + severity * 0.35f) * alpha
             if (a <= 0.005f) continue
-            val sx = width * (0.02f + p * (0.58f + (i % 4) * 0.07f)) + windBias * p
-            val sy = slopeTopY + (height * 0.97f - slopeTopY) * (p * (0.62f + (i % 3) * 0.14f)) -
-                sin(p * PI.toFloat() * 1.3f + i) * height * 0.055f
-            val r = (1.6f + (i % 4) * 0.9f) * (0.8f + severity * 0.4f)
+            val t = startT + (endT - startT + (i % 3) * 0.04f) * p
+            val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
+            val sx = width * t + windBias * p
+            val sy = ridgeY + (height * 0.96f - ridgeY) * (p * (0.58f + (i % 3) * 0.16f)) -
+                sin(p * PI.toFloat() * 1.4f + i) * height * 0.05f
+            val r = (1.6f + (i % 4) * 0.95f) * (0.85f + severity * 0.35f)
             fillPaint.color = NativeSceneRenderer.applyAlpha(sprayRgb, a)
             canvas.drawCircle(sx, sy, r, fillPaint)
+        }
+        fillPaint.resetFill()
+    }
+
+    /** Scène de grêle dédiée : voile granuleux blanc, grêlons facettés et rebonds au sol (sans traînée météore). */
+    private fun drawHailDisasterOverlay(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        engine: ParticleEngine,
+        weatherScene: WeatherScene,
+        isNight: Boolean,
+        time: Float,
+        severity: Float,
+        alpha: Float
+    ) {
+        // Voile blanc granuleux froid
+        val veilRgb = if (isNight) 0xFFBACCE0.toInt() else 0xFFEAF2F8.toInt()
+        fillPaint.resetFill()
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(veilRgb, (0.08f + severity * 0.08f) * alpha),
+                NativeSceneRenderer.applyAlpha(veilRgb, (0.16f + severity * 0.14f) * alpha)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+        fillPaint.resetFill()
+
+        // Petits grains de grésil en chute si la météo de base n'est pas déjà HAIL
+        if (weatherScene.kind != SceneKind.HAIL) {
+            val count = (26 + severity * 34).toInt().coerceIn(16, engine.hailStones.size)
+            val coreColor = if (isNight) 0xFFDCEAF8.toInt() else 0xFFFFFFFF.toInt()
+            for (i in 0 until count) {
+                val h = engine.hailStones[i]
+                if (!h.x.isFinite() || !h.y.isFinite()) continue
+                val cx = h.x * width
+                val cy = h.y * height
+                val r = (h.size * (0.78f + severity * 0.25f)).coerceIn(2.0f, 7.5f)
+                fillPaint.color = NativeSceneRenderer.applyAlpha(coreColor, h.alpha * 0.88f * alpha)
+                canvas.drawCircle(cx, cy, r, fillPaint)
+                fillPaint.color = NativeSceneRenderer.applyAlpha(0xFF9AC0E0.toInt(), h.alpha * 0.45f * alpha)
+                canvas.drawCircle(cx + r * 0.22f, cy + r * 0.22f, r * 0.48f, fillPaint)
+            }
+        }
+
+        // Rebonds visibles au pied des collines
+        val groundY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y + height * 0.055f
+        val bounceCount = (14 + severity * 14).toInt().coerceIn(10, engine.hailStones.size)
+        for (i in 0 until bounceCount) {
+            val h = engine.hailStones[i]
+            if (!h.x.isFinite()) continue
+            val bouncePhase = (time * (3.6f + (i % 3) * 0.6f) + i * 0.53f) % 1f
+            val bounceArc = kotlin.math.abs(sin(bouncePhase * PI.toFloat())) * height * (0.022f + severity * 0.020f)
+            val cx = h.x * width
+            val cy = groundY + (i % 4) * height * 0.018f - bounceArc
+            val r = (h.size * 0.82f).coerceIn(2.0f, 6.0f)
+            fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, h.alpha * 0.85f * alpha)
+            canvas.drawCircle(cx, cy, r, fillPaint)
         }
         fillPaint.resetFill()
     }

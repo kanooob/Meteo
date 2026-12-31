@@ -70,6 +70,7 @@ fun FavoritesSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF161F30),
+        scrimColor = Color.Black.copy(alpha = 0.68f),
         contentColor = Color.White
     ) {
         Column(
@@ -166,7 +167,7 @@ fun FavoritesSheet(
                                 )
                                 if (snapshot != null) {
                                     Text(
-                                        text = "Mis à jour à ${WeatherFormatter.formatTimestamp(snapshot.fetchedAtEpochMillis)}",
+                                        text = "Mis à jour à ${WeatherFormatter.formatTimestamp(snapshot.fetchedAtEpochMillis, snapshot.timezone, snapshot.utcOffsetSeconds)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextTertiaryWhite
                                     )

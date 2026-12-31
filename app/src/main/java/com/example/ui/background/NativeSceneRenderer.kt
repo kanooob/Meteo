@@ -585,7 +585,7 @@ class NativeSceneRenderer {
             val extra = visible.size - (maxRows - 1)
             visible.take(maxRows - 1) + AlertBadgeSpec(
                 severityColorArgb = visible[maxRows - 1].severityColorArgb,
-                labelText = "+$extra autre(s) alerte(s)"
+                labelText = if (extra == 1) "+1 autre alerte" else "+$extra autres alertes"
             )
         }
 
@@ -1176,18 +1176,20 @@ class NativeSceneRenderer {
             val halfPx = ParticleEngine.fogHalfWidthNorm(band) * width
             val cx = band.x * width
             if (cx + halfPx < 0f || cx - halfPx > width) continue
-            val rx = width * band.widthFraction * 0.65f
-            val ry = height * band.heightFraction * 0.85f
+            val rx = width * band.widthFraction * 0.62f
+            val ry = height * band.heightFraction * 0.68f
+            // Garde la partie haute légèrement plus ouverte afin que les sommets émergent dans les nappes
+            val yFrac = (0.34f + band.y * 0.42f).coerceIn(0.32f, 0.72f)
             atmosphericTextures.drawTintedPuff(
                 canvas = canvas,
                 paint = puffPaint,
                 dst = scratchRect,
                 cx = cx,
-                cy = band.y * height + ry * 0.45f,
+                cy = yFrac * height,
                 radiusX = rx,
                 radiusY = ry,
                 colorRgb = fogColor,
-                alpha = (band.alpha * 1.45f * alpha).coerceAtMost(0.58f)
+                alpha = (band.alpha * 1.15f * alpha).coerceAtMost(0.42f)
             )
         }
     }
@@ -1308,26 +1310,42 @@ class NativeSceneRenderer {
         alpha: Float,
         sizeScale: Float = 1.0f
     ) {
-        val effectiveWind = maxOf(windSpeedKmh.toFloat(), engine.effectiveWindKmh)
-        val slant = ((effectiveWind / 25.0f).coerceIn(0.2f, 1.8f)) * 10f * engine.windDirX
-        val safeCount = count.coerceIn(0, engine.hailStones.size)
+        // Voile blanc granuleux léger pour suggérer le rideau de grêle sans points à traînée météore
         fillPaint.resetFill()
-        strokePaint.resetStroke()
+        fillPaint.color = applyAlpha(0xFFEAF3FA.toInt(), (0.14f * alpha).coerceIn(0f, 0.22f))
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+
+        val safeCount = count.coerceIn(0, engine.hailStones.size)
+        val groundY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y + height * 0.05f
         for (i in 0 until safeCount) {
             val hail = engine.hailStones[i]
             if (!hail.x.isFinite() || !hail.y.isFinite()) continue
             val cx = hail.x * width
             val cy = hail.y * height
-            val r = hail.size * sizeScale
-            strokePaint.color = applyAlpha(0xFFEAF7FF.toInt(), hail.alpha * 0.55f * alpha)
-            strokePaint.strokeWidth = (r * 0.65f).coerceAtLeast(0.9f)
-            canvas.drawLine(cx - slant * 0.5f, cy - r * 3f, cx, cy, strokePaint)
-
-            fillPaint.color = applyAlpha(Color.WHITE, hail.alpha * alpha)
+            val r = (hail.size * sizeScale).coerceIn(2.0f, 7.2f)
+            // Grêlon facetté blanc glacé avec cœur brillant et ombre bleutée discrète
+            fillPaint.color = applyAlpha(Color.WHITE, hail.alpha * 0.92f * alpha)
             canvas.drawCircle(cx, cy, r, fillPaint)
+            fillPaint.color = applyAlpha(0xFF9AC2E6.toInt(), hail.alpha * 0.50f * alpha)
+            canvas.drawCircle(cx + r * 0.22f, cy + r * 0.22f, r * 0.50f, fillPaint)
+            fillPaint.color = applyAlpha(Color.WHITE, hail.alpha * 0.95f * alpha)
+            canvas.drawCircle(cx - r * 0.20f, cy - r * 0.20f, r * 0.30f, fillPaint)
+        }
+
+        // Rebonds visibles au sol le long du pied des collines
+        val bounceCount = min(safeCount, 22)
+        for (i in 0 until bounceCount) {
+            val h = engine.hailStones[i]
+            if (!h.x.isFinite()) continue
+            val phase = (engine.elapsedSeconds * (3.8f + (i % 3) * 0.6f) + i * 0.49f) % 1f
+            val arc = kotlin.math.abs(sin(phase * PI.toFloat())) * height * 0.032f
+            val bx = h.x * width
+            val by = groundY + (i % 4) * height * 0.015f - arc
+            val br = (h.size * sizeScale * 0.85f).coerceIn(1.8f, 5.5f)
+            fillPaint.color = applyAlpha(Color.WHITE, h.alpha * 0.85f * alpha)
+            canvas.drawCircle(bx, by, br, fillPaint)
         }
         fillPaint.resetFill()
-        strokePaint.resetStroke()
     }
 
     private fun drawLightning(

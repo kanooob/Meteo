@@ -364,7 +364,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         searchJob = viewModelScope.launch {
             delay(320L)
             _uiState.update { it.copy(searchState = it.searchState.copy(isSearching = true)) }
-            val result = repository.searchCities(query)
+            val activeCity = _uiState.value.activeCity
+            val result = repository.searchCities(
+                query = query,
+                referenceLat = activeCity.latitude,
+                referenceLon = activeCity.longitude
+            )
             result.fold(
                 onSuccess = { cities ->
                     _uiState.update {
@@ -554,13 +559,15 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         updatePreferences { it.copy(demoPrecipitationMmH = sanitized) }
     }
 
+    fun setDemoForceNight(enabled: Boolean) {
+        updatePreferences { it.copy(demoForceNight = enabled) }
+    }
+
     fun clearAllDemoVariants() {
         updatePreferences {
             it.copy(
                 demoWeatherVariant = null,
-                demoPhenomena = emptySet(),
-                demoMoonPhase = null,
-                demoPrecipitationMmH = null
+                demoPhenomena = emptySet()
             )
         }
     }

@@ -14,23 +14,47 @@ import android.media.AudioManager
  */
 object SystemQuietModeDetector {
 
-    fun isQuietModeActive(context: Context): Boolean {
+    /** Vrai si le filtre « Ne pas déranger » (prioritaire/alarmes/total) est actif. */
+    fun isDndActive(context: Context): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val dndActive = try {
+        return try {
             val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
             filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
                 filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         } catch (_: SecurityException) {
             false
         }
-        if (dndActive) return true
+    }
 
+    /** Vrai si la sonnerie du téléphone est en mode silencieux. */
+    fun isSilentActive(context: Context): Boolean {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val silentActive = try {
+        return try {
             am?.ringerMode == AudioManager.RINGER_MODE_SILENT
         } catch (_: SecurityException) {
             false
         }
-        return silentActive
+    }
+
+    /**
+     * Vrai si le mode Sommeil (Bien-être numérique / Pixel / Samsung Bedtime) est détectable.
+     * Note Android : sans API publique dédiée ni permission spéciale, le mode Sommeil active
+     * généralement un filtre d'interruption Zen (`PRIORITY`, `ALARMS` ou `NONE`) accompagné
+     * d'une règle automatique active.
+     */
+    fun isBedtimeActive(context: Context): Boolean {
+        return isDndActive(context)
+    }
+
+    /** Évalue uniquement les déclencheurs explicitement cochés dans [prefs]. */
+    fun isQuietModeActive(context: Context, prefs: com.example.model.WallpaperPreferences): Boolean {
+        if (prefs.forceNightOnDnd && isDndActive(context)) return true
+        if (prefs.forceNightOnSilent && isSilentActive(context)) return true
+        if (prefs.forceNightOnBedtime && isBedtimeActive(context)) return true
+        return false
+    }
+
+    fun isQuietModeActive(context: Context): Boolean {
+        return isDndActive(context) || isSilentActive(context)
     }
 }

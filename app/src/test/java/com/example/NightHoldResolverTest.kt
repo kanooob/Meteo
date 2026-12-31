@@ -110,7 +110,7 @@ class NightHoldResolverTest {
     fun forcedNightOnQuietModeHoldsUntilTurnedOffAndBypassesOnSevereAlert() {
         val prefs = WallpaperPreferences(
             holdNightUntilWake = false,
-            forceNightOnDndOrBedtime = true
+            forceNightOnDnd = true
         )
         val afternoon = ZonedDateTime.of(2025, 6, 10, 14, 0, 0, 0, zone)
         val epoch = afternoon.toInstant().toEpochMilli()

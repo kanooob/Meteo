@@ -591,9 +591,10 @@ class AlertsTest {
     }
 
     @Test
-    fun `mode demo genere les 13 types et 3 niveaux et ne remplace jamais une vraie alerte`() {
-        assertEquals(13, DemoAlertFactory.SUPPORTED_PHENOMENA.size)
+    fun `mode demo genere les 14 types et 3 niveaux et ne remplace jamais une vraie alerte`() {
+        assertEquals(14, DemoAlertFactory.SUPPORTED_PHENOMENA.size)
         assertTrue(DemoAlertFactory.SUPPORTED_PHENOMENA.any { it.phenomenon == AlertPhenomenon.AVALANCHE })
+        assertTrue(DemoAlertFactory.SUPPORTED_PHENOMENA.any { it.phenomenon == AlertPhenomenon.HAIL })
         assertEquals(
             listOf(AlertSeverity.YELLOW, AlertSeverity.ORANGE, AlertSeverity.RED),
             DemoAlertFactory.SUPPORTED_SEVERITIES

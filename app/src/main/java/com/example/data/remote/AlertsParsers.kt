@@ -105,7 +105,7 @@ object AlertsParsers {
                     source = AlertSource.METEO_ALARM,
                     sourceUrl = webUrl,
                     fetchedAtEpochMillis = fetchedAtEpochMillis,
-                    rawLevelLabel = awarenessLevel ?: rawSeverity
+                    rawLevelLabel = translateRawLevelLabel(awarenessLevel ?: rawSeverity)
                 )
             )
         }
@@ -317,7 +317,7 @@ object AlertsParsers {
                     source = AlertSource.NWS,
                     sourceUrl = url,
                     fetchedAtEpochMillis = fetchedAtEpochMillis,
-                    rawLevelLabel = rawSeverity,
+                    rawLevelLabel = translateRawLevelLabel(rawSeverity),
                     sustainedWindKmh = sustainedWind
                 )
             )
@@ -357,7 +357,11 @@ object AlertsParsers {
                 "VO" -> AlertPhenomenon.VOLCANO
                 "WF" -> AlertPhenomenon.WILDFIRE
                 "DR" -> AlertPhenomenon.DROUGHT
-                else -> AlertPhenomenon.OTHER
+                "TS" -> AlertPhenomenon.TSUNAMI
+                "HT" -> AlertPhenomenon.HEAT_WAVE
+                "CW" -> AlertPhenomenon.EXTREME_COLD
+                "ST" -> AlertPhenomenon.STORM
+                else -> mapPhenomenonFromText(asString(props["name"]), asString(props["description"]), null)
             }
 
             val coords = extractGeoJsonPoint(feature["geometry"], feature["bbox"]) ?: continue
@@ -710,7 +714,7 @@ object AlertsParsers {
 
     fun mapPhenomenonFromText(primary: String?, secondary: String?, tertiary: String?): AlertPhenomenon {
         val combined = AlertUtils.normalizeText(listOfNotNull(primary, secondary, tertiary).joinToString(" "))
-        return when {
+        val textMatch = when {
             combined.containsAny("tornado", "tornade") -> AlertPhenomenon.TORNADO
             combined.containsAny("tsunami") -> AlertPhenomenon.TSUNAMI
             combined.containsAny("earthquake", "seisme", "tremblement") -> AlertPhenomenon.EARTHQUAKE
@@ -718,20 +722,58 @@ object AlertsParsers {
             combined.containsAny("hurricane", "cyclone", "typhoon", "typhon", "ouragan", "tropical storm") -> AlertPhenomenon.TROPICAL_CYCLONE
             combined.containsAny("avalanche") -> AlertPhenomenon.AVALANCHE
             combined.containsAny("wildfire", "forest fire", "feu de foret", "incendie", "red flag", "fire weather") -> AlertPhenomenon.WILDFIRE
-            combined.containsAny("coastal flood", "vagues", "submersion", "storm surge", "high surf") -> AlertPhenomenon.COASTAL_FLOOD
+            combined.containsAny("coastal flood", "coastal event", "vagues", "submersion", "storm surge", "high surf") -> AlertPhenomenon.COASTAL_FLOOD
             combined.containsAny("flash flood", "crue eclair", "crues") -> AlertPhenomenon.FLASH_FLOOD
-            combined.containsAny("flood", "inondation", "pluie inondation") -> AlertPhenomenon.FLOOD
+            combined.containsAny("rain-flood", "flood", "inondation", "pluie inondation") -> AlertPhenomenon.FLOOD
+            combined.containsAny("hail", "grele", "hailstone") -> AlertPhenomenon.HAIL
             combined.containsAny("thunderstorm", "orage", "lightning") -> AlertPhenomenon.SEVERE_THUNDERSTORM
             combined.containsAny("blizzard", "snow", "neige") -> AlertPhenomenon.SNOW
-            combined.containsAny("ice", "freezing", "verglas", "sleet") -> AlertPhenomenon.ICE
+            combined.containsAny("ice", "freezing", "verglas", "sleet", "snow-ice") -> AlertPhenomenon.ICE
             combined.containsAny("heat", "canicule", "chaleur", "high temperature") -> AlertPhenomenon.HEAT_WAVE
             combined.containsAny("cold", "grand froid", "wind chill", "frost", "low temperature", "freeze") -> AlertPhenomenon.EXTREME_COLD
             combined.containsAny("drought", "secheresse") -> AlertPhenomenon.DROUGHT
             combined.containsAny("fog", "brouillard") -> AlertPhenomenon.DENSE_FOG
             combined.containsAny("air quality", "qualite de l air", "smoke", "dust storm") -> AlertPhenomenon.AIR_QUALITY
             combined.containsAny("storm", "tempete", "gale") -> AlertPhenomenon.STORM
+            combined.containsAny("rain", "pluie") -> AlertPhenomenon.FLOOD
             combined.containsAny("wind", "vent") -> AlertPhenomenon.HIGH_WIND
+            else -> null
+        }
+        if (textMatch != null) return textMatch
+
+        // Repli sur le code numérique officiel MeteoAlarm awareness_type ("1; ...", "9; ...", etc.)
+        val codePrefix = primary?.trim()?.substringBefore(';')?.trim()?.toIntOrNull()
+        return when (codePrefix) {
+            1 -> AlertPhenomenon.HIGH_WIND
+            2 -> AlertPhenomenon.SNOW
+            3 -> AlertPhenomenon.SEVERE_THUNDERSTORM
+            4 -> AlertPhenomenon.DENSE_FOG
+            5 -> AlertPhenomenon.HEAT_WAVE
+            6 -> AlertPhenomenon.EXTREME_COLD
+            7 -> AlertPhenomenon.COASTAL_FLOOD
+            8 -> AlertPhenomenon.WILDFIRE
+            9 -> AlertPhenomenon.AVALANCHE
+            10, 12, 13 -> AlertPhenomenon.FLOOD
             else -> AlertPhenomenon.OTHER
+        }
+    }
+
+    /**
+     * Traduit et nettoie un libellé brut MeteoAlarm/NWS (ex. « 2; yellow; Moderate » -> « Modéré »)
+     * pour éviter toute fuite technique en anglais dans l'interface française.
+     */
+    fun translateRawLevelLabel(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val lower = trimmed.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("extreme") -> "Extrême"
+            lower.contains("severe") -> "Sévère"
+            lower.contains("moderate") -> "Modéré"
+            lower.contains("minor") -> "Mineur"
+            lower.contains("unknown") -> null
+            // Ne jamais exposer de chaîne brute séparée par des points-virgules (« 2; yellow; ... »)
+            trimmed.contains(';') -> null
+            else -> trimmed
         }
     }
 

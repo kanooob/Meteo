@@ -87,7 +87,9 @@ data class WeatherScene(
     /** Vrai si la quantité de précipitation est forcée par le mode démo. */
     val isPrecipitationDemo: Boolean = false,
     /** Transition chorégraphiée lune ↔ soleil active pendant un fondu de nuit forcée/réveil. */
-    val celestialTransition: CelestialTransition? = null
+    val celestialTransition: CelestialTransition? = null,
+    /** Relief paysager adapté à la ville (collines, montagnes enneigées, littoral marin). */
+    val reliefType: ReliefType = ReliefType.HILLS
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
@@ -100,6 +102,44 @@ data class WeatherScene(
     /** Libellé français affiché sous la température : variante fine si justifiée, sinon libellé WMO. */
     fun displayLabelFr(fallbackWeatherCode: Int): String {
         return variant?.labelFr ?: WmoWeather.fromCode(fallbackWeatherCode).labelFr
+    }
+}
+
+/** Type de relief de fond adapté simplement à la localisation de la ville. */
+enum class ReliefType {
+    HILLS,
+    MOUNTAIN,
+    COASTAL
+}
+
+/**
+ * Heuristique légère de sélection du relief (aucun appel réseau) :
+ * - Littoraux connus via [CoastalZoneHelper] -> horizon marin ([ReliefType.COASTAL]).
+ * - Grands massifs montagneux (Alpes, Pyrénées, Massif central, Jura, Vosges, Rocheuses, Andes, Himalaya)
+ *   -> sommets alpins escarpés ([ReliefType.MOUNTAIN]).
+ * - Sinon -> collines douces ([ReliefType.HILLS]).
+ */
+object ReliefResolver {
+    private data class Box(val minLat: Double, val maxLat: Double, val minLon: Double, val maxLon: Double)
+
+    private val MOUNTAIN_BOXES = listOf(
+        Box(44.2, 47.9, 5.7, 16.5),      // Alpes (FR/CH/IT/AT/SI)
+        Box(42.2, 43.35, -1.3, 3.2),     // Pyrénées (incl. Pau au pied des Pyrénées -> vue montagne)
+        Box(44.1, 46.2, 2.0, 4.7),       // Massif central
+        Box(46.2, 48.7, 5.8, 7.6),       // Jura & Vosges
+        Box(37.0, 48.0, -116.0, -104.0), // Rocheuses
+        Box(-45.0, 5.0, -76.0, -66.0),   // Andes
+        Box(27.0, 36.5, 72.0, 98.0),     // Himalaya
+        Box(35.0, 37.8, 136.5, 140.0)    // Alpes japonaises / Mont Fuji
+    )
+
+    fun resolve(latitude: Double?, longitude: Double?): ReliefType {
+        if (latitude == null || longitude == null) return ReliefType.HILLS
+        if (CoastalZoneHelper.isLikelyCoastal(latitude, longitude)) return ReliefType.COASTAL
+        if (MOUNTAIN_BOXES.any { latitude in it.minLat..it.maxLat && longitude in it.minLon..it.maxLon }) {
+            return ReliefType.MOUNTAIN
+        }
+        return ReliefType.HILLS
     }
 }
 
@@ -143,6 +183,7 @@ data class DisasterOverlay(
             AlertPhenomenon.HIGH_WIND,
             AlertPhenomenon.STORM,
             AlertPhenomenon.SEVERE_THUNDERSTORM,
+            AlertPhenomenon.HAIL,
             AlertPhenomenon.DENSE_FOG,
             AlertPhenomenon.AIR_QUALITY
         )

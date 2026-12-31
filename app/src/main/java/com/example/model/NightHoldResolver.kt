@@ -83,7 +83,7 @@ object NightHoldResolver {
             else -> 1f
         }
 
-        val quietActive = prefs.forceNightOnDndOrBedtime && isQuietModeActive
+        val quietActive = prefs.anyQuietNightTriggerEnabled && isQuietModeActive
         val quietEntryProgress = if (quietActive) {
             if (quietModeChangedAtEpochMillis != null && nowEpochMillis != null) {
                 val elapsedMs = (nowEpochMillis - quietModeChangedAtEpochMillis).coerceAtLeast(0L)
@@ -100,7 +100,7 @@ object NightHoldResolver {
         }
 
         val quietExitTransitionActive = !quietActive &&
-            prefs.forceNightOnDndOrBedtime &&
+            prefs.anyQuietNightTriggerEnabled &&
             quietModeWasActive == true &&
             quietModeChangedAtEpochMillis != null &&
             nowEpochMillis != null &&

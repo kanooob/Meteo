@@ -77,7 +77,8 @@ class MeteoWallpaperService : WallpaperService() {
         val demoWeatherVariant: WeatherVariant?,
         val demoPhenomena: Set<ScenePhenomenon>,
         val demoMoonPhase: MoonPhase?,
-        val demoPrecipitationMmH: Double?
+        val demoPrecipitationMmH: Double?,
+        val demoForceNight: Boolean
     )
 
     private data class WallpaperRenderState(
@@ -90,7 +91,8 @@ class MeteoWallpaperService : WallpaperService() {
         val demoWeatherVariant: WeatherVariant?,
         val demoPhenomena: Set<ScenePhenomenon>,
         val demoMoonPhase: MoonPhase?,
-        val demoPrecipitationMmH: Double?
+        val demoPrecipitationMmH: Double?,
+        val demoForceNight: Boolean
     )
 
     private inner class MeteoWallpaperEngine : Engine(), Choreographer.FrameCallback {
@@ -131,6 +133,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var activeDemoPhenomena: Set<ScenePhenomenon> = emptySet()
         private var activeDemoMoonPhase: MoonPhase? = null
         private var activeDemoPrecipitationMmH: Double? = null
+        private var activeDemoForceNight: Boolean = false
         private var isQuietModeActive = false
         private var quietModeWasActive: Boolean? = null
         private var quietModeChangedAtEpochMillis: Long? = null
@@ -161,7 +164,7 @@ class MeteoWallpaperService : WallpaperService() {
         }
 
         private fun updateQuietModeState(now: Long) {
-            val current = SystemQuietModeDetector.isQuietModeActive(this@MeteoWallpaperService)
+            val current = SystemQuietModeDetector.isQuietModeActive(this@MeteoWallpaperService, wallpaperPrefs)
             if (quietModeWasActive == null) {
                 quietModeWasActive = current
                 isQuietModeActive = current
@@ -217,7 +220,8 @@ class MeteoWallpaperService : WallpaperService() {
                     demoWeatherVariant = appPrefs.demoWeatherVariant,
                     demoPhenomena = appPrefs.demoPhenomena,
                     demoMoonPhase = appPrefs.demoMoonPhase,
-                    demoPrecipitationMmH = appPrefs.demoPrecipitationMmH
+                    demoPrecipitationMmH = appPrefs.demoPrecipitationMmH,
+                    demoForceNight = appPrefs.demoForceNight
                 )
             }.distinctUntilChanged()
 
@@ -238,7 +242,8 @@ class MeteoWallpaperService : WallpaperService() {
                                 demoWeatherVariant = config.demoWeatherVariant,
                                 demoPhenomena = config.demoPhenomena,
                                 demoMoonPhase = config.demoMoonPhase,
-                                demoPrecipitationMmH = config.demoPrecipitationMmH
+                                demoPrecipitationMmH = config.demoPrecipitationMmH,
+                                demoForceNight = config.demoForceNight
                             )
                         }
                     }
@@ -255,6 +260,7 @@ class MeteoWallpaperService : WallpaperService() {
                         activeDemoPhenomena = state.demoPhenomena
                         activeDemoMoonPhase = state.demoMoonPhase
                         activeDemoPrecipitationMmH = state.demoPrecipitationMmH
+                        activeDemoForceNight = state.demoForceNight
 
                         val now = System.currentTimeMillis()
                         updateQuietModeState(now)
@@ -292,7 +298,7 @@ class MeteoWallpaperService : WallpaperService() {
                 zoneId = cityZone
             )
             val demoMm = activeDemoPrecipitationMmH
-            val realScene = when {
+            val rawScene = when {
                 demoVariant != null -> demoVariant.toDemoScene(
                     fallbackTimeOfDay = realTimeOfDay,
                     extraPhenomena = activeDemoPhenomena
@@ -325,6 +331,17 @@ class MeteoWallpaperService : WallpaperService() {
                     snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoMm),
                     isPrecipitationDemo = demoMm != null
                 )
+            }
+            val realScene = if (activeDemoForceNight) {
+                rawScene.copy(
+                    kind = when (rawScene.kind) {
+                        SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                        else -> rawScene.kind
+                    },
+                    timeOfDay = TimeOfDay.NIGHT
+                )
+            } else {
+                rawScene
             }
 
             // Maintien en scène de nuit (heure de lever et/ou mode Sommeil / Ne pas déranger).

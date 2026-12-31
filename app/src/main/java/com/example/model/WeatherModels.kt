@@ -111,7 +111,7 @@ data class WeatherSnapshot(
         )
         val variantCloudCoverage = current.cloudCoverPercent?.let { (it / 100f).coerceIn(0f, 1f) }
             ?: baseScene.cloudCoverage
-        val resolvedKind = selection.variant?.let { v ->
+        val baseKind = selection.variant?.let { v ->
             when {
                 v == WeatherVariant.HAIL_STORM -> SceneKind.HAIL
                 v.baseKind == SceneKind.HEAVY_SHOWERS -> SceneKind.HEAVY_SHOWERS
@@ -123,6 +123,15 @@ data class WeatherSnapshot(
             }
         } ?: baseScene.kind
 
+        val resolvedKind = if (demoPrecipitationMmH != null && demoPrecipitationMmH > 0.0) {
+            when (baseKind) {
+                SceneKind.SNOW, SceneKind.HAIL, SceneKind.THUNDERSTORM -> baseKind
+                else -> if (demoPrecipitationMmH >= 5.0) SceneKind.HEAVY_SHOWERS else SceneKind.RAIN
+            }
+        } else {
+            baseKind
+        }
+
         val resolvedMoon = moonInfo(
             nowEpochMillis = nowEpochMillis,
             latitude = latitude ?: 43.3,
@@ -132,7 +141,11 @@ data class WeatherSnapshot(
         return baseScene.copy(
             kind = resolvedKind,
             windGustsKmh = current.windGustsKmh,
-            cloudCoverage = variantCloudCoverage,
+            cloudCoverage = if (demoPrecipitationMmH != null && demoPrecipitationMmH > 0.0) {
+                maxOf(variantCloudCoverage, 0.85f)
+            } else {
+                variantCloudCoverage
+            },
             variant = selection.variant,
             dryIntensity = selection.dryIntensity,
             phenomena = selection.phenomena,
@@ -142,7 +155,8 @@ data class WeatherSnapshot(
             sunProgress = status.progress,
             precipitationRateMmH = effectivePrecipRate,
             snowfallRateCmH = effectiveSnowRate,
-            isPrecipitationDemo = demoPrecipitationMmH != null
+            isPrecipitationDemo = demoPrecipitationMmH != null,
+            reliefType = ReliefResolver.resolve(latitude, longitude)
         )
     }
 

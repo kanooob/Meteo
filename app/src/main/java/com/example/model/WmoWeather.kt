@@ -69,12 +69,15 @@ object WmoWeather {
         else -> WmoWeatherInfo(code, "Conditions variables", WeatherCategory.CLOUDY, 1)
     }
 
-    /** Convertit un cap de vent en degrés (0-360) en direction cardinale française. */
+    /** Convertit un cap de vent en degrés (0-360) en direction cardinale française (d'où vient le vent). */
     fun windDirectionLabel(degrees: Double): String {
         val normalized = ((degrees % 360.0) + 360.0) % 360.0
         val index = ((normalized + 22.5) / 45.0).toInt() % 8
         return listOf("N", "NE", "E", "SE", "S", "SO", "O", "NO")[index]
     }
+
+    /** Direction cardinale vers laquelle souffle le vent (opposée à la provenance météorologique). */
+    fun windToDirectionLabel(degrees: Double): String = windDirectionLabel(degrees + 180.0)
 
     /** Libellé d'indice UV selon l'échelle OMS. */
     fun uvLevelLabel(uvIndex: Double): String {

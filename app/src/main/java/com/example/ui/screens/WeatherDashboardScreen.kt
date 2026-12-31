@@ -153,6 +153,7 @@ fun WeatherDashboardScreen(
         uiState.preferences.demoPhenomena,
         uiState.preferences.demoMoonPhase,
         uiState.preferences.demoPrecipitationMmH,
+        uiState.preferences.demoForceNight,
         nowEpochMillis / 60_000L
     ) {
         val realTimeOfDay = activeSnapshot?.currentTimeOfDay(nowEpochMillis) ?: TimeOfDay.DAY
@@ -167,7 +168,7 @@ fun WeatherDashboardScreen(
         )
         val demoVariant = uiState.preferences.demoWeatherVariant
         val demoMm = uiState.preferences.demoPrecipitationMmH
-        when {
+        val baseScene = when {
             demoVariant != null -> demoVariant.toDemoScene(
                 fallbackTimeOfDay = realTimeOfDay,
                 extraPhenomena = uiState.preferences.demoPhenomena
@@ -207,6 +208,17 @@ fun WeatherDashboardScreen(
                 isPrecipitationDemo = demoMm != null
             )
         }
+        if (uiState.preferences.demoForceNight) {
+            baseScene.copy(
+                kind = when (baseScene.kind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                    else -> baseScene.kind
+                },
+                timeOfDay = TimeOfDay.NIGHT
+            )
+        } else {
+            baseScene
+        }
     }
     val activeDisaster = remember(activeAlerts, uiState.preferences.disasterEffectsEnabled) {
         DisasterOverlay.fromAlerts(activeAlerts, uiState.preferences.disasterEffectsEnabled)
@@ -214,8 +226,8 @@ fun WeatherDashboardScreen(
     val windAlertFloor = remember(activeAlerts) {
         com.example.model.SceneWindResolver.floorFromAlerts(activeAlerts)
     }
-    val isQuietNow = remember(context, nowEpochMillis / 15_000L) {
-        com.example.wallpaper.SystemQuietModeDetector.isQuietModeActive(context)
+    val isQuietNow = remember(context, uiState.wallpaperPreferences, nowEpochMillis / 15_000L) {
+        com.example.wallpaper.SystemQuietModeDetector.isQuietModeActive(context, uiState.wallpaperPreferences)
     }
     val nightHoldResult = remember(
         activeScene,
@@ -343,21 +355,6 @@ fun WeatherDashboardScreen(
                 }
             }
 
-            // Bandeau d'alertes météo / catastrophes officielles bien visible en haut de l'écran principal
-            AnimatedVisibility(
-                visible = activeAlerts.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                AlertBannerStack(
-                    alerts = activeAlerts,
-                    timezoneId = activeSnapshot?.timezone,
-                    utcOffsetSeconds = activeSnapshot?.utcOffsetSeconds,
-                    onAlertClick = onAlertClick,
-                    onDisableDemo = onDisableDemo
-                )
-            }
-
             // Carrousel horizontal des villes favorites avec pull-to-refresh
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
@@ -370,13 +367,20 @@ fun WeatherDashboardScreen(
                 ) { pageIndex ->
                     val city = uiState.cities.getOrNull(pageIndex) ?: uiState.activeCity
                     val cityState = uiState.weatherByCityId[city.id] ?: CityWeatherState(city = city)
+                    val pageAlerts = if (pageIndex == uiState.selectedCityIndex) activeAlerts else {
+                        cityState.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
+                    }
                     CityWeatherPage(
                         cityState = cityState,
+                        alerts = pageAlerts,
                         tempUnit = uiState.preferences.temperatureUnit,
                         windUnit = uiState.preferences.windSpeedUnit,
                         nowEpochMillis = nowEpochMillis,
                         demoVariant = uiState.preferences.demoWeatherVariant,
                         demoMoonPhase = uiState.preferences.demoMoonPhase,
+                        demoForceNight = uiState.preferences.demoForceNight,
+                        onAlertClick = onAlertClick,
+                        onDisableDemo = onDisableDemo,
                         onRetry = { onRetryCity(city) },
                         onMetricClick = onMetricClick
                     )
@@ -485,11 +489,15 @@ private fun TopWeatherBar(
 @Composable
 private fun CityWeatherPage(
     cityState: CityWeatherState,
+    alerts: List<WeatherAlert>,
     tempUnit: TemperatureUnit,
     windUnit: WindSpeedUnit,
     nowEpochMillis: Long,
     demoVariant: WeatherVariant?,
     demoMoonPhase: com.example.model.MoonPhase?,
+    demoForceNight: Boolean,
+    onAlertClick: (WeatherAlert) -> Unit,
+    onDisableDemo: () -> Unit,
     onRetry: () -> Unit,
     onMetricClick: (MetricDetailType) -> Unit
 ) {
@@ -523,6 +531,7 @@ private fun CityWeatherPage(
                     tempUnit = tempUnit,
                     nowEpochMillis = nowEpochMillis,
                     demoVariant = demoVariant,
+                    demoForceNight = demoForceNight,
                     onClick = if (snapshot != null) {
                         { onMetricClick(MetricDetailType.TEMPERATURE) }
                     } else {
@@ -531,8 +540,22 @@ private fun CityWeatherPage(
                 )
             }
 
+            // Alertes défilables avec la page pour ne jamais masquer la ville ni recouvrir les tuiles
+            if (alerts.isNotEmpty()) {
+                item(key = "alerts_${cityState.city.id}") {
+                    AlertBannerStack(
+                        alerts = alerts,
+                        timezoneId = snapshot?.timezone,
+                        utcOffsetSeconds = snapshot?.utcOffsetSeconds,
+                        onAlertClick = onAlertClick,
+                        onDisableDemo = onDisableDemo
+                    )
+                }
+            }
+
             if (unreachableSources.isNotEmpty()) {
                 item(key = "unreachable_sources_${cityState.city.id}") {
+                    val isSingle = unreachableSources.size == 1
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0xFF1F1B10).copy(alpha = 0.72f),
@@ -550,13 +573,17 @@ private fun CityWeatherPage(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CloudOff,
-                                contentDescription = "Sources injoignables",
+                                contentDescription = if (isSingle) "Source injoignable" else "Sources injoignables",
                                 tint = Color(0xFFFFD86B),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Source(s) injoignable(s) : ${unreachableSources.joinToString(", ")}. Aucune alerte ni mesure n'est supposée absente.",
+                                text = if (isSingle) {
+                                    "Source injoignable : ${unreachableSources.first()}. Aucune alerte ni mesure n'est supposée absente."
+                                } else {
+                                    "Sources injoignables : ${unreachableSources.joinToString(", ")}. Aucune alerte ni mesure n'est supposée absente."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.94f)
                             )
@@ -571,6 +598,8 @@ private fun CityWeatherPage(
                         HourlyForecastCard(
                             hourly = snapshot.hourly,
                             tempUnit = tempUnit,
+                            timezoneId = snapshot.timezone,
+                            utcOffsetSeconds = snapshot.utcOffsetSeconds,
                             onCardClick = { onMetricClick(MetricDetailType.HOURLY) }
                         )
                     }
@@ -691,6 +720,7 @@ private fun HeroHeader(
     tempUnit: TemperatureUnit,
     nowEpochMillis: Long,
     demoVariant: WeatherVariant?,
+    demoForceNight: Boolean,
     onClick: (() -> Unit)? = null
 ) {
     val textShadow = Shadow(
@@ -734,9 +764,13 @@ private fun HeroHeader(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Heure de mise à jour (avec pastille hors ligne si cache)
+        // Heure de mise à jour (avec pastille hors ligne si cache, alignée sur le fuseau de la ville)
         if (snapshot != null) {
-            val formattedTime = WeatherFormatter.formatTimestamp(snapshot.fetchedAtEpochMillis)
+            val formattedTime = WeatherFormatter.formatTimestamp(
+                snapshot.fetchedAtEpochMillis,
+                snapshot.timezone,
+                snapshot.utcOffsetSeconds
+            )
             val statusLabel = if (isOfflineCached) {
                 stringResource(R.string.label_offline_cached, formattedTime)
             } else {
@@ -808,14 +842,28 @@ private fun HeroHeader(
                 color = Color.White
             )
 
-            // Condition météo avec icône vectorielle fine (reflet de la variante active)
+            // Condition météo avec icône vectorielle fine (cohérente avec la variante démo et la nuit forcée)
+            val heroIsDay = if (demoForceNight) false else snapshot.sunStatus(nowEpochMillis).isDaylightNow
+            val heroIconCode = demoVariant?.let { v ->
+                when (v.baseKind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> 0
+                    SceneKind.CLEAR_NIGHT -> 0
+                    SceneKind.CLOUDY -> if (v.defaultCloudCoverage < 0.65f) 2 else 3
+                    SceneKind.FOG -> 45
+                    SceneKind.RAIN -> if (v.defaultIntensity <= 1) 61 else 63
+                    SceneKind.HEAVY_SHOWERS -> 82
+                    SceneKind.SNOW -> 73
+                    SceneKind.THUNDERSTORM -> 95
+                    SceneKind.HAIL -> 96
+                }
+            } ?: current.weatherCode
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 WeatherVectorIcon(
-                    weatherCode = current.weatherCode,
-                    isDay = snapshot.sunStatus(nowEpochMillis).isDaylightNow,
+                    weatherCode = heroIconCode,
+                    isDay = heroIsDay,
                     size = 26.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))

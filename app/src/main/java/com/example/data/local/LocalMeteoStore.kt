@@ -55,6 +55,7 @@ class LocalMeteoStore(
     private val demoPhenomenaKey = stringPreferencesKey("pref_demo_phenomena")
     private val demoMoonPhaseKey = stringPreferencesKey("pref_demo_moon_phase")
     private val demoPrecipitationMmHKey = doublePreferencesKey("pref_demo_precipitation_mmh")
+    private val demoForceNightKey = booleanPreferencesKey("pref_demo_force_night")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -72,6 +73,8 @@ class LocalMeteoStore(
     private val wpWakeMinuteWeekendKey = intPreferencesKey("wp_wake_minute_weekend")
     private val wpApplyNightHoldToAppKey = booleanPreferencesKey("wp_apply_night_hold_to_app")
     private val wpForceNightOnDndKey = booleanPreferencesKey("wp_force_night_on_dnd")
+    private val wpForceNightOnSilentKey = booleanPreferencesKey("wp_force_night_on_silent")
+    private val wpForceNightOnBedtimeKey = booleanPreferencesKey("wp_force_night_on_bedtime")
     private val wpOverlayModeKey = stringPreferencesKey("wp_overlay_mode")
 
     private val cachePrefix = "weather_cache_"
@@ -130,7 +133,8 @@ class LocalMeteoStore(
             demoWeatherVariant = demoVariant,
             demoPhenomena = demoPhenomena,
             demoMoonPhase = demoMoonPhase,
-            demoPrecipitationMmH = prefs[demoPrecipitationMmHKey]
+            demoPrecipitationMmH = prefs[demoPrecipitationMmHKey],
+            demoForceNight = prefs[demoForceNightKey] ?: false
         )
     }
 
@@ -141,6 +145,7 @@ class LocalMeteoStore(
         val overlayMode = prefs[wpOverlayModeKey]?.let {
             runCatching { WallpaperOverlayMode.valueOf(it) }.getOrNull()
         } ?: WallpaperOverlayMode.DEFAULT
+        val legacyQuiet = prefs[wpForceNightOnDndKey] ?: false
 
         WallpaperPreferences(
             cityIdOverride = prefs[wpCityOverrideKey]?.takeIf { it.isNotBlank() },
@@ -156,7 +161,9 @@ class LocalMeteoStore(
             wakeHourWeekend = (prefs[wpWakeHourWeekendKey] ?: 9).coerceIn(0, 23),
             wakeMinuteWeekend = (prefs[wpWakeMinuteWeekendKey] ?: 0).coerceIn(0, 59),
             applyNightHoldToApp = prefs[wpApplyNightHoldToAppKey] ?: false,
-            forceNightOnDndOrBedtime = prefs[wpForceNightOnDndKey] ?: false,
+            forceNightOnDnd = legacyQuiet,
+            forceNightOnSilent = prefs[wpForceNightOnSilentKey] ?: legacyQuiet,
+            forceNightOnBedtime = prefs[wpForceNightOnBedtimeKey] ?: legacyQuiet,
             overlayMode = overlayMode
         )
     }
@@ -205,6 +212,7 @@ class LocalMeteoStore(
             } else {
                 prefs[demoPrecipitationMmHKey] = demoPrecip.coerceAtLeast(0.0)
             }
+            prefs[demoForceNightKey] = preferences.demoForceNight
         }
     }
 
@@ -227,7 +235,9 @@ class LocalMeteoStore(
             prefs[wpWakeHourWeekendKey] = preferences.wakeHourWeekend.coerceIn(0, 23)
             prefs[wpWakeMinuteWeekendKey] = preferences.wakeMinuteWeekend.coerceIn(0, 59)
             prefs[wpApplyNightHoldToAppKey] = preferences.applyNightHoldToApp
-            prefs[wpForceNightOnDndKey] = preferences.forceNightOnDndOrBedtime
+            prefs[wpForceNightOnDndKey] = preferences.forceNightOnDnd
+            prefs[wpForceNightOnSilentKey] = preferences.forceNightOnSilent
+            prefs[wpForceNightOnBedtimeKey] = preferences.forceNightOnBedtime
             prefs[wpOverlayModeKey] = preferences.overlayMode.name
         }
     }

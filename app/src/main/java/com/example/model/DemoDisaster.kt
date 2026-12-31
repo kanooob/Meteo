@@ -35,7 +35,8 @@ object DemoAlertFactory {
         DemoPhenomenonOption(AlertPhenomenon.SNOW, "Neige-verglas"),
         DemoPhenomenonOption(AlertPhenomenon.AVALANCHE, "Avalanche"),
         DemoPhenomenonOption(AlertPhenomenon.HIGH_WIND, "Vent violent"),
-        DemoPhenomenonOption(AlertPhenomenon.SEVERE_THUNDERSTORM, "Orage violent")
+        DemoPhenomenonOption(AlertPhenomenon.SEVERE_THUNDERSTORM, "Orage violent"),
+        DemoPhenomenonOption(AlertPhenomenon.HAIL, "Grêle")
     )
 
     val SUPPORTED_SEVERITIES: List<AlertSeverity> = listOf(

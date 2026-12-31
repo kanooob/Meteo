@@ -1,9 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Schedule
@@ -29,6 +29,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,9 +56,17 @@ import androidx.compose.ui.platform.testTag
 fun HourlyForecastCard(
     hourly: List<HourlyForecast>,
     tempUnit: TemperatureUnit,
+    timezoneId: String? = null,
+    utcOffsetSeconds: Int? = null,
     onCardClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val scrollState = rememberScrollState()
+    val slotWidth = 62.dp
+    val slotGap = 8.dp
+    val minTemp = hourly.minOfOrNull { it.temperatureC } ?: 0.0
+    val maxTemp = (hourly.maxOfOrNull { it.temperatureC } ?: 1.0).coerceAtLeast(minTemp + 1.0)
+
     GlassCard(
         modifier = modifier.testTag("card_hourly_forecast"),
         contentPadding = 0.dp,
@@ -67,63 +78,125 @@ fun HourlyForecastCard(
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 10.dp)
         )
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 14.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .padding(bottom = 14.dp)
         ) {
-            itemsIndexed(hourly) { index, item ->
-                val timeLabel = if (index == 0) {
-                    stringResource(R.string.label_now)
-                } else {
-                    WeatherFormatter.formatHourLabel(item.timeIso)
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .width(62.dp)
-                        .padding(vertical = 4.dp)
-                ) {
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (index == 0) Color.White else TextSecondaryWhite,
-                        fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WeatherVectorIcon(
-                        weatherCode = item.weatherCode,
-                        isDay = item.isDay,
-                        size = 30.dp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = WeatherFormatter.formatTemp(item.temperatureC, tempUnit),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+            Row(horizontalArrangement = Arrangement.spacedBy(slotGap)) {
+                hourly.forEachIndexed { index, item ->
+                    val timeLabel = if (index == 0) {
+                        stringResource(R.string.label_now)
+                    } else {
+                        WeatherFormatter.formatHourLabel(item.timeIso, timezoneId, utcOffsetSeconds)
+                    }
+                    val iconCode = effectiveHourlyWeatherCode(item)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(slotWidth)
+                            .padding(vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WaterDrop,
-                            contentDescription = null,
-                            tint = if (item.precipitationProbability >= 20) RainAccent else TextTertiaryWhite.copy(alpha = 0.55f),
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
                         Text(
-                            text = "${item.precipitationProbability}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.precipitationProbability >= 20) RainAccent else TextTertiaryWhite
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (index == 0) Color.White else TextSecondaryWhite,
+                            fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        WeatherVectorIcon(
+                            weatherCode = iconCode,
+                            isDay = item.isDay,
+                            size = 30.dp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = WeatherFormatter.formatTemp(item.temperatureC, tempUnit),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WaterDrop,
+                                contentDescription = null,
+                                tint = if (item.precipitationProbability >= 20) RainAccent else TextTertiaryWhite.copy(alpha = 0.55f),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "${item.precipitationProbability}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (item.precipitationProbability >= 20) RainAccent else TextTertiaryWhite
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hourly.size >= 2) {
+                val totalWidth = slotWidth * hourly.size + slotGap * (hourly.size - 1)
+                Spacer(modifier = Modifier.height(6.dp))
+                Canvas(
+                    modifier = Modifier
+                        .width(totalWidth)
+                        .height(34.dp)
+                ) {
+                    val slotPx = slotWidth.toPx()
+                    val gapPx = slotGap.toPx()
+                    val padY = 6.dp.toPx()
+                    val span = (maxTemp - minTemp).coerceAtLeast(1.0)
+                    val plotH = (size.height - padY * 2f).coerceAtLeast(6f)
+                    val points = hourly.mapIndexed { idx, item ->
+                        val x = idx * (slotPx + gapPx) + slotPx * 0.5f
+                        val frac = ((item.temperatureC - minTemp) / span).toFloat().coerceIn(0f, 1f)
+                        val y = padY + plotH * (1f - frac)
+                        Offset(x, y)
+                    }
+                    val linePath = Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        for (i in 1 until points.size) {
+                            val prev = points[i - 1]
+                            val cur = points[i]
+                            val midX = (prev.x + cur.x) * 0.5f
+                            cubicTo(midX, prev.y, midX, cur.y, cur.x, cur.y)
+                        }
+                    }
+                    drawPath(
+                        path = linePath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(TempCool, TempMild, TempWarm)
+                        ),
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    points.forEachIndexed { idx, pt ->
+                        if (idx == 0) {
+                            drawCircle(color = Color(0xFF0B1324), radius = 4.6.dp.toPx(), center = pt)
+                            drawCircle(color = Color.White, radius = 3.2.dp.toPx(), center = pt)
+                        } else {
+                            drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 2.1.dp.toPx(), center = pt)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+internal fun effectiveHourlyWeatherCode(item: HourlyForecast): Int {
+    val code = item.weatherCode
+    if (code >= 51) return code
+    return when {
+        item.precipitationMm >= 2.5 || item.precipitationProbability >= 90 -> 63
+        item.precipitationMm >= 0.2 || item.precipitationProbability >= 70 -> 61
+        item.precipitationProbability >= 55 -> 51
+        else -> code
     }
 }
 
@@ -214,7 +287,7 @@ fun DailyForecastCard(
                     currentTemp = if (index == 0) currentTempC else null,
                     modifier = Modifier
                         .weight(1f)
-                        .height(6.dp)
+                        .height(14.dp)
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -251,21 +324,23 @@ private fun SamsungTempRangeBar(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
+        val barH = 6.dp.toPx().coerceAtMost(h * 0.55f)
+        val barTop = (h - barH) * 0.5f
         val span = (globalMax - globalMin).coerceAtLeast(1.0)
-        val radius = h / 2f
+        val radius = barH / 2f
 
-        // Piste translucide
+        // Piste translucide centrée verticalement (zéro rognage du point blanc)
         drawRoundRect(
             color = Color.White.copy(alpha = 0.18f),
-            topLeft = Offset.Zero,
-            size = Size(w, h),
+            topLeft = Offset(0f, barTop),
+            size = Size(w, barH),
             cornerRadius = CornerRadius(radius, radius)
         )
 
         val startFrac = ((dayMin - globalMin) / span).toFloat().coerceIn(0f, 1f)
         val endFrac = ((dayMax - globalMin) / span).toFloat().coerceIn(startFrac + 0.08f, 1f)
         val startX = w * startFrac
-        val barWidth = (w * (endFrac - startFrac)).coerceAtLeast(h)
+        val barWidth = (w * (endFrac - startFrac)).coerceAtLeast(barH)
 
         val gradientColors = tempRangeColors(dayMin, dayMax)
         drawRoundRect(
@@ -274,23 +349,25 @@ private fun SamsungTempRangeBar(
                 startX = startX,
                 endX = startX + barWidth
             ),
-            topLeft = Offset(startX, 0f),
-            size = Size(barWidth, h),
+            topLeft = Offset(startX, barTop),
+            size = Size(barWidth, barH),
             cornerRadius = CornerRadius(radius, radius)
         )
 
         // Point blanc indiquant la température actuelle sur la ligne d'aujourd'hui
         if (currentTemp != null) {
             val dotFrac = ((currentTemp - globalMin) / span).toFloat().coerceIn(startFrac, endFrac)
-            val dotX = w * dotFrac
+            val outerR = (h * 0.44f).coerceAtMost(6.dp.toPx())
+            val innerR = outerR * 0.72f
+            val dotX = (w * dotFrac).coerceIn(outerR, (w - outerR).coerceAtLeast(outerR))
             drawCircle(
-                color = Color(0xFF0E1B2E).copy(alpha = 0.45f),
-                radius = h * 0.95f,
+                color = Color(0xFF0E1B2E).copy(alpha = 0.55f),
+                radius = outerR,
                 center = Offset(dotX, h * 0.5f)
             )
             drawCircle(
                 color = Color.White,
-                radius = h * 0.68f,
+                radius = innerR,
                 center = Offset(dotX, h * 0.5f)
             )
         }

@@ -1,6 +1,6 @@
 # Météo
 
-**Version actuelle : `0.9.1`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.12.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
@@ -45,6 +45,33 @@ Lorsqu'une ville cumule plusieurs signaux, `WeatherVariantSelector` applique cet
 - **`SANDSTORM`** : `dust >= 500` (ou `pm10 >= 600`) **et** (`vent >= 35 km/h` ou `rafales >= 52 km/h`)
 - **`DUST_CLOUD`** : `dust >= 250` (ou `pm10 >= 300`) **et** `vent >= 22 km/h`
 - **`SAND_HAZE`** : `dust >= 100` (ou `pm10 >= 150`)
+
+## Résumé des changements (v0.12.0)
+
+### 1. Collines et paysage
+- **Paysage continu unique & cartes translucides** : horizon remonté vers le tiers inférieur (`AtmosphericSceneDrawer`), suppression des bandes ondulées dans les cartes 48 h/10 jours et les tuiles, contraste renforcé.
+- **Crêtes & artefacts propres** : suppression des coutures/liserés blancs horizontaux et des carrés/triangles blancs sur les tuiles UV/Soleil et la barre de température 10 jours.
+- **Arbres, neige & relief adaptatif** : arbres solidement ancrés sur les crêtes, penchés sous vent fort et enneigés ; blanchiment progressif (crêtes → versants → creux) sans rectangle blanc plat en bas ; relief adapté (montagnes enneigées, collines ou horizon marin côtier).
+
+### 2. Scènes démo et catastrophes
+- **Avalanche, tornade, inondation** : coulée poudreuse épousant la colline existante, entonnoir ancré au relief et eau montante visible en démo.
+- **Grêle dédiée** : rebonds au sol avec voile blanc granuleux (sans traînées « météores »), phénomène d'alerte dédié `Grêle` (14 types en démo) et classification MeteoAlarm/NWS corrigée.
+- **Brouillard, vent & précipitations** : nappes de brouillard étagées entre les plans de collines ; rafales/stries visibles et arbres penchés ; curseur démo `0,05..20 mm/h` non linéaire fluide et réellement proportionnel (densité, longueur, épaisseur, éclaboussures, flaques et collines assombries).
+- **Lune & variantes démo** : interrupteur **Forcer la nuit en démo** pour observer pleine et nouvelle lune en plein jour ; changement d'onglet de catégorie libre sans revenir au réel ; le retour à la météo réelle conserve phase lunaire, précipitations et nuit forcée ; icône de l'en-tête alignée avec la variante active (plus de pluie à côté de « Très ensoleillé »).
+
+### 3. Incohérences de données et d'interface
+- **Prévisions 48 h & précipitations** : courbe continue de température tracée sous les heures, icônes alignées sur les probabilités, affichage `< 0,1 mm` et des 24 heures complètes dans le détail précipitations.
+- **Pression & vent** : tendance de pression calculée sur 24 h (cohérente avec la courbe) ; flèche de vent pointant vers où souffle le vent (`+180°`) avec mention explicite « D'où → vers ».
+- **Alertes & en-tête** : traduction/masquage des codes bruts (`2; yellow; Moderate`), accords français singulier/pluriel corrigés, alertes défilables avec la page pour garder le nom de ville visible sans masquer les tuiles.
+- **Fuseaux horaires, recherche & favoris** : heures « Mis à jour à » alignées sur le fuseau de la ville ; recherche triée avec priorité France / proximité (`Brest`, Bretagne avant Biélorussie) ; confirmation avant d'ajouter une ville recherchée aux favoris.
+- **Réglages** : 3 interrupteurs distincts pour la nuit forcée (**Ne pas déranger**, **Mode silencieux**, **Mode Sommeil**), voile opaque anti-texte dédoublé à l'ouverture des feuilles modales, libellés complets **Gibbeuse croissante / décroissante**.
+
+### Comment tester en démo (v0.12.0)
+- **Paysage & neige** : sélectionner une ville de montagne (**Pau**), côtière (**Brest**) ou plaine (**Paris**) ; activer **Réglages → Variantes météo (Démo) → Neige** et **Quantité de précipitations** (glisser de `0,05` à `20 mm/h`).
+- **Catastrophes & grêle** : **Réglages → Développeur / Démo**, activer **Avalanche**, **Tornade**, **Inondation** ou **Grêle** (niveaux Jaune / Orange / Rouge).
+- **Lune & nuit forcée** : **Réglages → Phase de la lune (Démo)**, activer **Forcer la nuit en démo** et tester **Pleine lune** / **Nouvelle lune** puis **Gibbeuse croissante / décroissante**.
+- **Variantes & icône d'en-tête** : choisir **Très ensoleillé** dans les variantes (vérifier l'icône soleil), puis changer d'onglet de catégorie librement.
+- **Nuit forcée (déclencheurs)** : **Réglages → Fond d'écran animé → Déclencheurs de nuit forcée** pour cocher indépendamment Ne pas déranger, Mode silencieux et Mode Sommeil, et tester l'aperçu transition 10 min.
 
 ## Résumé des changements (v0.9.1)
 
@@ -103,7 +130,8 @@ Couvre :
 
 ## Versioning (SemVer)
 
-- **`0.9.1`** *(actuelle — bump `PATCH`)* : correction du rendu aux bordures (nuages et brouillard recyclés selon leur largeur réelle, `softPuff` 256 px à bord transparent sans contour d'ellipse, volutes adoucies, traits/cirrus/ombres/brume/fumée/poussière/feuilles en fondu continu).
+- **`0.12.0`** *(actuelle — bump `MINOR`)* : refonte du paysage unifié en fond (collines/montagne/littoral, arbres ancrés, neige progressive), phénomènes démo visibles (avalanche sur relief réel, tornade, inondation, grêle dédiée), curseur précipitations proportionnel, nuit forcée démo, 3 déclencheurs nuit forcée séparés, corrections de données/UI (48 h, pression 24 h, flèche vent, alertes défilables sans données brutes, fuseaux, recherche FR/proximité, confirmation favoris, accords français).
+- **`0.9.1`** *(bump `PATCH`)* : correction du rendu aux bordures (nuages et brouillard recyclés selon leur largeur réelle, `softPuff` 256 px à bord transparent sans contour d'ellipse, volutes adoucies, traits/cirrus/ombres/brume/fumée/poussière/feuilles en fondu continu).
 - **`0.9.0`** *(bump `MINOR`)* : moteur de vent unifié et synchronisé (nuages, traits de vent, pluie, neige, brouillard, fumée, poussière, débris), rafales/direction communes, planchers de vitesse en fondu pour vigilances et variantes vent/tempête, et déformation/effilochage des nuages par le vent fort.
 - **`0.8.0`** : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
 - **`0.7.0`** : mode démo catastrophes & variantes météo enrichi et corrections de rendu/matching MeteoAlarm.

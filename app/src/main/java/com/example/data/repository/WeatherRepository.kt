@@ -94,13 +94,34 @@ class WeatherRepository(
         }
     }
 
-    suspend fun searchCities(query: String): Result<List<City>> {
+    suspend fun searchCities(
+        query: String,
+        referenceLat: Double? = null,
+        referenceLon: Double? = null
+    ): Result<List<City>> {
         val trimmed = query.trim()
         if (trimmed.length < 2) return Result.success(emptyList())
         return try {
-            val response = client.geocodingApi.searchCities(query = trimmed)
-            val cities = response.results.orEmpty().map(OpenMeteoMapper::toCity)
-            Result.success(cities)
+            val response = client.geocodingApi.searchCities(query = trimmed, count = 15)
+            val rawCities = response.results.orEmpty().map(OpenMeteoMapper::toCity)
+            val preferFrance = java.util.Locale.getDefault().language.equals("fr", ignoreCase = true)
+            val sorted = rawCities.sortedWith(
+                compareByDescending<City> { city ->
+                    if (!preferFrance) 0
+                    else if (city.country.equals("France", ignoreCase = true) ||
+                        city.country.equals("FR", ignoreCase = true)
+                    ) 1 else 0
+                }.thenBy { city ->
+                    if (referenceLat != null && referenceLon != null) {
+                        com.example.model.AlertUtils.distanceKm(
+                            referenceLat, referenceLon, city.latitude, city.longitude
+                        )
+                    } else {
+                        0.0
+                    }
+                }
+            )
+            Result.success(sorted.take(10))
         } catch (e: Exception) {
             Result.failure(Exception(toFrenchError(e)))
         }

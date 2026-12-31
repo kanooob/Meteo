@@ -47,6 +47,13 @@ import com.example.ui.theme.RainAccent
 import com.example.ui.theme.TextSecondaryWhite
 import com.example.ui.theme.TextTertiaryWhite
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CitySearchSheet(
@@ -57,10 +64,44 @@ fun CitySearchSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pendingCityToAdd by remember { mutableStateOf<City?>(null) }
+
+    pendingCityToAdd?.let { city ->
+        AlertDialog(
+            onDismissRequest = { pendingCityToAdd = null },
+            containerColor = Color(0xFF1A2538),
+            titleContentColor = Color.White,
+            textContentColor = TextSecondaryWhite,
+            title = { Text("Ajouter aux favoris ?") },
+            text = {
+                Text(
+                    "« ${city.name} » (${city.subtitle().ifBlank { "Nouvelle ville" }}) sera ajoutée à vos favoris pour être consultable rapidement."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingCityToAdd = null
+                        onSelectCity(city)
+                    },
+                    modifier = Modifier.testTag("confirm_add_favorite_city")
+                ) {
+                    Text("Ajouter et ouvrir", color = RainAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCityToAdd = null }) {
+                    Text("Annuler", color = TextSecondaryWhite)
+                }
+            }
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF161F30),
+        scrimColor = Color.Black.copy(alpha = 0.68f),
         contentColor = Color.White
     ) {
         Column(
@@ -180,7 +221,9 @@ fun CitySearchSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectCity(city) }
+                                    .clickable {
+                                        if (alreadySaved) onSelectCity(city) else pendingCityToAdd = city
+                                    }
                                     .padding(vertical = 12.dp, horizontal = 4.dp)
                                     .testTag("search_result_${city.name}")
                             ) {
