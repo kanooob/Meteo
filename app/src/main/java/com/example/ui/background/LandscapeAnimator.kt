@@ -2,6 +2,7 @@ package com.example.ui.background
 
 import com.example.model.AlertPhenomenon
 import com.example.model.DisasterOverlay
+import com.example.model.PrecipitationScale
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
 import com.example.model.TimeOfDay
@@ -95,12 +96,24 @@ class LandscapeAnimator {
         }.coerceIn(0f, 1f)
 
         val rainTarget = when {
-            kind == SceneKind.HEAVY_SHOWERS || kind == SceneKind.THUNDERSTORM || kind == SceneKind.HAIL -> 1.0f
-            kind == SceneKind.RAIN -> when (v) {
-                WeatherVariant.DRIZZLE -> 0.38f
-                WeatherVariant.POURING_RAIN -> 1.0f
-                else -> 0.58f + ((scene.intensity).coerceIn(0, 3) * 0.14f)
+            kind == SceneKind.HEAVY_SHOWERS || kind == SceneKind.THUNDERSTORM || kind == SceneKind.HAIL -> {
+                if (scene?.precipitationRateMmH != null) {
+                    PrecipitationScale.rivuletIntensity(
+                        precipitationMmH = scene.precipitationRateMmH,
+                        variant = v,
+                        intensity = scene.intensity,
+                        isPouringOrStorm = true
+                    ).coerceIn(0f, 1.38f)
+                } else {
+                    1.0f
+                }
             }
+            kind == SceneKind.RAIN -> PrecipitationScale.rivuletIntensity(
+                precipitationMmH = scene.precipitationRateMmH,
+                variant = v,
+                intensity = scene.intensity,
+                isPouringOrStorm = v == WeatherVariant.POURING_RAIN
+            ).coerceIn(0f, 1.38f)
             phenom == AlertPhenomenon.FLOOD || phenom == AlertPhenomenon.FLASH_FLOOD -> 0.80f
             else -> 0f
         }.coerceIn(0f, 1f)

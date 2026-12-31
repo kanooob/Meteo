@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Landslide
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Schedule
@@ -106,7 +107,7 @@ fun AlertPhenomenon.iconVector(): ImageVector = when (this) {
     AlertPhenomenon.EXTREME_COLD -> Icons.Rounded.SevereCold
     AlertPhenomenon.DROUGHT -> Icons.Rounded.WbSunny
     AlertPhenomenon.WILDFIRE -> Icons.Rounded.LocalFireDepartment
-    AlertPhenomenon.AVALANCHE -> Icons.Rounded.Landscape
+    AlertPhenomenon.AVALANCHE -> Icons.Rounded.Landslide
     AlertPhenomenon.COASTAL_FLOOD -> Icons.Rounded.Waves
     AlertPhenomenon.DENSE_FOG -> Icons.Rounded.Cloud
     AlertPhenomenon.AIR_QUALITY -> Icons.Rounded.Grain

@@ -40,13 +40,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -80,6 +84,7 @@ import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
 import com.example.model.NightHoldResolver
 import com.example.model.ParticleIntensity
+import com.example.model.PrecipitationScale
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
 import com.example.model.TimeOfDay
@@ -90,6 +95,7 @@ import com.example.model.WeatherScene
 import com.example.model.WeatherSnapshot
 import com.example.model.WeatherVariant
 import com.example.model.WmoWeather
+import com.example.ui.background.AlertBadgeSpec
 import com.example.ui.background.NativeSceneRenderer
 import com.example.ui.background.ParticleEngine
 import com.example.ui.theme.GlassWhiteBorder
@@ -192,6 +198,8 @@ private fun WallpaperSettingsContent(
 ) {
     val defaultCityName = cities.firstOrNull { it.id == appPreferences.defaultCityId }?.name
         ?: City.DEFAULT_PAU.name
+    var previewTransitionActive by remember { mutableStateOf(false) }
+    var previewTransitionProgress by remember { mutableFloatStateOf(0.45f) }
 
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -245,6 +253,8 @@ private fun WallpaperSettingsContent(
                 demoWeatherVariant = appPreferences.demoWeatherVariant,
                 demoPhenomena = appPreferences.demoPhenomena,
                 demoMoonPhase = appPreferences.demoMoonPhase,
+                demoPrecipitationMmH = appPreferences.demoPrecipitationMmH,
+                previewTransitionProgress = if (previewTransitionActive) previewTransitionProgress else null,
                 wallpaperPrefs = wallpaperPreferences,
                 tempUnit = appPreferences.temperatureUnit,
                 isPowerSaveMode = isPowerSaveMode
@@ -635,6 +645,111 @@ private fun WallpaperSettingsContent(
                 }
             }
 
+            Spacer(modifier = Modifier.height(14.dp))
+            val quietNow = remember(settingsContext) { SystemQuietModeDetector.isQuietModeActive(settingsContext) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Nuit forcée en mode Sommeil / Ne pas déranger",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (quietNow) {
+                            "Mode silencieux / Ne pas déranger détecté actuellement. Les alertes graves restent immédiatement visibles."
+                        } else {
+                            "Bascule en nuit douce dès que le mode Sommeil, Ne pas déranger ou silencieux est actif, puis fondu vers la vraie météo au retour."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (quietNow) RainAccent else TextSecondaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = wallpaperPreferences.forceNightOnDndOrBedtime,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(wallpaperPreferences.copy(forceNightOnDndOrBedtime = enabled))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_force_night_dnd_toggle")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Aperçu transition lever (10 min)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Simule dans l'aperçu le coucher de lune, l'aube et le lever du soleil derrière la crête.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiaryWhite
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = previewTransitionActive,
+                    onCheckedChange = { previewTransitionActive = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MeteoPrimary
+                    ),
+                    modifier = Modifier.testTag("wp_preview_transition_toggle")
+                )
+            }
+            if (previewTransitionActive) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val minutesLabel = (previewTransitionProgress * NightHoldResolver.FADE_DURATION_MINUTES)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Nuit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextTertiaryWhite
+                    )
+                    Text(
+                        text = String.format(java.util.Locale.FRANCE, "+%.1f min / 10 min", minutesLabel),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RainAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Jour",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextTertiaryWhite
+                    )
+                }
+                Slider(
+                    value = previewTransitionProgress,
+                    onValueChange = { previewTransitionProgress = it },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = RainAccent,
+                        activeTrackColor = RainAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wp_preview_transition_slider")
+                )
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
@@ -763,16 +878,28 @@ private fun WallpaperLivePreviewCard(
     demoWeatherVariant: WeatherVariant?,
     demoPhenomena: Set<ScenePhenomenon>,
     demoMoonPhase: com.example.model.MoonPhase?,
+    demoPrecipitationMmH: Double?,
+    previewTransitionProgress: Float?,
     wallpaperPrefs: WallpaperPreferences,
     tempUnit: com.example.model.TemperatureUnit,
     isPowerSaveMode: Boolean
 ) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val engine = remember { ParticleEngine(seed = 2026) }
     val renderer = remember { NativeSceneRenderer() }
     var tick by remember { mutableLongStateOf(0L) }
 
-    val scene = remember(snapshot, cityLatitude, cityLongitude, alertsCache, demoWeatherVariant, demoPhenomena, demoMoonPhase) {
+    val scene = remember(
+        snapshot,
+        cityLatitude,
+        cityLongitude,
+        alertsCache,
+        demoWeatherVariant,
+        demoPhenomena,
+        demoMoonPhase,
+        demoPrecipitationMmH
+    ) {
         val now = System.currentTimeMillis()
         val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
         val hasWildfire = realAlerts.any {
@@ -785,7 +912,12 @@ private fun WallpaperLivePreviewCard(
         } ?: java.time.ZoneId.systemDefault()
         val moon = com.example.model.MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
         when {
-            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(moonInfo = moon)
+            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
+                moonInfo = moon,
+                precipitationRateMmH = demoPrecipitationMmH,
+                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+                isPrecipitationDemo = demoPrecipitationMmH != null
+            )
             snapshot != null -> {
                 val real = snapshot.currentScene(
                     nowEpochMillis = now,
@@ -793,7 +925,8 @@ private fun WallpaperLivePreviewCard(
                     longitude = cityLongitude,
                     hasWildfireOrSmokeAlert = hasWildfire,
                     activeAlerts = realAlerts,
-                    demoMoonPhase = demoMoonPhase
+                    demoMoonPhase = demoMoonPhase,
+                    demoPrecipitationMmH = demoPrecipitationMmH
                 )
                 if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
             }
@@ -805,7 +938,10 @@ private fun WallpaperLivePreviewCard(
                 windDirectionDeg = 0.0,
                 cloudCoverage = 0.2f,
                 phenomena = demoPhenomena,
-                moonInfo = moon
+                moonInfo = moon,
+                precipitationRateMmH = demoPrecipitationMmH,
+                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+                isPrecipitationDemo = demoPrecipitationMmH != null
             )
         }
     }
@@ -820,20 +956,33 @@ private fun WallpaperLivePreviewCard(
             com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
         } ?: java.time.ZoneId.systemDefault()
     }
-    val nightHold = remember(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts) {
-        NightHoldResolver.resolve(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts)
+    val isQuietNow = remember(context, previewNow) { SystemQuietModeDetector.isQuietModeActive(context) }
+    val nightHold = remember(scene, wallpaperPrefs, previewNow, previewZone, effectiveAlerts, isQuietNow) {
+        NightHoldResolver.resolve(
+            realScene = scene,
+            prefs = wallpaperPrefs,
+            epochMillis = previewNow,
+            zoneId = previewZone,
+            activeAlerts = effectiveAlerts,
+            isQuietModeActive = isQuietNow
+        )
     }
-    val displayedScene = if (nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress <= 0.01f) {
-        nightHold.nightScene
-    } else {
-        scene
+    val displayedScene = when {
+        previewTransitionProgress != null ->
+            scene.copy(
+                celestialTransition = NightHoldResolver.previewTransition(
+                    progress = previewTransitionProgress,
+                    isRisingToDay = true
+                )
+            )
+        nightHold.isHeldInNight && nightHold.isTransitioning && nightHold.celestialTransition != null ->
+            scene.copy(celestialTransition = nightHold.celestialTransition)
+        nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress <= 0.005f ->
+            nightHold.nightScene.copy(celestialTransition = null)
+        else -> scene.copy(celestialTransition = null)
     }
-    val displayedPreviousScene = if (nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress in 0.01f..0.99f) {
-        nightHold.nightScene
-    } else {
-        null
-    }
-    val displayedProgress = if (displayedPreviousScene != null) nightHold.fadeToRealProgress else 1f
+    val displayedPreviousScene: WeatherScene? = null
+    val displayedProgress = 1f
     val hasSevereAlert = effectiveAlerts.any { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
     val disasterOverlay = remember(effectiveAlerts, wallpaperPrefs.showDisasterEffects, hasSevereAlert) {
         DisasterOverlay.fromAlerts(
@@ -918,22 +1067,27 @@ private fun WallpaperLivePreviewCard(
                             cityText = cityName
                         )
                     }
-                    if (mode != WallpaperOverlayMode.NONE && (wallpaperPrefs.showAlerts || mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY)) {
-                        val visibleAlerts = if (mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY) {
+                    if (hasSevereAlert || (mode != WallpaperOverlayMode.NONE && (wallpaperPrefs.showAlerts || mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY))) {
+                        val visibleAlerts = if (mode == WallpaperOverlayMode.SEVERE_ALERTS_ONLY ||
+                            (mode == WallpaperOverlayMode.NONE && hasSevereAlert)
+                        ) {
                             effectiveAlerts.filter { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
                         } else {
                             effectiveAlerts
                         }
-                        val top = visibleAlerts.firstOrNull()
-                        if (top != null) {
-                            val extra = if (visibleAlerts.size > 1) " (+${visibleAlerts.size - 1})" else ""
-                            val demoPrefix = if (top.isDemo) "Démo • " else ""
-                            renderer.drawDiscreetAlertBadge(
+                        if (visibleAlerts.isNotEmpty()) {
+                            val specs = visibleAlerts.map { alert ->
+                                val demoPrefix = if (alert.isDemo) "Démo • " else ""
+                                AlertBadgeSpec(
+                                    severityColorArgb = alert.severity.accentColorArgb.toInt(),
+                                    labelText = "$demoPrefix${alert.severity.labelFr} • ${alert.phenomenon.shortLabelFr}"
+                                )
+                            }
+                            renderer.drawDiscreetAlertBadges(
                                 canvas = canvas.nativeCanvas,
                                 width = size.width,
                                 height = size.height,
-                                severityColorArgb = top.severity.accentColorArgb.toInt(),
-                                labelText = "$demoPrefix${top.severity.labelFr} • ${top.phenomenon.shortLabelFr}$extra",
+                                badges = specs,
                                 belowDiscreetInfo = drawInfo
                             )
                         }

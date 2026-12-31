@@ -549,8 +549,20 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         updatePreferences { it.copy(demoMoonPhase = phase) }
     }
 
+    fun setDemoPrecipitationMmH(mmH: Double?) {
+        val sanitized = mmH?.coerceIn(0.0, 40.0)
+        updatePreferences { it.copy(demoPrecipitationMmH = sanitized) }
+    }
+
     fun clearAllDemoVariants() {
-        updatePreferences { it.copy(demoWeatherVariant = null, demoPhenomena = emptySet(), demoMoonPhase = null) }
+        updatePreferences {
+            it.copy(
+                demoWeatherVariant = null,
+                demoPhenomena = emptySet(),
+                demoMoonPhase = null,
+                demoPrecipitationMmH = null
+            )
+        }
     }
 
     fun openAlertDetail(alert: WeatherAlert) {

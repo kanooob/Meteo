@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import com.example.model.AlertPhenomenon
 import com.example.model.DisasterOverlay
+import com.example.model.PrecipitationScale
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WeatherScene
@@ -32,6 +33,57 @@ object WeatherScenePalette {
     private val variantHelper = WeatherVariantRenderer()
 
     fun skyColors(scene: WeatherScene): IntArray {
+        val base = rawSkyColors(scene)
+        val transition = scene.celestialTransition ?: return base
+        val p = transition.progress.coerceIn(0f, 1f)
+        val nightSky = modulateNightSky(
+            intArrayOf(
+                0xFF040714.toInt(),
+                0xFF09132E.toInt(),
+                0xFF11214A.toInt(),
+                0xFF1B3063.toInt(),
+                0xFF283E76.toInt()
+            ),
+            (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+        )
+        val twilightSky = if (transition.isRisingToDay) {
+            intArrayOf(
+                0xFF1A1F4A.toInt(),
+                0xFF4F386D.toInt(),
+                0xFFAD5D7E.toInt(),
+                0xFFEA9371.toInt(),
+                0xFFFFCFA0.toInt()
+            )
+        } else {
+            intArrayOf(
+                0xFF121536.toInt(),
+                0xFF442A5E.toInt(),
+                0xFF9C4468.toInt(),
+                0xFFE0734C.toInt(),
+                0xFFF7B26B.toInt()
+            )
+        }
+        return if (p < 0.5f) {
+            blendPalettes(nightSky, twilightSky, p * 2f)
+        } else {
+            blendPalettes(twilightSky, base, (p - 0.5f) * 2f)
+        }
+    }
+
+    private fun blendPalettes(from: IntArray, to: IntArray, t: Float): IntArray {
+        val clamped = t.coerceIn(0f, 1f)
+        val count = min(from.size, to.size)
+        return IntArray(count) { i ->
+            val a = from[i]
+            val b = to[i]
+            val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * clamped).toInt().coerceIn(0, 255)
+            val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * clamped).toInt().coerceIn(0, 255)
+            val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * clamped).toInt().coerceIn(0, 255)
+            Color.argb(255, r, g, bl)
+        }
+    }
+
+    private fun rawSkyColors(scene: WeatherScene): IntArray {
         variantHelper.skyColorsOverride(scene)?.let { return it }
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
         val isDawn = scene.timeOfDay == TimeOfDay.DAWN
@@ -200,10 +252,15 @@ object WeatherScenePalette {
  *
  * Aucune duplication de la logique graphique ni des particules.
  */
+data class AlertBadgeSpec(
+    val severityColorArgb: Int,
+    val labelText: String
+)
+
 class NativeSceneRenderer {
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -226,9 +283,9 @@ class NativeSceneRenderer {
 
     private val atmosphericTextures = AtmosphericTextures()
     private val disasterRenderer = DisasterSceneRenderer(atmosphericTextures)
-    private val variantRenderer = WeatherVariantRenderer()
+    private val variantRenderer = WeatherVariantRenderer(atmosphericTextures)
     private val atmosphericDrawer = AtmosphericSceneDrawer(atmosphericTextures)
-    private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     // Positions harmonisées des 5 arrêts de ciel
     private val fiveStopPositions = floatArrayOf(0f, 0.24f, 0.52f, 0.78f, 1f)
@@ -491,55 +548,90 @@ class NativeSceneRenderer {
         labelText: String,
         belowDiscreetInfo: Boolean
     ) {
-        if (width <= 0f || height <= 0f || labelText.isBlank()) return
-        val density = min(width, height) / 360f
-        val textSize = (11.5f * density).coerceIn(13f, 38f)
+        if (labelText.isBlank()) return
+        drawDiscreetAlertBadges(
+            canvas = canvas,
+            width = width,
+            height = height,
+            badges = listOf(AlertBadgeSpec(severityColorArgb, labelText)),
+            belowDiscreetInfo = belowDiscreetInfo
+        )
+    }
 
-        overlaySubPaint.resetOverlayText(Paint.Align.LEFT, badgeTypeface)
-        overlaySubPaint.textSize = textSize
+    /**
+     * Dessine toutes les alertes actives (la plus grave en premier, suivie des autres)
+     * sous forme de pastilles empilées compactes afin qu'aucun danger ne disparaisse.
+     */
+    fun drawDiscreetAlertBadges(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        badges: List<AlertBadgeSpec>,
+        belowDiscreetInfo: Boolean
+    ) {
+        val visible = badges.filter { it.labelText.isNotBlank() }
+        if (width <= 0f || height <= 0f || visible.isEmpty()) return
+        val density = min(width, height) / 360f
+        val baseTextSize = (11.2f * density).coerceIn(13f, 36f)
+        val firstCenterY = if (belowDiscreetInfo) {
+            height * 0.145f + 54f * density
+        } else {
+            height * 0.088f
+        }
+        val maxRows = 3
+        val renderList = if (visible.size <= maxRows) {
+            visible
+        } else {
+            val extra = visible.size - (maxRows - 1)
+            visible.take(maxRows - 1) + AlertBadgeSpec(
+                severityColorArgb = visible[maxRows - 1].severityColorArgb,
+                labelText = "+$extra autre(s) alerte(s)"
+            )
+        }
 
         try {
-            val textWidth = overlaySubPaint.measureText(labelText)
-            val dotRadius = textSize * 0.34f
-            val hPad = textSize * 0.95f
-            val gap = textSize * 0.55f
-            val pillWidth = hPad + dotRadius * 2f + gap + textWidth + hPad
-            val pillHeight = textSize * 2.0f
+            var currentCenterY = firstCenterY
+            renderList.forEachIndexed { idx, spec ->
+                val textSize = if (idx == 0) baseTextSize else baseTextSize * 0.90f
+                overlaySubPaint.resetOverlayText(Paint.Align.LEFT, badgeTypeface)
+                overlaySubPaint.textSize = textSize
 
-            val centerY = if (belowDiscreetInfo) {
-                height * 0.145f + 56f * density
-            } else {
-                height * 0.092f
+                val textWidth = overlaySubPaint.measureText(spec.labelText)
+                val dotRadius = textSize * 0.33f
+                val hPad = textSize * 0.90f
+                val gap = textSize * 0.52f
+                val maxAllowedWidth = width * 0.90f
+                val pillWidth = (hPad + dotRadius * 2f + gap + textWidth + hPad).coerceAtMost(maxAllowedWidth)
+                val pillHeight = textSize * 1.92f
+
+                val left = (width - pillWidth) * 0.5f
+                val top = currentCenterY - pillHeight * 0.5f
+                val cornerRadius = pillHeight * 0.5f
+
+                scratchRect.set(left, top, left + pillWidth, top + pillHeight)
+
+                fillPaint.resetFill()
+                fillPaint.color = applyAlpha(0xFF0A101E.toInt(), if (idx == 0) 0.62f else 0.52f)
+                canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, fillPaint)
+
+                strokePaint.resetStroke((1.1f * density).coerceIn(1.4f, 3.8f))
+                strokePaint.color = applyAlpha(spec.severityColorArgb, if (idx == 0) 0.88f else 0.72f)
+                canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, strokePaint)
+
+                val dotCx = left + hPad + dotRadius
+                val dotCy = currentCenterY
+                fillPaint.resetFill()
+                fillPaint.color = spec.severityColorArgb
+                canvas.drawCircle(dotCx, dotCy, dotRadius, fillPaint)
+
+                val textX = dotCx + dotRadius + gap
+                val fm = overlaySubPaint.fontMetrics
+                val textBaseline = currentCenterY - (fm.ascent + fm.descent) * 0.5f
+                overlaySubPaint.color = applyAlpha(Color.WHITE, if (idx == 0) 0.95f else 0.88f)
+                canvas.drawText(spec.labelText, textX, textBaseline, overlaySubPaint)
+
+                currentCenterY += pillHeight + 6f * density
             }
-            val left = (width - pillWidth) * 0.5f
-            val top = centerY - pillHeight * 0.5f
-            val cornerRadius = pillHeight * 0.5f
-
-            scratchRect.set(left, top, left + pillWidth, top + pillHeight)
-
-            // Fond sombre translucide discret
-            fillPaint.resetFill()
-            fillPaint.color = applyAlpha(0xFF0A101E.toInt(), 0.58f)
-            canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, fillPaint)
-
-            // Fin contour coloré au niveau de gravité
-            strokePaint.resetStroke((1.1f * density).coerceIn(1.5f, 4f))
-            strokePaint.color = applyAlpha(severityColorArgb, 0.85f)
-            canvas.drawRoundRect(scratchRect, cornerRadius, cornerRadius, strokePaint)
-
-            // Pastille de gravité
-            val dotCx = left + hPad + dotRadius
-            val dotCy = centerY
-            fillPaint.resetFill()
-            fillPaint.color = severityColorArgb
-            canvas.drawCircle(dotCx, dotCy, dotRadius, fillPaint)
-
-            // Libellé court
-            val textX = dotCx + dotRadius + gap
-            val fm = overlaySubPaint.fontMetrics
-            val textBaseline = centerY - (fm.ascent + fm.descent) * 0.5f
-            overlaySubPaint.color = applyAlpha(Color.WHITE, 0.94f)
-            canvas.drawText(labelText, textX, textBaseline, overlaySubPaint)
         } finally {
             fillPaint.resetFill()
             strokePaint.resetStroke()
@@ -592,20 +684,37 @@ class NativeSceneRenderer {
             alpha = alpha * wallpaperTone
         )
 
+        val celestialTransition = scene.celestialTransition
+        if (celestialTransition != null) {
+            drawCelestialTransitionBodies(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                light = light,
+                engine = engine,
+                time = time,
+                alpha = alpha * wallpaperTone,
+                transition = celestialTransition
+            )
+        }
+
         val v = scene.variant
         when (scene.kind) {
             SceneKind.CLEAR_DAY -> {
-                atmosphericDrawer.drawSunPremium(
-                    canvas = canvas,
-                    cx = width * light.xFraction,
-                    cy = height * light.yFraction,
-                    minDim = min(width, height),
-                    time = time,
-                    alpha = alpha * wallpaperTone * if (v == WeatherVariant.SUNNY_BRIGHT) 1.0f else 0.90f,
-                    warmColor = if (v == WeatherVariant.HEAT_WAVE || v == WeatherVariant.TORRID) 0xFFFFB24D.toInt() else 0xFFFFD873.toInt(),
-                    sizeFactor = if (v == WeatherVariant.SUNNY_BRIGHT || v == WeatherVariant.TORRID) 1.15f else 1.0f,
-                    showCrepuscularRays = false
-                )
+                if (celestialTransition == null) {
+                    atmosphericDrawer.drawSunPremium(
+                        canvas = canvas,
+                        cx = width * light.xFraction,
+                        cy = height * light.yFraction,
+                        minDim = min(width, height),
+                        time = time,
+                        alpha = alpha * wallpaperTone * if (v == WeatherVariant.SUNNY_BRIGHT) 1.0f else 0.90f,
+                        warmColor = if (v == WeatherVariant.HEAT_WAVE || v == WeatherVariant.TORRID) 0xFFFFB24D.toInt() else 0xFFFFD873.toInt(),
+                        sizeFactor = if (v == WeatherVariant.SUNNY_BRIGHT || v == WeatherVariant.TORRID) 1.15f else 1.0f,
+                        showCrepuscularRays = false
+                    )
+                }
                 if (scene.cloudCoverage > 0.14f) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage * 0.65f,
@@ -615,23 +724,25 @@ class NativeSceneRenderer {
             }
 
             SceneKind.CLEAR_NIGHT -> {
-                val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
-                if (scene.cloudCoverage <= 0.25f) {
-                    val milkyWayFactor = ((1f - moonIllum * 0.88f) * (1f - scene.cloudCoverage * 2.2f)).coerceIn(0f, 1f)
-                    if (milkyWayFactor > 0.04f) {
-                        atmosphericDrawer.drawMilkyWay(canvas, width, height, alpha * wallpaperTone * milkyWayFactor * 1.25f)
+                if (celestialTransition == null) {
+                    val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                    if (scene.cloudCoverage <= 0.25f) {
+                        val milkyWayFactor = ((1f - moonIllum * 0.88f) * (1f - scene.cloudCoverage * 2.2f)).coerceIn(0f, 1f)
+                        if (milkyWayFactor > 0.04f) {
+                            atmosphericDrawer.drawMilkyWay(canvas, width, height, alpha * wallpaperTone * milkyWayFactor * 1.25f)
+                        }
                     }
+                    val starsFactor = (1.12f - moonIllum * 0.52f).coerceIn(0.45f, 1.15f)
+                    atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * wallpaperTone * starsFactor)
+                    atmosphericDrawer.drawMoonPremium(
+                        canvas = canvas,
+                        cx = width * light.xFraction,
+                        cy = height * light.yFraction,
+                        radius = min(width, height) * 0.068f,
+                        alpha = alpha * wallpaperTone,
+                        moonInfo = scene.moonInfo
+                    )
                 }
-                val starsFactor = (1.12f - moonIllum * 0.52f).coerceIn(0.45f, 1.15f)
-                atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * wallpaperTone * starsFactor)
-                atmosphericDrawer.drawMoonPremium(
-                    canvas = canvas,
-                    cx = width * light.xFraction,
-                    cy = height * light.yFraction,
-                    radius = min(width, height) * 0.068f,
-                    alpha = alpha * wallpaperTone,
-                    moonInfo = scene.moonInfo
-                )
                 if (scene.cloudCoverage > 0.10f) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage,
@@ -641,20 +752,22 @@ class NativeSceneRenderer {
             }
 
             SceneKind.CLEAR_DAWN_DUSK -> {
-                val sunX = width * light.xFraction
-                val sunY = light.yFraction
-                drawHorizonGlow(canvas, width, height, sunY, alpha * wallpaperTone, scene.timeOfDay == TimeOfDay.DAWN)
-                atmosphericDrawer.drawSunPremium(
-                    canvas = canvas,
-                    cx = sunX,
-                    cy = height * sunY,
-                    minDim = min(width, height),
-                    time = time,
-                    alpha = alpha * 0.88f * wallpaperTone,
-                    warmColor = if (scene.timeOfDay == TimeOfDay.DAWN) 0xFFFFB980.toInt() else 0xFFFF935C.toInt(),
-                    sizeFactor = 1.22f,
-                    showCrepuscularRays = true
-                )
+                if (celestialTransition == null) {
+                    val sunX = width * light.xFraction
+                    val sunY = light.yFraction
+                    drawHorizonGlow(canvas, width, height, sunY, alpha * wallpaperTone, scene.timeOfDay == TimeOfDay.DAWN)
+                    atmosphericDrawer.drawSunPremium(
+                        canvas = canvas,
+                        cx = sunX,
+                        cy = height * sunY,
+                        minDim = min(width, height),
+                        time = time,
+                        alpha = alpha * 0.88f * wallpaperTone,
+                        warmColor = if (scene.timeOfDay == TimeOfDay.DAWN) 0xFFFFB980.toInt() else 0xFFFF935C.toInt(),
+                        sizeFactor = 1.22f,
+                        showCrepuscularRays = true
+                    )
+                }
                 if (scene.cloudCoverage > 0.08f) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.28f),
@@ -664,36 +777,38 @@ class NativeSceneRenderer {
             }
 
             SceneKind.CLOUDY -> {
-                if (isNight) {
-                    val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
-                    val starsFactor = (1.0f - moonIllum * 0.45f).coerceIn(0.4f, 1.0f)
-                    atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * 0.44f * starsFactor * wallpaperTone)
-                    atmosphericDrawer.drawMoonPremium(
-                        canvas = canvas,
-                        cx = width * light.xFraction,
-                        cy = height * light.yFraction,
-                        radius = min(width, height) * 0.056f,
-                        alpha = alpha * 0.72f * wallpaperTone,
-                        moonInfo = scene.moonInfo
-                    )
-                } else if (scene.cloudCoverage < 0.85f || v == WeatherVariant.VEILED || v == WeatherVariant.SUNNY_BREAKS) {
-                    val sunAlpha = when (v) {
-                        WeatherVariant.VEILED -> 0.48f
-                        WeatherVariant.SUNNY_SLIGHT -> 0.56f
-                        WeatherVariant.SUNNY_BREAKS -> 0.72f
-                        else -> 0.58f
+                if (celestialTransition == null) {
+                    if (isNight) {
+                        val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                        val starsFactor = (1.0f - moonIllum * 0.45f).coerceIn(0.4f, 1.0f)
+                        atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * 0.44f * starsFactor * wallpaperTone)
+                        atmosphericDrawer.drawMoonPremium(
+                            canvas = canvas,
+                            cx = width * light.xFraction,
+                            cy = height * light.yFraction,
+                            radius = min(width, height) * 0.056f,
+                            alpha = alpha * 0.72f * wallpaperTone,
+                            moonInfo = scene.moonInfo
+                        )
+                    } else if (scene.cloudCoverage < 0.85f || v == WeatherVariant.VEILED || v == WeatherVariant.SUNNY_BREAKS) {
+                        val sunAlpha = when (v) {
+                            WeatherVariant.VEILED -> 0.48f
+                            WeatherVariant.SUNNY_SLIGHT -> 0.56f
+                            WeatherVariant.SUNNY_BREAKS -> 0.72f
+                            else -> 0.58f
+                        }
+                        atmosphericDrawer.drawSunPremium(
+                            canvas = canvas,
+                            cx = width * light.xFraction,
+                            cy = height * light.yFraction,
+                            minDim = min(width, height),
+                            time = time,
+                            alpha = alpha * sunAlpha * wallpaperTone,
+                            warmColor = 0xFFFFD975.toInt(),
+                            sizeFactor = if (v == WeatherVariant.VEILED) 1.05f else 0.86f,
+                            showCrepuscularRays = v == WeatherVariant.SUNNY_BREAKS
+                        )
                     }
-                    atmosphericDrawer.drawSunPremium(
-                        canvas = canvas,
-                        cx = width * light.xFraction,
-                        cy = height * light.yFraction,
-                        minDim = min(width, height),
-                        time = time,
-                        alpha = alpha * sunAlpha * wallpaperTone,
-                        warmColor = 0xFFFFD975.toInt(),
-                        sizeFactor = if (v == WeatherVariant.VEILED) 1.05f else 0.86f,
-                        showCrepuscularRays = v == WeatherVariant.SUNNY_BREAKS
-                    )
                 }
                 if (v != WeatherVariant.VEILED) {
                     atmosphericDrawer.drawVolumetricClouds(
@@ -718,32 +833,44 @@ class NativeSceneRenderer {
                     canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.82f),
                     light, alpha * 0.86f * wallpaperTone, particleScale, isStormy = true
                 )
-                val baseCount = when (v) {
-                    WeatherVariant.DRIZZLE -> 30
-                    WeatherVariant.LIGHT_RAIN, WeatherVariant.SCATTERED_RAIN -> 46
-                    WeatherVariant.MODERATE_RAIN, WeatherVariant.SLEET,
-                    WeatherVariant.FREEZING_SLEET, WeatherVariant.FREEZING_RAIN -> 70
-                    WeatherVariant.POURING_RAIN -> 104
-                    else -> when (scene.intensity) {
-                        0, 1 -> 44
-                        2 -> 68
-                        else -> 98
-                    }
-                }
-                val rainCount = (baseCount * particleScale).toInt().coerceIn(12, engine.rainDrops.size)
                 val isIceRain = v == WeatherVariant.SLEET || v == WeatherVariant.FREEZING_SLEET || v == WeatherVariant.FREEZING_RAIN
-                val rainAlpha = if (v == WeatherVariant.DRIZZLE) 0.45f else if (scene.intensity <= 1) 0.65f else 0.82f
-                drawRain(
-                    canvas = canvas,
-                    width = width,
-                    height = height,
-                    engine = engine,
-                    count = rainCount,
-                    windSpeedKmh = scene.windSpeedKmh,
-                    alpha = alpha * wallpaperTone * rainAlpha,
-                    lengthScale = if (v == WeatherVariant.DRIZZLE) 0.52f else if (isIceRain) 0.70f else 0.92f,
-                    thicknessScale = if (v == WeatherVariant.DRIZZLE) 0.65f else if (isIceRain) 1.25f else 0.88f
-                )
+                if (isIceRain && scene.precipitationRateMmH != null) {
+                    val sleet = PrecipitationScale.sleetParams(scene.precipitationRateMmH, v, scene.intensity)
+                    val rainCount = (sleet.rainCount * particleScale).toInt().coerceIn(4, engine.rainDrops.size)
+                    val snowCount = (sleet.snowCount * particleScale).toInt().coerceIn(4, engine.snowFlakes.size)
+                    drawRain(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        engine = engine,
+                        count = rainCount,
+                        windSpeedKmh = scene.windSpeedKmh,
+                        alpha = alpha * wallpaperTone * sleet.alphaScale * 0.88f,
+                        lengthScale = sleet.lengthScale * 0.82f,
+                        thicknessScale = sleet.thicknessScale * 1.15f
+                    )
+                    drawSnow(canvas, width, height, engine, snowCount, alpha * wallpaperTone * sleet.alphaScale * 0.72f, 0.76f)
+                } else {
+                    val rain = PrecipitationScale.rainParams(
+                        precipitationMmH = scene.precipitationRateMmH,
+                        variant = v,
+                        intensity = scene.intensity,
+                        isPouringOrStorm = false
+                    )
+                    val minDrops = if (scene.precipitationRateMmH != null) 4 else 12
+                    val rainCount = (rain.dropCount * particleScale).toInt().coerceIn(minDrops, engine.rainDrops.size)
+                    drawRain(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        engine = engine,
+                        count = rainCount,
+                        windSpeedKmh = scene.windSpeedKmh,
+                        alpha = alpha * wallpaperTone * rain.alphaScale,
+                        lengthScale = if (isIceRain) rain.lengthScale * 0.80f else rain.lengthScale,
+                        thicknessScale = if (isIceRain) rain.thicknessScale * 1.25f else rain.thicknessScale
+                    )
+                }
             }
 
             SceneKind.HEAVY_SHOWERS -> {
@@ -752,11 +879,18 @@ class NativeSceneRenderer {
                     light, alpha * 0.92f * wallpaperTone, particleScale, isStormy = true
                 )
                 val pulse = if (v == WeatherVariant.SHOWERS) {
-                    (0.55f + 0.45f * sin(time * 0.55f)).coerceIn(0.35f, 1.0f)
+                    (0.65f + 0.35f * sin(time * 0.55f)).coerceIn(0.45f, 1.0f)
                 } else {
                     1.0f
                 }
-                val rainCount = (ParticleEngine.MAX_RAIN * 0.88f * pulse * particleScale).toInt().coerceIn(22, engine.rainDrops.size)
+                val rain = PrecipitationScale.rainParams(
+                    precipitationMmH = scene.precipitationRateMmH,
+                    variant = v,
+                    intensity = scene.intensity,
+                    isPouringOrStorm = true
+                )
+                val minDrops = if (scene.precipitationRateMmH != null) 6 else 22
+                val rainCount = (rain.dropCount * pulse * particleScale).toInt().coerceIn(minDrops, engine.rainDrops.size)
                 val hurricaneBoost = if ((v?.hurricaneCategory ?: 0) >= 3) 2.2f else 1.0f
                 drawRain(
                     canvas = canvas,
@@ -765,9 +899,9 @@ class NativeSceneRenderer {
                     engine = engine,
                     count = rainCount,
                     windSpeedKmh = maxOf(scene.windSpeedKmh, 28.0) * hurricaneBoost,
-                    alpha = alpha * wallpaperTone * 0.88f,
-                    lengthScale = if ((v?.hurricaneCategory ?: 0) >= 2) 1.28f else 1.05f,
-                    thicknessScale = if (v == WeatherVariant.POURING_RAIN) 1.10f else 0.95f
+                    alpha = alpha * wallpaperTone * (0.90f * rain.alphaScale).coerceIn(0.35f, 1.0f),
+                    lengthScale = rain.lengthScale * (if ((v?.hurricaneCategory ?: 0) >= 2) 1.22f else 1.0f),
+                    thicknessScale = rain.thicknessScale
                 )
             }
 
@@ -776,27 +910,28 @@ class NativeSceneRenderer {
                     canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.76f),
                     light, alpha * 0.78f * wallpaperTone, particleScale, isStormy = false
                 )
-                val baseCount = when (v) {
-                    WeatherVariant.LIGHT_SNOW -> 36
-                    WeatherVariant.WET_SNOW -> 58
-                    WeatherVariant.SNOW_PELLETS -> 62
-                    WeatherVariant.POWDER_SNOW -> 72
-                    WeatherVariant.SNOW_DRIFTS, WeatherVariant.WINTER_STORM, WeatherVariant.BLIZZARD -> ParticleEngine.MAX_SNOW
-                    else -> when (scene.intensity) {
-                        0, 1 -> 40
-                        2 -> 64
-                        else -> ParticleEngine.MAX_SNOW
-                    }
-                }
-                val radiusScale = when (v) {
-                    WeatherVariant.WET_SNOW -> 1.50f
-                    WeatherVariant.POWDER_SNOW -> 0.75f
-                    WeatherVariant.SNOW_PELLETS -> 0.85f
-                    WeatherVariant.LIGHT_SNOW -> 0.80f
+                val snow = PrecipitationScale.snowParams(
+                    snowfallCmH = scene.snowfallRateCmH,
+                    variant = v,
+                    intensity = scene.intensity
+                )
+                val variantRadiusBoost = when (v) {
+                    WeatherVariant.WET_SNOW -> 1.28f
+                    WeatherVariant.POWDER_SNOW -> 0.82f
+                    WeatherVariant.SNOW_PELLETS -> 0.88f
                     else -> 1.0f
                 }
-                val snowCount = (baseCount * particleScale).toInt().coerceIn(15, engine.snowFlakes.size)
-                drawSnow(canvas, width, height, engine, snowCount, alpha * wallpaperTone, radiusScale)
+                val minFlakes = if (scene.snowfallRateCmH != null) 8 else 15
+                val snowCount = (snow.flakeCount * particleScale).toInt().coerceIn(minFlakes, engine.snowFlakes.size)
+                drawSnow(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    engine = engine,
+                    count = snowCount,
+                    alpha = alpha * wallpaperTone * snow.alphaScale,
+                    radiusScale = snow.sizeScale * variantRadiusBoost
+                )
             }
 
             SceneKind.THUNDERSTORM -> {
@@ -805,13 +940,27 @@ class NativeSceneRenderer {
                     light, alpha * 0.96f * wallpaperTone, particleScale, isStormy = true
                 )
                 if (v != WeatherVariant.DRY_THUNDERSTORM) {
-                    val baseRain = when (v) {
-                        WeatherVariant.ISOLATED_THUNDERSTORMS -> 58
-                        WeatherVariant.FUNNEL_CLOUD, WeatherVariant.WATERSPOUT -> 46
-                        else -> (ParticleEngine.MAX_RAIN * 0.88f).toInt()
-                    }
-                    val rainCount = (baseRain * particleScale).toInt().coerceIn(24, engine.rainDrops.size)
-                    drawRain(canvas, width, height, engine, rainCount, maxOf(scene.windSpeedKmh, 30.0), alpha * wallpaperTone * 0.85f)
+                    val rain = PrecipitationScale.rainParams(
+                        precipitationMmH = scene.precipitationRateMmH,
+                        variant = v,
+                        intensity = scene.intensity,
+                        isPouringOrStorm = v != WeatherVariant.ISOLATED_THUNDERSTORMS &&
+                            v != WeatherVariant.FUNNEL_CLOUD &&
+                            v != WeatherVariant.WATERSPOUT
+                    )
+                    val minDrops = if (scene.precipitationRateMmH != null) 6 else 24
+                    val rainCount = (rain.dropCount * particleScale).toInt().coerceIn(minDrops, engine.rainDrops.size)
+                    drawRain(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        engine = engine,
+                        count = rainCount,
+                        windSpeedKmh = maxOf(scene.windSpeedKmh, 30.0),
+                        alpha = alpha * wallpaperTone * rain.alphaScale * 0.92f,
+                        lengthScale = rain.lengthScale,
+                        thicknessScale = rain.thicknessScale
+                    )
                 }
                 if (engine.lightningAlpha > 0.02f) {
                     val flashScale = if (forWallpaper) 0.55f else 1.0f
@@ -831,10 +980,39 @@ class NativeSceneRenderer {
                     canvas, width, height, engine, 1.0f,
                     light, alpha * 0.94f * wallpaperTone, particleScale, isStormy = true
                 )
-                val rainCount = (64 * particleScale).toInt().coerceIn(20, engine.rainDrops.size)
-                val hailCount = (ParticleEngine.MAX_HAIL * particleScale).toInt().coerceIn(16, engine.hailStones.size)
-                drawRain(canvas, width, height, engine, rainCount, maxOf(scene.windSpeedKmh, 26.0), alpha * 0.52f * wallpaperTone)
-                drawHail(canvas, width, height, engine, hailCount, maxOf(scene.windSpeedKmh, 24.0), alpha * wallpaperTone)
+                val rain = PrecipitationScale.rainParams(
+                    precipitationMmH = scene.precipitationRateMmH,
+                    variant = v,
+                    intensity = scene.intensity,
+                    isPouringOrStorm = false
+                )
+                val hail = PrecipitationScale.hailParams(
+                    precipitationMmH = scene.precipitationRateMmH,
+                    intensity = scene.intensity
+                )
+                val rainCount = (rain.dropCount * particleScale).toInt().coerceIn(8, engine.rainDrops.size)
+                val hailCount = (hail.stoneCount * particleScale).toInt().coerceIn(8, engine.hailStones.size)
+                drawRain(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    engine = engine,
+                    count = rainCount,
+                    windSpeedKmh = maxOf(scene.windSpeedKmh, 26.0),
+                    alpha = alpha * 0.56f * rain.alphaScale * wallpaperTone,
+                    lengthScale = rain.lengthScale,
+                    thicknessScale = rain.thicknessScale
+                )
+                drawHail(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    engine = engine,
+                    count = hailCount,
+                    windSpeedKmh = maxOf(scene.windSpeedKmh, 24.0),
+                    alpha = alpha * hail.alphaScale * wallpaperTone,
+                    sizeScale = hail.sizeScale
+                )
                 if (engine.lightningAlpha > 0.04f) {
                     val flashScale = if (forWallpaper) 0.35f else 1.0f
                     fillPaint.resetFill()
@@ -880,6 +1058,82 @@ class NativeSceneRenderer {
         )
     }
 
+    /**
+     * Chorégraphie lune ↔ soleil pendant la transition de 10 min autour du lever ou de l'entrée en nuit forcée :
+     * les deux astres passent proprement DERRIÈRE la crête lointaine relevée (FAR_RIDGE_Y).
+     */
+    private fun drawCelestialTransitionBodies(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        scene: WeatherScene,
+        light: CelestialLight,
+        engine: ParticleEngine,
+        time: Float,
+        alpha: Float,
+        transition: com.example.model.CelestialTransition
+    ) {
+        val starVis = transition.starVisibility * alpha
+        if (starVis > 0.01f) {
+            val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+            val milkyWayFactor = ((1f - moonIllum * 0.85f) * (1f - scene.cloudCoverage * 1.4f)).coerceIn(0f, 1f)
+            if (milkyWayFactor > 0.04f) {
+                atmosphericDrawer.drawMilkyWay(canvas, width, height, starVis * milkyWayFactor * 1.15f)
+            }
+            atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, starVis * (1.05f - moonIllum * 0.42f))
+        }
+
+        val ridgeHideY = AtmosphericSceneDrawer.FAR_RIDGE_Y + 0.085f
+        val twilight = transition.twilightGlow
+        if (twilight > 0.01f) {
+            drawHorizonGlow(
+                canvas = canvas,
+                width = width,
+                height = height,
+                yFraction = AtmosphericSceneDrawer.FAR_RIDGE_Y - 0.02f,
+                alpha = alpha * twilight * 0.92f,
+                isDawn = transition.isRisingToDay
+            )
+        }
+
+        // Lune qui descend derrière la colline gauche avec son halo rasant
+        val moonElev = transition.moonElevation
+        val moonX = width * (if (transition.isRisingToDay) 0.25f else 0.74f)
+        val moonYFrac = ridgeHideY - moonElev * (ridgeHideY - 0.17f)
+        if (moonElev > 0.005f) {
+            val moonAlpha = alpha * (moonElev * 1.35f).coerceIn(0f, 1f)
+            atmosphericDrawer.drawMoonPremium(
+                canvas = canvas,
+                cx = moonX,
+                cy = height * moonYFrac,
+                radius = min(width, height) * 0.068f,
+                alpha = moonAlpha,
+                moonInfo = scene.moonInfo
+            )
+        }
+
+        // Soleil qui monte de l'autre côté de la colline
+        val sunElev = transition.sunElevation
+        val sunX = width * (if (transition.isRisingToDay) 0.74f else 0.25f)
+        val targetSunY = light.yFraction.coerceIn(0.16f, 0.48f)
+        val sunYFrac = ridgeHideY - sunElev * (ridgeHideY - targetSunY)
+        if (sunElev > 0.005f) {
+            val sunAlpha = alpha * (sunElev * 1.30f).coerceIn(0f, 1f)
+            val warmCol = if (sunElev < 0.55f) 0xFFFFA970.toInt() else 0xFFFFD873.toInt()
+            atmosphericDrawer.drawSunPremium(
+                canvas = canvas,
+                cx = sunX,
+                cy = height * sunYFrac,
+                minDim = min(width, height),
+                time = time,
+                alpha = sunAlpha * 0.94f,
+                warmColor = warmCol,
+                sizeFactor = 1.18f - sunElev * 0.14f,
+                showCrepuscularRays = sunElev in 0.15f..0.85f
+            )
+        }
+    }
+
     private fun drawHorizonGlow(
         canvas: Canvas,
         width: Float,
@@ -897,7 +1151,7 @@ class NativeSceneRenderer {
             intArrayOf(
                 applyAlpha(glowColor, 0.52f * alpha),
                 applyAlpha(glowColor, 0.15f * alpha),
-                Color.TRANSPARENT
+                applyAlpha(glowColor, 0f)
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP
@@ -1051,7 +1305,8 @@ class NativeSceneRenderer {
         engine: ParticleEngine,
         count: Int,
         windSpeedKmh: Double,
-        alpha: Float
+        alpha: Float,
+        sizeScale: Float = 1.0f
     ) {
         val effectiveWind = maxOf(windSpeedKmh.toFloat(), engine.effectiveWindKmh)
         val slant = ((effectiveWind / 25.0f).coerceIn(0.2f, 1.8f)) * 10f * engine.windDirX
@@ -1063,12 +1318,13 @@ class NativeSceneRenderer {
             if (!hail.x.isFinite() || !hail.y.isFinite()) continue
             val cx = hail.x * width
             val cy = hail.y * height
+            val r = hail.size * sizeScale
             strokePaint.color = applyAlpha(0xFFEAF7FF.toInt(), hail.alpha * 0.55f * alpha)
-            strokePaint.strokeWidth = hail.size * 0.65f
-            canvas.drawLine(cx - slant * 0.5f, cy - hail.size * 3f, cx, cy, strokePaint)
+            strokePaint.strokeWidth = (r * 0.65f).coerceAtLeast(0.9f)
+            canvas.drawLine(cx - slant * 0.5f, cy - r * 3f, cx, cy, strokePaint)
 
             fillPaint.color = applyAlpha(Color.WHITE, hail.alpha * alpha)
-            canvas.drawCircle(cx, cy, hail.size, fillPaint)
+            canvas.drawCircle(cx, cy, r, fillPaint)
         }
         fillPaint.resetFill()
         strokePaint.resetStroke()
@@ -1180,6 +1436,7 @@ class NativeSceneRenderer {
             xfermode = null
             clearShadowLayer()
             isAntiAlias = true
+            isDither = true
             style = Paint.Style.FILL
             color = Color.WHITE
         }
@@ -1192,6 +1449,7 @@ class NativeSceneRenderer {
             xfermode = null
             clearShadowLayer()
             isAntiAlias = true
+            isDither = true
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND

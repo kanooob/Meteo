@@ -291,4 +291,102 @@ class NativeSceneRendererTest {
             }
         }
     }
+
+    @Test
+    fun `avalanche dawn transition drizzle deluge and multi alert badges render cleanly`() {
+        val renderer = NativeSceneRenderer()
+        val engine = ParticleEngine(seed = 2027)
+
+        // 1. Scène avalanche (jour / nuit / app / fond d'écran)
+        val snowScene = WeatherVariant.SNOW_DRIFTS.toDemoScene(fallbackTimeOfDay = TimeOfDay.DAY)
+        val avalanche = DisasterOverlay(AlertPhenomenon.AVALANCHE, AlertSeverity.RED)
+        for (wp in listOf(false, true)) {
+            engine.step(0.05f, 35.0, 270.0, 60.0, variant = snowScene.variant)
+            renderAndAssertFullyOpaque(
+                renderer = renderer,
+                engine = engine,
+                activeScene = snowScene,
+                forWallpaper = wp,
+                activeDisaster = avalanche,
+                label = "avalanche_wp=$wp"
+            )
+        }
+
+        // 2. Scènes sensibles aux liserés : neige, brouillard, nuit claire, vent faible et vent fort
+        val seamCheckScenes = listOf(
+            WeatherVariant.LIGHT_SNOW.toDemoScene(TimeOfDay.DAY),
+            WeatherVariant.DENSE_FOG.toDemoScene(TimeOfDay.DAY),
+            WeatherScene(SceneKind.CLEAR_NIGHT, TimeOfDay.NIGHT, 0, 4.0, 90.0, 0.05f),
+            WeatherVariant.STRONG_WIND.toDemoScene(TimeOfDay.DAY)
+        )
+        for (scene in seamCheckScenes) {
+            engine.step(0.04f, scene.windSpeedKmh, scene.windDirectionDeg, scene.windGustsKmh, variant = scene.variant)
+            renderAndAssertFullyOpaque(
+                renderer = renderer,
+                engine = engine,
+                activeScene = scene,
+                forWallpaper = true,
+                label = "seam_${scene.kind}_${scene.variant}"
+            )
+        }
+
+        // 3. Transition chorégraphiée de 10 min (lune couchante + soleil levant + teintes d'aube)
+        val baseDay = WeatherScene(SceneKind.CLEAR_DAY, TimeOfDay.DAY, 0, 12.0, 250.0, 0.15f)
+        for (p in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            val transScene = baseDay.copy(
+                celestialTransition = com.example.model.NightHoldResolver.previewTransition(p, isRisingToDay = true)
+            )
+            engine.step(0.03f, 12.0, 250.0, 18.0)
+            renderAndAssertFullyOpaque(
+                renderer = renderer,
+                engine = engine,
+                activeScene = transScene,
+                forWallpaper = true,
+                label = "dawn_transition_p=$p"
+            )
+        }
+
+        // 4. Pluie proportionnelle : bruine 0.05 mm/h vs déluge 15 mm/h
+        val drizzle = WeatherScene(
+            kind = SceneKind.RAIN,
+            timeOfDay = TimeOfDay.DAY,
+            intensity = 1,
+            windSpeedKmh = 10.0,
+            windDirectionDeg = 240.0,
+            cloudCoverage = 0.85f,
+            precipitationRateMmH = 0.05,
+            isPrecipitationDemo = true
+        )
+        val deluge = drizzle.copy(intensity = 3, precipitationRateMmH = 15.0)
+        renderAndAssertFullyOpaque(renderer, engine, drizzle, forWallpaper = true, label = "rain_0.05mmh")
+        renderAndAssertFullyOpaque(renderer, engine, deluge, forWallpaper = true, label = "rain_15mmh")
+
+        // 5. Rendu multi-alertes (2 pastilles empilées dont Avalanche)
+        val bmp = Bitmap.createBitmap(180, 320, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        renderer.renderFrame(
+            canvas = canvas,
+            width = 180f,
+            height = 320f,
+            activeScene = snowScene,
+            previousScene = null,
+            transitionProgress = 1f,
+            engine = engine,
+            particleScale = 1f,
+            forWallpaper = true,
+            activeDisaster = avalanche
+        )
+        renderer.drawDiscreetAlertBadges(
+            canvas = canvas,
+            width = 180f,
+            height = 320f,
+            badges = listOf(
+                com.example.ui.background.AlertBadgeSpec(Color.RED, "Rouge · Avalanche"),
+                com.example.ui.background.AlertBadgeSpec(Color.YELLOW, "Jaune · Vent violent")
+            ),
+            belowDiscreetInfo = false
+        )
+        assertEquals(255, Color.alpha(bmp.getPixel(90, 28)))
+        bmp.recycle()
+    }
 }

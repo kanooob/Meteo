@@ -28,14 +28,17 @@ import kotlin.math.sin
  *
  * Partagé entre l'application Jetpack Compose et le Live Wallpaper : aucune duplication.
  */
-class WeatherVariantRenderer {
+class WeatherVariantRenderer(
+    private val atmosphericTextures: AtmosphericTextures = AtmosphericTextures()
+) {
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val path = Path()
     private val rect = RectF()
 
@@ -182,7 +185,7 @@ class WeatherVariantRenderer {
                     intArrayOf(
                         NativeSceneRenderer.applyAlpha(0xFF162436.toInt(), 0.12f * alpha),
                         NativeSceneRenderer.applyAlpha(0xFF162436.toInt(), 0.04f * alpha),
-                        Color.TRANSPARENT
+                        NativeSceneRenderer.applyAlpha(0xFF162436.toInt(), 0f)
                     ),
                     floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP
@@ -210,7 +213,7 @@ class WeatherVariantRenderer {
                         0f, 0f, 0f, height * 0.65f,
                         intArrayOf(
                             NativeSceneRenderer.applyAlpha(0xFF7B8590.toInt(), 0.16f * alpha),
-                            Color.TRANSPARENT
+                            NativeSceneRenderer.applyAlpha(0xFF7B8590.toInt(), 0f)
                         ),
                         null,
                         Shader.TileMode.CLAMP
@@ -267,7 +270,7 @@ class WeatherVariantRenderer {
                 fillPaint.shader = LinearGradient(
                     0f, height * 0.40f, 0f, height,
                     intArrayOf(
-                        Color.TRANSPARENT,
+                        NativeSceneRenderer.applyAlpha(0xFFD5E4EE.toInt(), 0f),
                         NativeSceneRenderer.applyAlpha(0xFFD5E4EE.toInt(), 0.28f * alpha),
                         NativeSceneRenderer.applyAlpha(0xFFBED4E2.toInt(), 0.40f * alpha)
                     ),
@@ -282,7 +285,7 @@ class WeatherVariantRenderer {
                 fillPaint.shader = LinearGradient(
                     0f, height * 0.50f, 0f, height,
                     intArrayOf(
-                        Color.TRANSPARENT,
+                        NativeSceneRenderer.applyAlpha(0xFFFFDFC4.toInt(), 0f),
                         NativeSceneRenderer.applyAlpha(0xFFFFDFC4.toInt(), 0.22f * alpha),
                         NativeSceneRenderer.applyAlpha(0xFFE7ECF0.toInt(), 0.30f * alpha)
                     ),
@@ -388,39 +391,43 @@ class WeatherVariantRenderer {
         }
     }
 
+    /** Voile de cirrus rendu par bouffées étirées très douces : zéro couture ou trait horizontal. */
     private fun drawCirrusVeil(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
         val drift = engine.windCirrusPhase
-        strokePaint.resetStroke(height * 0.018f)
+        val cirrusRgb = 0xFFF2F7FC.toInt()
         for (i in 0 until 5) {
-            val y = height * (0.10f + i * 0.075f)
+            val yBase = height * (0.10f + i * 0.072f)
             val normPhase = ParticleEngine.wrapPositive(
                 drift + i * (ParticleEngine.CIRRUS_WRAP_PERIOD / 5f),
                 ParticleEngine.CIRRUS_WRAP_PERIOD
             )
             val shift = normPhase + ParticleEngine.CIRRUS_WRAP_ORIGIN
-            val xStart = shift * width - width * 0.30f
-            val xEnd = shift * width + width * 0.62f
+            val centerX = (shift + 0.16f) * width
             val cycleFrac = (normPhase / ParticleEngine.CIRRUS_WRAP_PERIOD).coerceIn(0f, 1f)
             val fade = sin(cycleFrac * PI.toFloat()).coerceIn(0f, 1f)
-            val peakAlpha = (0.10f + (i % 2) * 0.05f) * fade * alpha
+            val peakAlpha = (0.09f + (i % 2) * 0.04f) * fade * alpha
             if (peakAlpha <= 0.004f) continue
-            path.reset()
-            path.moveTo(xStart, y)
-            path.cubicTo(
-                shift * width, y - height * 0.02f,
-                shift * width + width * 0.28f, y + height * 0.02f,
-                xEnd, y - height * 0.01f
-            )
-            val c = NativeSceneRenderer.applyAlpha(0xFFF2F7FC.toInt(), peakAlpha)
-            strokePaint.shader = LinearGradient(
-                xStart, y, xEnd, y,
-                intArrayOf(Color.TRANSPARENT, c, c, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.25f, 0.75f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawPath(path, strokePaint)
+
+            // 3 bouffées superposées très allongées avec fondu radial doux (aucun bord de calque ni trait)
+            val rx = width * (0.28f + (i % 2) * 0.06f)
+            val ry = height * (0.032f + (i % 2) * 0.010f)
+            for (s in -1..1) {
+                val px = centerX + s * rx * 0.62f
+                val py = yBase + s * height * 0.008f + sin(i * 1.7f + s) * height * 0.006f
+                val weight = if (s == 0) 1.0f else 0.68f
+                atmosphericTextures.drawTintedPuff(
+                    canvas = canvas,
+                    paint = puffPaint,
+                    dst = rect,
+                    cx = px,
+                    cy = py,
+                    radiusX = rx,
+                    radiusY = ry * weight,
+                    colorRgb = cirrusRgb,
+                    alpha = peakAlpha * weight
+                )
+            }
         }
-        strokePaint.resetStroke()
     }
 
     private fun drawHaloRing(canvas: Canvas, cx: Float, cy: Float, radius: Float, isNight: Boolean, alpha: Float) {
@@ -466,9 +473,10 @@ class WeatherVariantRenderer {
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             val peak = NativeSceneRenderer.applyAlpha(col, (0.14f - idx * 0.02f) * alpha)
+            val zero = NativeSceneRenderer.applyAlpha(col, 0f)
             strokePaint.shader = LinearGradient(
                 0f, yBase, width, yBase,
-                intArrayOf(Color.TRANSPARENT, peak, peak, Color.TRANSPARENT),
+                intArrayOf(zero, peak, peak, zero),
                 floatArrayOf(0f, 0.18f, 0.82f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -559,14 +567,14 @@ class WeatherVariantRenderer {
         mirror: Boolean,
         alpha: Float
     ) {
-        val topY = height * 0.88f
+        val topY = height * 0.855f
         val topCol = if (mirror) 0xFF1F2B38.toInt() else 0xFF8AB5D4.toInt()
         val botCol = if (mirror) 0xFF0A111A.toInt() else 0xFF4F7896.toInt()
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, topY - 18f, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(topCol, 0f),
                 NativeSceneRenderer.applyAlpha(topCol, (if (mirror) 0.72f else 0.48f) * alpha),
                 NativeSceneRenderer.applyAlpha(botCol, 0.86f * alpha)
             ),
@@ -596,12 +604,12 @@ class WeatherVariantRenderer {
         intensity: Float,
         alpha: Float
     ) {
-        val topY = height * (0.90f - intensity * 0.04f)
+        val topY = height * (0.87f - intensity * 0.04f)
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, topY - 12f, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFFEAF5FF.toInt(), 0f),
                 NativeSceneRenderer.applyAlpha(0xFFEAF5FF.toInt(), (0.42f + intensity * 0.22f) * alpha),
                 NativeSceneRenderer.applyAlpha(0xFFC7DFEE.toInt(), (0.58f + intensity * 0.20f) * alpha)
             ),
@@ -630,14 +638,14 @@ class WeatherVariantRenderer {
         dryIntensity: Float,
         alpha: Float
     ) {
-        val topY = height * (0.89f - dryIntensity * 0.04f)
+        val topY = height * (0.86f - dryIntensity * 0.04f)
         val earthLight = if (isNight) 0xFF5A422B.toInt() else 0xFFB88C5A.toInt()
         val earthDark = if (isNight) 0xFF322214.toInt() else 0xFF7B5733.toInt()
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, topY - 12f, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(earthLight, 0f),
                 NativeSceneRenderer.applyAlpha(earthLight, (0.35f + dryIntensity * 0.30f) * alpha),
                 NativeSceneRenderer.applyAlpha(earthDark, (0.55f + dryIntensity * 0.28f) * alpha)
             ),
@@ -670,7 +678,7 @@ class WeatherVariantRenderer {
     }
 
     private fun drawMorningDew(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
-        val topY = height * 0.88f
+        val topY = height * 0.85f
         fillPaint.resetFill()
         for (i in 0 until 12) {
             val shimmer = 0.45f + 0.55f * ((sin(time * 1.6f + i * 2.1f) + 1f) * 0.5f)
@@ -694,7 +702,7 @@ class WeatherVariantRenderer {
                 cx, cy, r,
                 intArrayOf(
                     NativeSceneRenderer.applyAlpha(0xFFFFE5B8.toInt(), 0.24f * alpha),
-                    Color.TRANSPARENT
+                    NativeSceneRenderer.applyAlpha(0xFFFFE5B8.toInt(), 0f)
                 ),
                 null,
                 Shader.TileMode.CLAMP
@@ -706,7 +714,7 @@ class WeatherVariantRenderer {
     }
 
     private fun drawBouncingHail(canvas: Canvas, width: Float, height: Float, engine: ParticleEngine, alpha: Float) {
-        val groundY = height * 0.94f
+        val groundY = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y + height * 0.06f
         val count = min(18, engine.hailStones.size)
         fillPaint.resetFill()
         for (i in 0 until count) {
@@ -723,12 +731,12 @@ class WeatherVariantRenderer {
     }
 
     private fun drawHeatShimmer(canvas: Canvas, width: Float, height: Float, time: Float, strength: Float, alpha: Float) {
-        val hazeTop = height * 0.62f
+        val hazeTop = height * 0.59f
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, hazeTop, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0f),
                 NativeSceneRenderer.applyAlpha(0xFFFFB24D.toInt(), 0.18f * strength * alpha),
                 NativeSceneRenderer.applyAlpha(0xFFE67E22.toInt(), 0.26f * strength * alpha)
             ),
@@ -750,9 +758,10 @@ class WeatherVariantRenderer {
                 if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             val peak = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0.12f * strength * alpha)
+            val zero = NativeSceneRenderer.applyAlpha(0xFFFFE5B5.toInt(), 0f)
             strokePaint.shader = LinearGradient(
                 0f, yBase, width, yBase,
-                intArrayOf(Color.TRANSPARENT, peak, peak, Color.TRANSPARENT),
+                intArrayOf(zero, peak, peak, zero),
                 floatArrayOf(0f, 0.16f, 0.84f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -811,7 +820,7 @@ class WeatherVariantRenderer {
         fillPaint.shader = LinearGradient(
             0f, crestTopY - height * 0.12f, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFF9C5E2E.toInt(), 0f),
                 NativeSceneRenderer.applyAlpha(0xFF9C5E2E.toInt(), 0.42f * alpha),
                 NativeSceneRenderer.applyAlpha(0xFF6B3A18.toInt(), 0.78f * alpha)
             ),
@@ -851,7 +860,7 @@ class WeatherVariantRenderer {
                     NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.62f),
                     NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.26f),
                     NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), baseA * 0.06f),
-                    Color.TRANSPARENT
+                    NativeSceneRenderer.applyAlpha(0xFFA86A38.toInt(), 0f)
                 ),
                 floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
                 Shader.TileMode.CLAMP
@@ -887,7 +896,10 @@ class WeatherVariantRenderer {
             baseYFraction = 0.24f,
             laneSpacingFraction = 0.082f,
             phaseOffset = 0f,
-            waveAmplitude = 10f + engine.windStretchFactor * 4f
+            waveAmplitude = 10f + engine.windStretchFactor * 4f,
+            textures = atmosphericTextures,
+            puffPaint = puffPaint,
+            scratchRect = rect
         )
     }
 
@@ -924,12 +936,12 @@ class WeatherVariantRenderer {
     }
 
     private fun drawWaterSurface(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
-        val waterTop = height * 0.85f
+        val waterTop = height * AtmosphericSceneDrawer.NEAR_RIDGE_Y - height * 0.01f
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             0f, waterTop - 16f, 0f, height,
             intArrayOf(
-                Color.TRANSPARENT,
+                NativeSceneRenderer.applyAlpha(0xFF205E7C.toInt(), 0f),
                 NativeSceneRenderer.applyAlpha(0xFF205E7C.toInt(), 0.72f * alpha),
                 NativeSceneRenderer.applyAlpha(0xFF0B293D.toInt(), 0.90f * alpha)
             ),
@@ -991,8 +1003,10 @@ class WeatherVariantRenderer {
 
     companion object {
         /**
-         * Dessin partagé des traits / rubans de vent synchronisés avec la vitesse, les rafales
-         * et la direction communes du moteur [ParticleEngine] (aucune vitesse codée en dur).
+         * Dessin partagé des courants de vent synchronisés avec la vitesse, les rafales
+         * et la direction communes du moteur [ParticleEngine].
+         * Utilise des bouffées allongées très douces (et un lissage sans couture ni inversion
+         * de gradient) pour supprimer définitivement les traits blancs horizontaux parasites.
          */
         internal fun drawSynchronizedWindStreaks(
             canvas: Canvas,
@@ -1008,15 +1022,63 @@ class WeatherVariantRenderer {
             baseYFraction: Float,
             laneSpacingFraction: Float,
             phaseOffset: Float = 0f,
-            waveAmplitude: Float = 12f
+            waveAmplitude: Float = 12f,
+            textures: AtmosphericTextures? = null,
+            puffPaint: Paint? = null,
+            scratchRect: RectF? = null
         ) {
             if (count <= 0 || alpha <= 0.005f) return
             val dir = engine.windDirX
             val dirSign = if (dir >= 0f) 1f else -1f
             val stretch = engine.windStretchFactor
             val gustBoost = 0.85f + engine.gustFactor * 0.30f
+            val useSoftWisps = textures != null && puffPaint != null && scratchRect != null
 
-            strokePaint.resetStroke(strokeWidth)
+            if (useSoftWisps) {
+                for (i in 0 until count) {
+                    val basePhase = if (i % 2 == 0) engine.windStreakPhaseNear else engine.windStreakPhaseFar
+                    val normPhase = ParticleEngine.wrapPositive(
+                        basePhase + i * (ParticleEngine.STREAK_WRAP_PERIOD / count.coerceAtLeast(1)) + phaseOffset,
+                        ParticleEngine.STREAK_WRAP_PERIOD
+                    )
+                    val raw = normPhase + ParticleEngine.STREAK_WRAP_ORIGIN
+                    val startX = raw * width
+                    val len = width * (0.16f + (i % 2) * 0.08f + stretch * 0.08f) * dirSign
+                    val centerX = startX + len * 0.5f
+                    val yBase = height * (baseYFraction + i * laneSpacingFraction)
+                    val cycleFrac = (normPhase / ParticleEngine.STREAK_WRAP_PERIOD).coerceIn(0f, 1f)
+                    val fade = sin(cycleFrac * PI.toFloat()).coerceIn(0f, 1f)
+                    val peakAlpha = (fade * alpha * gustBoost * 0.52f).coerceIn(0f, 0.34f)
+                    if (peakAlpha <= 0.004f || abs(len) < 2f) continue
+
+                    val wave = waveAmplitude * (if (i % 2 == 0) 0.55f else -0.45f)
+                    val rx = (abs(len) * 0.42f).coerceAtLeast(14f)
+                    val ry = (strokeWidth * 3.8f + height * 0.009f).coerceIn(6f, height * 0.028f)
+                    // 3 volutes allongées qui s'estompent à 0 avant le bord — zéro trait de 2px
+                    for (s in -1..1) {
+                        val frac = s * 0.46f
+                        val px = centerX + frac * abs(len) * 0.65f * dirSign
+                        val py = yBase + sin((frac + 0.5f) * PI.toFloat()) * wave
+                        val w = if (s == 0) 1.0f else 0.62f
+                        textures.drawTintedPuff(
+                            canvas = canvas,
+                            paint = puffPaint,
+                            dst = scratchRect,
+                            cx = px,
+                            cy = py,
+                            radiusX = rx * (if (s == 0) 1.0f else 0.72f),
+                            radiusY = ry * (if (s == 0) 1.0f else 0.75f),
+                            colorRgb = color,
+                            alpha = peakAlpha * w
+                        )
+                    }
+                }
+                return
+            }
+
+            // Repli sûr si appelé sans textures : ruban courbé doux avec bornes triées (minX <= maxX)
+            strokePaint.resetStroke(strokeWidth * 1.4f)
+            val zeroColor = NativeSceneRenderer.applyAlpha(color, 0f)
             for (i in 0 until count) {
                 val basePhase = if (i % 2 == 0) engine.windStreakPhaseNear else engine.windStreakPhaseFar
                 val normPhase = ParticleEngine.wrapPositive(
@@ -1027,12 +1089,13 @@ class WeatherVariantRenderer {
                 val startX = raw * width
                 val len = width * (0.17f + (i % 2) * 0.09f + stretch * 0.09f) * dirSign
                 val endX = startX + len
+                val minX = minOf(startX, endX)
+                val maxX = maxOf(startX, endX)
                 val y = height * (baseYFraction + i * laneSpacingFraction)
-                // Fondu sinusoïdal doux à 0 aux deux bornes hors écran (-0.45 et +1.45)
                 val cycleFrac = (normPhase / ParticleEngine.STREAK_WRAP_PERIOD).coerceIn(0f, 1f)
                 val fade = sin(cycleFrac * PI.toFloat()).coerceIn(0f, 1f)
-                val peakAlpha = (fade * alpha * gustBoost).coerceIn(0f, 0.65f)
-                if (peakAlpha <= 0.004f || abs(endX - startX) < 1f) continue
+                val peakAlpha = (fade * alpha * gustBoost * 0.55f).coerceIn(0f, 0.36f)
+                if (peakAlpha <= 0.004f || maxX - minX < 2f) continue
                 val wave = waveAmplitude * (if (i % 2 == 0) 1f else -0.8f)
                 path.reset()
                 path.moveTo(startX, y)
@@ -1043,8 +1106,8 @@ class WeatherVariantRenderer {
                 )
                 val peakColor = NativeSceneRenderer.applyAlpha(color, peakAlpha)
                 strokePaint.shader = LinearGradient(
-                    startX, y, endX, y,
-                    intArrayOf(Color.TRANSPARENT, peakColor, peakColor, Color.TRANSPARENT),
+                    minX, y, maxX, y,
+                    intArrayOf(zeroColor, peakColor, peakColor, zeroColor),
                     floatArrayOf(0f, 0.28f, 0.72f, 1f),
                     Shader.TileMode.CLAMP
                 )

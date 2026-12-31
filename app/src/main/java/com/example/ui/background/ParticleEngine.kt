@@ -1,6 +1,7 @@
 package com.example.ui.background
 
 import com.example.model.DisasterOverlay
+import com.example.model.PrecipitationScale
 import com.example.model.SceneWindResolver
 import com.example.model.WeatherScene
 import com.example.model.WeatherVariant
@@ -587,9 +588,9 @@ class ParticleEngine(seed: Int = 42) {
         const val MAX_STARS = 68
         const val MAX_CLOUDS = 12
         const val MAX_FOG_BANDS = 7
-        const val MAX_RAIN = 120
-        const val MAX_SNOW = 85
-        const val MAX_HAIL = 56
+        const val MAX_RAIN = PrecipitationScale.MAX_RAIN_DROPS
+        const val MAX_SNOW = PrecipitationScale.MAX_SNOW_FLAKES
+        const val MAX_HAIL = PrecipitationScale.MAX_HAIL_STONES
         const val MAX_EMBERS = 24
         const val MAX_DUST = 48
         const val MAX_DEBRIS = 22

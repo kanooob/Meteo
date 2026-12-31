@@ -37,6 +37,8 @@ data class WallpaperPreferences(
     val wakeHourWeekend: Int = 9,
     val wakeMinuteWeekend: Int = 0,
     val applyNightHoldToApp: Boolean = false,
+    /** Force la scène de nuit lorsque le mode Sommeil / Ne pas déranger / silencieux est actif. */
+    val forceNightOnDndOrBedtime: Boolean = false,
     // LOT 5 : Fond d'écran sans interface (par défaut : comportement actuel inchangé)
     val overlayMode: WallpaperOverlayMode = WallpaperOverlayMode.DEFAULT
 ) {

@@ -1,10 +1,39 @@
 # Météo
 
-**Version actuelle : `0.10.0`** (`versionCode = 11`, versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.11.0`** (`versionCode = 12`, versioning [SemVer / SimVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
-## Nouveautés de la version `0.10.0` (8 lots)
+## Nouveautés de la version `0.11.0`
+
+1. **Collines et horizon plus présents** (`AtmosphericSceneDrawer`, `WeatherVariantRenderer`, `DisasterSceneRenderer`)
+   - Horizon remonté (`FAR_RIDGE_Y = 0.705`, `MID_RIDGE_Y = 0.772`, `NEAR_RIDGE_Y = 0.842`) avec silhouette de ville et reliefs rehaussés proportionnellement dans l'app et dans le fond d'écran, sur toutes les variantes météo et catastrophes.
+2. **Suppression des lignes blanches (crêtes et ciel)** (`AtmosphericSceneDrawer`, `WeatherVariantRenderer`, `DisasterSceneRenderer`, `NativeSceneRenderer`)
+   - Crêtes propres sans liseré parasite : manteau neigeux, givre et flashs d'orage strictement découpés à l'intérieur des silhouettes de collines, antialiasing + `dither` activés partout.
+   - Remplacement des lignes horizontales à dégradé par des bouffées radiale douces superposées pour les cirrus et traits de vent, et suppression de tous les stops `Color.TRANSPARENT` (remplacés par la même teinte à alpha `0`) pour éliminer les coutures horizontales dans le ciel, à vent faible comme à vent fort.
+3. **Alertes multiples et scène Avalanche dédiée** (`DisasterSceneRenderer`, `DemoDisaster`, `AlertComponents`, `NativeSceneRenderer`, `MeteoWallpaperService`)
+   - Ajout d'**Avalanche** dans les phénomènes démo (13 phénomènes) avec une icône dédiée (`Landslide`) distincte du séisme et une scène réaliste : versant enneigé, coulées de neige découpées dans la pente, panaches de poudreuse poussés par le vent et particules en suspension.
+   - Affichage multi-alertes (`drawDiscreetAlertBadges`) : la plus grave pilote la scène catastrophe et **toutes les autres alertes actives** restent visibles en pastilles empilées en français (avec résumé de débordement au-delà de 3), sans jamais disparaître derrière la première alerte.
+4. **Nuit forcée en mode Sommeil / Ne pas déranger & transition de 10 min** (`SystemQuietModeDetector`, `NightHoldResolver`, `NativeSceneRenderer`, `MeteoWallpaperService`, `WallpaperSettingsActivity`, `WeatherDashboardScreen`)
+   - Option dédiée dans **Personnaliser le fond d'écran** : maintient la scène de nuit quand le téléphone est en mode Sommeil / Ne pas déranger / silencieux, et revient automatiquement à la vraie météo dès l'arrêt du mode ou l'heure de lever.
+   - Transition continue de **10 minutes** (fondu lune ↔ soleil en passe unique sans surimpression) : la lune descend derrière la colline avec halo sur la crête pendant que le soleil se lève de l'autre côté, le ciel traverse les teintes d'aube et les étoiles s'effacent progressivement. Aperçu interactif (curseur `0 % → 100 %`) dans les réglages du fond d'écran.
+   - Les alertes graves (**Rouge** / **Violette**) contournent immédiatement la nuit forcée et le mode scène pure : badge et scène catastrophe restent visibles en permanence.
+5. **Précipitations proportionnelles au taux réel (`mm/h` et `cm/h`)** (`PrecipitationScale`, `NativeSceneRenderer`, `LandscapeAnimator`, `ParticleEngine`, `SettingsSheet`)
+   - Densité, longueur, épaisseur, éclaboussures et ruissellement sur la colline pilotés par la donnée Open-Meteo de l'heure en cours :
+
+| Taux pluie (`mm/h`) | Rendu visuel | Gouttes |
+| :--- | :--- | :---: |
+| `< 0,1 mm/h` | Bruine à peine visible | 6 – 14 |
+| `0,1 – 0,5 mm/h` | Pluie très faible | 15 – 28 |
+| `~ 1,0 mm/h` | Pluie nette | 46 |
+| `~ 5,0 mm/h` | Averse franche | 112 |
+| `>= 10,0 mm/h` | Déluge (plafond 220 à `20+ mm/h`) | 175 – 220 |
+
+   - Même principe proportionnel pour la **neige** (`cm/h`, jusqu'à 120 flocons), la **grêle** (jusqu'à 90 grêlons) et le **grésil**.
+   - **Donnée absente (`null`)** : repli exact sur les valeurs fixes par variante (`30` bruine, `46` faible, `70` modérée, `104` averse), jamais d'invention.
+   - **Mode Démo** : sélecteur **Quantité de précipitations (Démo)** dans les réglages (`Auto (réel)`, préréglages `0,05` à `20 mm/h` et curseur continu).
+
+## Nouveautés conservées de la version `0.10.0` (8 lots)
 
 1. **Phases de la lune réelles** (`MoonCalculator`)
    - Calcul astronomique local (cycle synodique de 29,53 jours, aucun appel réseau).
@@ -35,23 +64,26 @@ Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`m
    - Toute source réseau injoignable (**ReliefWeb**, **GDACS**, **MeteoAlarm**, **NWS**, **USGS**, **Open-Meteo Air Quality**) est signalée explicitement dans l'app et jamais confondue avec « aucune alerte » ou « pas de données ».
    - Ordre de priorité strict des **82 variantes automatiques** et moteur de vent unifié intégralement conservés.
 
-## Comment tester chaque lot
+## Comment tester
 
 ### Tests unitaires
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
-Couvre notamment `MoonCalculatorTest` (phases et pourcentages éclairés à des dates connues), `LandscapeAnimatorTest` (accumulation/fonte progressive), `NightHoldResolverTest` (semaine/week-end, fondu, contournement alertes graves), `AlertsTest`, `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest` et `OpenMeteoParsingTest`.
+Couvre notamment :
+- `PrecipitationScaleTest` (échelle `0,05` à `20 mm/h`, neige `cm/h`, grêle, grésil et repli exact `null` sur `30 / 46 / 70 / 104`),
+- `NightHoldResolverTest` (semaine/week-end, mode Sommeil / NpD, fondu d'entrée/sortie, transition céleste de 10 min, contournement alertes graves),
+- `AlertsTest` (13 phénomènes dont **Avalanche**, conservation et tri de plusieurs alertes actives),
+- `NativeSceneRendererTest` (opacité et rendu de toutes les variantes, avalanche, neige, brouillard, nuit claire, vent faible/fort, transition d'aube `0 → 1`, bruine vs déluge et pastilles multi-alertes),
+- `MoonCalculatorTest`, `LandscapeAnimatorTest`, `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest`, `WindSyncTest`, `OpenMeteoParsingTest`.
 
 ### Vérification manuelle
-1. **Lune** : ouvrir la tuile **Soleil** → vérifier phase, %, âge et dates ; tester chaque phase dans **Réglages → Variantes météo (Démo)**.
-2. **Bordures** : activer une variante **Vent fort** ou **Tempête** en démo (app et fond d'écran) et observer les quatre bordures pendant 1 min.
-3. **Paysage** : tester neige, pluie, orage, brouillard, givre, sécheresse, canicule, feu de forêt et inondation en démo.
-4. **Nuit jusqu'au lever** : **Réglages → Personnaliser le fond d'écran**, activer le maintien nocturne et ajuster l'heure semaine/week-end (vérifier qu'une alerte Rouge/Violette reste toujours visible).
-5. **Mode scène pure** : dans les mêmes réglages, basculer entre normal / alertes graves seules / tout masquer.
-6. **Widget** : poser les widgets **Compact**, **Moyen** et **Grand** depuis le lanceur Android, choisir une ville et vérifier que le tap ouvre la bonne ville.
-7. **Tuiles cliquables** : toucher la température géante, les prévisions 48 h / 10 j et chacune des 7 tuiles (Vent, Humidité, UV, Soleil, Pression, Précipitations, Qualité de l'air).
-8. **Robustesse** : couper le réseau ou vérifier le bandeau jaune lorsqu'une source (ex. ReliefWeb ou Qualité de l'air) est injoignable.
+1. **Collines plus hautes** : ouvrir l'app et le fond d'écran sur plusieurs variantes (nuit claire, pluie, brouillard, orage) et vérifier la présence de la silhouette de ville et des reliefs sans écraser les icônes ni les cartes.
+2. **Lignes blanches (collines et ciel)** : tester en démo **Neige**, **Brouillard**, **Nuit claire**, **Vent fort** et **Tempête** ; observer les crêtes de collines (y compris pendant les flashs d'orage) et la zone des nuages/traits de vent.
+3. **Avalanche & multi-alertes** : dans **Réglages → Développeur / Démo**, activer **Avalanche** (Orange ou Rouge) ; vérifier la coulée neigeuse, la poudreuse et le badge français. Avec 2 alertes actives simultanément (ex. vraie alerte + démo), vérifier que la plus grave pilote la scène et que la seconde reste affichée en badge/bandeau.
+4. **Nuit forcée & transition 10 min** : ouvrir **Réglages → Personnaliser le fond d'écran**, activer **Nuit forcée en mode Sommeil / Ne pas déranger**, tester le mode silencieux / Ne pas déranger du téléphone, puis utiliser **Aperçu transition lever (10 min)** et faire glisser le curseur de `0 %` à `100 %` pour voir le coucher de lune, le halo sur la crête, les teintes d'aube et le lever du soleil. Vérifier qu'une alerte démo Rouge reste visible immédiatement.
+5. **Pluie proportionnelle** : dans **Réglages → Variantes météo (Démo)**, choisir une variante pluie/neige/grêle puis tester **Quantité de précipitations (Démo)** de `0,05 mm/h` (bruine quasi invisible) à `1,0`, `5,0` et `12–20 mm/h` (déluge avec ruissellement intense), et revenir sur **Auto (réel)**.
+6. **Fonctions 0.10.0** : tuile **Soleil & Lune**, mode scène pure, widgets 3 tailles, tuiles cliquables avec graphiques et transparence réseau en mode hors ligne.
 
 ## Sources des données
 
@@ -63,9 +95,10 @@ Couvre notamment `MoonCalculatorTest` (phases et pourcentages éclairés à des 
 - **ReliefWeb (OCHA)** *(nécessite un `appname` pré-approuvé depuis nov. 2025 ; signalé honnêtement comme injoignable sinon)* : `https://api.reliefweb.int/v2/disasters`
 - **USGS Earthquakes** (sans clé API) : `https://earthquake.usgs.gov/fdsnws/event/1/query`
 
-## Versioning (SemVer — auto-évaluation)
+## Versioning (SemVer / SimVer — auto-évaluation)
 
-- **`0.10.0`** (`MINOR`, `versionCode = 11`) *(actuelle)* : ajout rétrocompatible des 8 lots (phases de lune réelles, bords de nuages/particules, interactions paysage, nuit jusqu'au lever, fond sans interface, widgets 3 tailles, tuiles/cartes cliquables avec graphiques, polissage contraste & transparence des sources injoignables).
+- **`0.11.0`** (`MINOR`, `versionCode = 12`) *(actuelle)* : ajout rétrocompatible des 5 chantiers (collines relevées, suppression des lignes blanches crêtes/ciel, scène avalanche + badges multi-alertes, nuit forcée Sommeil/NpD + transition céleste de 10 min, précipitations proportionnelles au taux réel `mm/h` / `cm/h` avec contrôles démo).
+- **`0.10.0`** (`MINOR`, `versionCode = 11`) : ajout rétrocompatible des 8 lots (phases de lune réelles, bords de nuages/particules, interactions paysage, nuit jusqu'au lever, fond sans interface, widgets 3 tailles, tuiles/cartes cliquables avec graphiques, polissage contraste & transparence des sources injoignables).
 - **`0.9.1` → `0.7.0`** : versions précédentes (moteur vent unifié, 82 variantes automatiques, rendu opaque, alertes multi-sources, Live Wallpaper, socle météo).
 
 Règle d'auto-évaluation appliquée : `PATCH` pour correctifs/ajustements, `MINOR` pour fonctionnalités rétrocompatibles (cas de cette livraison), `MAJOR` pour `1.0.0` ou changement cassant de format.

@@ -33,6 +33,7 @@ object DemoAlertFactory {
         DemoPhenomenonOption(AlertPhenomenon.HEAT_WAVE, "Canicule"),
         DemoPhenomenonOption(AlertPhenomenon.DROUGHT, "Sécheresse"),
         DemoPhenomenonOption(AlertPhenomenon.SNOW, "Neige-verglas"),
+        DemoPhenomenonOption(AlertPhenomenon.AVALANCHE, "Avalanche"),
         DemoPhenomenonOption(AlertPhenomenon.HIGH_WIND, "Vent violent"),
         DemoPhenomenonOption(AlertPhenomenon.SEVERE_THUNDERSTORM, "Orage violent")
     )

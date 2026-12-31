@@ -21,7 +21,9 @@ data class AppPreferences(
     val demoDisaster: DemoDisasterConfig? = null,
     val demoWeatherVariant: WeatherVariant? = null,
     val demoPhenomena: Set<ScenePhenomenon> = emptySet(),
-    val demoMoonPhase: MoonPhase? = null
+    val demoMoonPhase: MoonPhase? = null,
+    /** Quantité de précipitations (mm/h) forcée en mode démo pour tester l'échelle de pluie/neige/grêle. */
+    val demoPrecipitationMmH: Double? = null
 )
 
 object WeatherFormatter {

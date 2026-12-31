@@ -115,7 +115,8 @@ fun WeatherDashboardScreen(
     onMetricClick: (MetricDetailType) -> Unit = {},
     onDisableDemo: () -> Unit = {}
 ) {
-    // Horloge légère (1 tick/min + mise à jour immédiate au retour au premier plan) pour expirer les alertes et synchroniser lever/coucher
+    // Horloge légère (1 tick/min, ou 1 s pendant la transition de lever) pour expirer les alertes et synchroniser lever/coucher
+    val context = androidx.compose.ui.platform.LocalContext.current
     var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         nowEpochMillis = System.currentTimeMillis()
@@ -151,6 +152,7 @@ fun WeatherDashboardScreen(
         uiState.preferences.demoWeatherVariant,
         uiState.preferences.demoPhenomena,
         uiState.preferences.demoMoonPhase,
+        uiState.preferences.demoPrecipitationMmH,
         nowEpochMillis / 60_000L
     ) {
         val realTimeOfDay = activeSnapshot?.currentTimeOfDay(nowEpochMillis) ?: TimeOfDay.DAY
@@ -164,11 +166,17 @@ fun WeatherDashboardScreen(
             zoneId = zone
         )
         val demoVariant = uiState.preferences.demoWeatherVariant
+        val demoMm = uiState.preferences.demoPrecipitationMmH
         when {
             demoVariant != null -> demoVariant.toDemoScene(
                 fallbackTimeOfDay = realTimeOfDay,
                 extraPhenomena = uiState.preferences.demoPhenomena
-            ).copy(moonInfo = resolvedMoon)
+            ).copy(
+                moonInfo = resolvedMoon,
+                precipitationRateMmH = demoMm,
+                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                isPrecipitationDemo = demoMm != null
+            )
             activeSnapshot != null -> {
                 val realScene = activeSnapshot.currentScene(
                     nowEpochMillis = nowEpochMillis,
@@ -176,7 +184,8 @@ fun WeatherDashboardScreen(
                     longitude = uiState.activeCity.longitude,
                     hasWildfireOrSmokeAlert = hasWildfireOrSmoke,
                     activeAlerts = realAlerts,
-                    demoMoonPhase = uiState.preferences.demoMoonPhase
+                    demoMoonPhase = uiState.preferences.demoMoonPhase,
+                    demoPrecipitationMmH = demoMm
                 )
                 if (uiState.preferences.demoPhenomena.isNotEmpty()) {
                     realScene.copy(phenomena = realScene.phenomena + uiState.preferences.demoPhenomena)
@@ -192,7 +201,10 @@ fun WeatherDashboardScreen(
                 windDirectionDeg = 0.0,
                 cloudCoverage = 0.1f,
                 phenomena = uiState.preferences.demoPhenomena,
-                moonInfo = resolvedMoon
+                moonInfo = resolvedMoon,
+                precipitationRateMmH = demoMm,
+                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                isPrecipitationDemo = demoMm != null
             )
         }
     }
@@ -202,12 +214,16 @@ fun WeatherDashboardScreen(
     val windAlertFloor = remember(activeAlerts) {
         com.example.model.SceneWindResolver.floorFromAlerts(activeAlerts)
     }
+    val isQuietNow = remember(context, nowEpochMillis / 15_000L) {
+        com.example.wallpaper.SystemQuietModeDetector.isQuietModeActive(context)
+    }
     val nightHoldResult = remember(
         activeScene,
         uiState.wallpaperPreferences,
         activeSnapshot,
         activeAlerts,
-        nowEpochMillis / 15_000L
+        isQuietNow,
+        nowEpochMillis / 1_000L
     ) {
         if (!uiState.wallpaperPreferences.applyNightHoldToApp) {
             null
@@ -220,21 +236,28 @@ fun WeatherDashboardScreen(
                 prefs = uiState.wallpaperPreferences,
                 epochMillis = nowEpochMillis,
                 zoneId = zone,
-                activeAlerts = activeAlerts
+                activeAlerts = activeAlerts,
+                isQuietModeActive = isQuietNow
             )
         }
     }
-    val backgroundScene = if (nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress <= 0f) {
-        nightHoldResult.nightScene ?: activeScene
-    } else {
-        activeScene
+    LaunchedEffect(nightHoldResult?.isTransitioning) {
+        if (nightHoldResult?.isTransitioning == true) {
+            while (true) {
+                delay(1_000L)
+                nowEpochMillis = System.currentTimeMillis()
+            }
+        }
     }
-    val blendPrevScene = if (nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress in 0.001f..0.999f) {
-        nightHoldResult.nightScene
-    } else {
-        null
+    val backgroundScene = when {
+        nightHoldResult?.isHeldInNight == true && nightHoldResult.isTransitioning && nightHoldResult.celestialTransition != null ->
+            activeScene.copy(celestialTransition = nightHoldResult.celestialTransition)
+        nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress <= 0.005f ->
+            (nightHoldResult.nightScene ?: activeScene).copy(celestialTransition = null)
+        else -> activeScene.copy(celestialTransition = null)
     }
-    val blendProgress = if (blendPrevScene != null) nightHoldResult?.fadeToRealProgress else null
+    val blendPrevScene: WeatherScene? = null
+    val blendProgress: Float? = null
 
     val pagerState = rememberPagerState(
         initialPage = uiState.selectedCityIndex.coerceIn(0, (uiState.cities.size - 1).coerceAtLeast(0)),

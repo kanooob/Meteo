@@ -35,6 +35,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -61,6 +63,7 @@ import com.example.model.City
 import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
 import com.example.model.MoonPhase
+import com.example.model.PrecipitationScale
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
 import com.example.model.VariantFamily
@@ -92,6 +95,7 @@ fun SettingsSheet(
     onDemoVariantChange: (WeatherVariant?) -> Unit = {},
     onToggleDemoPhenomenon: (ScenePhenomenon) -> Unit = {},
     onDemoMoonPhaseChange: (MoonPhase?) -> Unit = {},
+    onDemoPrecipitationChange: (Double?) -> Unit = {},
     onClearDemoVariants: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -386,6 +390,16 @@ fun SettingsSheet(
             DemoMoonPhaseSection(
                 activePhase = preferences.demoMoonPhase,
                 onPhaseChange = onDemoMoonPhaseChange
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Sélecteur d'intensité des précipitations (mode démo local)
+            DemoPrecipitationSection(
+                activeMmH = preferences.demoPrecipitationMmH,
+                onChange = onDemoPrecipitationChange
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -785,5 +799,88 @@ private fun DemoMoonPhaseSection(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DemoPrecipitationSection(
+    activeMmH: Double?,
+    onChange: (Double?) -> Unit
+) {
+    Text(
+        text = "Quantité de précipitations (Démo)",
+        style = MaterialTheme.typography.titleMedium,
+        color = Color.White
+    )
+    Spacer(modifier = Modifier.height(2.dp))
+    Text(
+        text = "Teste l'échelle pluie/neige/grêle/grésil (mm/h) : bruine < 0,1 • pluie nette ~1 • averse ~5 • déluge > 10.",
+        style = MaterialTheme.typography.bodySmall,
+        color = TextSecondaryWhite
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = if (activeMmH == null) {
+            "Actuel : ${PrecipitationScale.describeRateFr(null)}"
+        } else {
+            String.format(java.util.Locale.FRANCE, "Actuel : %.2f mm/h — %s", activeMmH, PrecipitationScale.describeRateFr(activeMmH))
+        },
+        style = MaterialTheme.typography.labelLarge,
+        color = RainAccent,
+        fontWeight = FontWeight.SemiBold
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        FilterChip(
+            selected = activeMmH == null,
+            onClick = { onChange(null) },
+            label = { Text("Auto (réel)") },
+            shape = RoundedCornerShape(12.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MeteoPrimary,
+                selectedLabelColor = Color.White,
+                labelColor = TextSecondaryWhite
+            ),
+            modifier = Modifier.testTag("demo_precip_AUTO")
+        )
+        PrecipitationScale.DEMO_PRESETS_MM_H.forEach { preset ->
+            val selected = activeMmH != null && kotlin.math.abs(activeMmH - preset) < 0.01
+            val label = if (preset < 1.0) {
+                String.format(java.util.Locale.FRANCE, "%.2f mm/h", preset)
+            } else {
+                String.format(java.util.Locale.FRANCE, "%.0f mm/h", preset)
+            }
+            FilterChip(
+                selected = selected,
+                onClick = { onChange(if (selected) null else preset) },
+                label = { Text(label) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = RainAccent.copy(alpha = 0.35f),
+                    selectedLabelColor = Color.White,
+                    labelColor = TextSecondaryWhite
+                ),
+                modifier = Modifier.testTag("demo_precip_${preset.toString().replace('.', '_')}")
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    Slider(
+        value = (activeMmH ?: 0.0).toFloat().coerceIn(0f, 20f),
+        onValueChange = { onChange(it.toDouble()) },
+        valueRange = 0f..20f,
+        colors = SliderDefaults.colors(
+            thumbColor = RainAccent,
+            activeTrackColor = RainAccent
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("demo_precip_slider")
+    )
+}
+
 
 

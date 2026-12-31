@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
                         onDemoVariantChange = viewModel::setDemoWeatherVariant,
                         onToggleDemoPhenomenon = viewModel::toggleDemoPhenomenon,
                         onDemoMoonPhaseChange = viewModel::setDemoMoonPhase,
+                        onDemoPrecipitationChange = viewModel::setDemoPrecipitationMmH,
                         onClearDemoVariants = viewModel::clearAllDemoVariants,
                         onDismiss = viewModel::closeSettingsSheet
                     )

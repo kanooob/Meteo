@@ -53,7 +53,8 @@ data class WeatherSnapshot(
         longitude: Double? = null,
         hasWildfireOrSmokeAlert: Boolean = false,
         activeAlerts: List<WeatherAlert> = emptyList(),
-        demoMoonPhase: MoonPhase? = null
+        demoMoonPhase: MoonPhase? = null,
+        demoPrecipitationMmH: Double? = null
     ): WeatherScene {
         val status = sunStatus(nowEpochMillis)
         val timeOfDay = status.timeOfDay
@@ -67,6 +68,16 @@ data class WeatherSnapshot(
         val prevHour = resolvePreviousHourPrecipitation()
         val dryDays = computeConsecutiveDryDays()
         val resolvedVisibility = current.visibilityMeters ?: currentHour?.visibilityMeters
+        val realPrecipRate = current.precipitationMm
+            ?: current.rainMm
+            ?: currentHour?.precipitationMm
+        val realSnowRate = current.snowfallCm ?: currentHour?.snowfallCm
+        val effectivePrecipRate = demoPrecipitationMmH ?: realPrecipRate
+        val effectiveSnowRate = if (demoPrecipitationMmH != null) {
+            PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH)
+        } else {
+            realSnowRate
+        }
         val selection = WeatherVariantSelector.select(
             VariantInput(
                 weatherCode = current.weatherCode,
@@ -78,10 +89,10 @@ data class WeatherSnapshot(
                 windGustsKmh = current.windGustsKmh,
                 windDirectionDeg = current.windDirectionDeg,
                 cloudCoverPercent = current.cloudCoverPercent ?: currentHour?.cloudCoverPercent,
-                precipitationMm = current.precipitationMm,
+                precipitationMm = effectivePrecipRate,
                 rainMm = current.rainMm ?: currentHour?.rainMm,
                 showersMm = current.showersMm,
-                snowfallCm = current.snowfallCm ?: currentHour?.snowfallCm,
+                snowfallCm = effectiveSnowRate,
                 precipitationProbability = currentHour?.precipitationProbability,
                 previousHourPrecipitationMm = prevHour,
                 dewPointC = current.dewPointC ?: currentHour?.dewPointC,
@@ -128,7 +139,10 @@ data class WeatherSnapshot(
             relativeHumidity = current.relativeHumidity,
             visibilityMeters = resolvedVisibility,
             moonInfo = resolvedMoon,
-            sunProgress = status.progress
+            sunProgress = status.progress,
+            precipitationRateMmH = effectivePrecipRate,
+            snowfallRateCmH = effectiveSnowRate,
+            isPrecipitationDemo = demoPrecipitationMmH != null
         )
     }
 

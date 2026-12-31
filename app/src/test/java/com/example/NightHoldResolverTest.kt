@@ -105,4 +105,95 @@ class NightHoldResolverTest {
         assertFalse(res.isHeldInNight)
         assertEquals(1f, res.fadeToRealProgress, 0.001f)
     }
+
+    @Test
+    fun forcedNightOnQuietModeHoldsUntilTurnedOffAndBypassesOnSevereAlert() {
+        val prefs = WallpaperPreferences(
+            holdNightUntilWake = false,
+            forceNightOnDndOrBedtime = true
+        )
+        val afternoon = ZonedDateTime.of(2025, 6, 10, 14, 0, 0, 0, zone)
+        val epoch = afternoon.toInstant().toEpochMilli()
+
+        // Sans mode Sommeil / NpD -> jour normal
+        val normal = NightHoldResolver.resolve(
+            realScene = clearDay,
+            prefs = prefs,
+            cityNow = afternoon,
+            hasSevereAlert = false,
+            isQuietModeActive = false,
+            nowEpochMillis = epoch
+        )
+        assertFalse(normal.isHeldInNight)
+
+        // Mode Sommeil / NpD démarré il y a 5 min -> transition d'entrée descendante
+        val midEntry = NightHoldResolver.resolve(
+            realScene = clearDay,
+            prefs = prefs,
+            cityNow = afternoon,
+            hasSevereAlert = false,
+            isQuietModeActive = true,
+            quietModeChangedAtEpochMillis = epoch - 5 * 60_000L,
+            nowEpochMillis = epoch
+        )
+        assertTrue(midEntry.isHeldInNight)
+        assertTrue(midEntry.isTransitioning)
+        assertEquals(0.5f, midEntry.fadeToRealProgress, 0.05f)
+        assertFalse(midEntry.celestialTransition?.isRisingToDay ?: true)
+
+        // Mode Sommeil / NpD actif depuis 20 min -> nuit maintenue
+        val settled = NightHoldResolver.resolve(
+            realScene = clearDay,
+            prefs = prefs,
+            cityNow = afternoon,
+            hasSevereAlert = false,
+            isQuietModeActive = true,
+            quietModeChangedAtEpochMillis = epoch - 20 * 60_000L,
+            nowEpochMillis = epoch
+        )
+        assertTrue(settled.isHeldInNight)
+        assertFalse(settled.isTransitioning)
+        assertEquals(0f, settled.fadeToRealProgress, 0.001f)
+
+        // Coupure du mode -> fondu de sortie doux vers la vraie météo
+        val exiting = NightHoldResolver.resolve(
+            realScene = clearDay,
+            prefs = prefs,
+            cityNow = afternoon,
+            hasSevereAlert = false,
+            isQuietModeActive = false,
+            quietModeWasActive = true,
+            quietModeChangedAtEpochMillis = epoch - (NightHoldResolver.QUIET_EXIT_FADE_MS / 2L),
+            nowEpochMillis = epoch
+        )
+        assertTrue(exiting.isHeldInNight)
+        assertTrue(exiting.isTransitioning)
+        assertEquals(0.5f, exiting.fadeToRealProgress, 0.05f)
+
+        // Alerte grave -> contournement immédiat même en mode Sommeil / NpD
+        val alertBypass = NightHoldResolver.resolve(
+            realScene = clearDay,
+            prefs = prefs,
+            cityNow = afternoon,
+            hasSevereAlert = true,
+            isQuietModeActive = true,
+            quietModeChangedAtEpochMillis = epoch - 20 * 60_000L,
+            nowEpochMillis = epoch
+        )
+        assertFalse(alertBypass.isHeldInNight)
+        assertEquals(1f, alertBypass.fadeToRealProgress, 0.001f)
+    }
+
+    @Test
+    fun celestialTransitionChoreographsMoonsetSunriseAndStars() {
+        val start = NightHoldResolver.previewTransition(0f, isRisingToDay = true)
+        val mid = NightHoldResolver.previewTransition(0.5f, isRisingToDay = true)
+        val end = NightHoldResolver.previewTransition(1f, isRisingToDay = true)
+
+        assertTrue(start.starVisibility > mid.starVisibility)
+        assertTrue(mid.starVisibility > end.starVisibility)
+        assertTrue(start.moonElevation > end.moonElevation)
+        assertTrue(start.sunElevation < end.sunElevation)
+        assertTrue("L'aube doit culminer au milieu de la transition", mid.twilightGlow > start.twilightGlow && mid.twilightGlow > end.twilightGlow)
+    }
 }

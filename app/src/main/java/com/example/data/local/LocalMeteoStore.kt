@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -53,6 +54,7 @@ class LocalMeteoStore(
     private val demoVariantNameKey = stringPreferencesKey("pref_demo_weather_variant")
     private val demoPhenomenaKey = stringPreferencesKey("pref_demo_phenomena")
     private val demoMoonPhaseKey = stringPreferencesKey("pref_demo_moon_phase")
+    private val demoPrecipitationMmHKey = doublePreferencesKey("pref_demo_precipitation_mmh")
     private val citiesJsonKey = stringPreferencesKey("saved_cities_json")
 
     // Clés dédiées au fond d'écran animé (Live Wallpaper)
@@ -69,6 +71,7 @@ class LocalMeteoStore(
     private val wpWakeHourWeekendKey = intPreferencesKey("wp_wake_hour_weekend")
     private val wpWakeMinuteWeekendKey = intPreferencesKey("wp_wake_minute_weekend")
     private val wpApplyNightHoldToAppKey = booleanPreferencesKey("wp_apply_night_hold_to_app")
+    private val wpForceNightOnDndKey = booleanPreferencesKey("wp_force_night_on_dnd")
     private val wpOverlayModeKey = stringPreferencesKey("wp_overlay_mode")
 
     private val cachePrefix = "weather_cache_"
@@ -126,7 +129,8 @@ class LocalMeteoStore(
             demoDisaster = demoDisaster,
             demoWeatherVariant = demoVariant,
             demoPhenomena = demoPhenomena,
-            demoMoonPhase = demoMoonPhase
+            demoMoonPhase = demoMoonPhase,
+            demoPrecipitationMmH = prefs[demoPrecipitationMmHKey]
         )
     }
 
@@ -152,6 +156,7 @@ class LocalMeteoStore(
             wakeHourWeekend = (prefs[wpWakeHourWeekendKey] ?: 9).coerceIn(0, 23),
             wakeMinuteWeekend = (prefs[wpWakeMinuteWeekendKey] ?: 0).coerceIn(0, 59),
             applyNightHoldToApp = prefs[wpApplyNightHoldToAppKey] ?: false,
+            forceNightOnDndOrBedtime = prefs[wpForceNightOnDndKey] ?: false,
             overlayMode = overlayMode
         )
     }
@@ -194,6 +199,12 @@ class LocalMeteoStore(
             } else {
                 prefs[demoMoonPhaseKey] = moonPhase.name
             }
+            val demoPrecip = preferences.demoPrecipitationMmH
+            if (demoPrecip == null) {
+                prefs.remove(demoPrecipitationMmHKey)
+            } else {
+                prefs[demoPrecipitationMmHKey] = demoPrecip.coerceAtLeast(0.0)
+            }
         }
     }
 
@@ -216,6 +227,7 @@ class LocalMeteoStore(
             prefs[wpWakeHourWeekendKey] = preferences.wakeHourWeekend.coerceIn(0, 23)
             prefs[wpWakeMinuteWeekendKey] = preferences.wakeMinuteWeekend.coerceIn(0, 59)
             prefs[wpApplyNightHoldToAppKey] = preferences.applyNightHoldToApp
+            prefs[wpForceNightOnDndKey] = preferences.forceNightOnDndOrBedtime
             prefs[wpOverlayModeKey] = preferences.overlayMode.name
         }
     }

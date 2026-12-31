@@ -591,8 +591,9 @@ class AlertsTest {
     }
 
     @Test
-    fun `mode demo genere les 12 types et 3 niveaux et ne remplace jamais une vraie alerte`() {
-        assertEquals(12, DemoAlertFactory.SUPPORTED_PHENOMENA.size)
+    fun `mode demo genere les 13 types et 3 niveaux et ne remplace jamais une vraie alerte`() {
+        assertEquals(13, DemoAlertFactory.SUPPORTED_PHENOMENA.size)
+        assertTrue(DemoAlertFactory.SUPPORTED_PHENOMENA.any { it.phenomenon == AlertPhenomenon.AVALANCHE })
         assertEquals(
             listOf(AlertSeverity.YELLOW, AlertSeverity.ORANGE, AlertSeverity.RED),
             DemoAlertFactory.SUPPORTED_SEVERITIES
@@ -688,5 +689,42 @@ class AlertsTest {
 
         // Aucune vitesse mentionnée -> null (jamais d'invention)
         assertNull(AlertsParsers.extractSustainedWindKmh("Severe thunderstorm alert in effect."))
+    }
+
+    @Test
+    fun `deux alertes actives dont avalanche conservent les deux et choisissent la plus grave en scene`() {
+        val windYellow = WeatherAlert(
+            id = "wind_y",
+            phenomenon = AlertPhenomenon.HIGH_WIND,
+            severity = AlertSeverity.YELLOW,
+            title = "Vigilance jaune vent",
+            summary = "Rafales soutenues",
+            area = "Pyrénées-Atlantiques",
+            startsAtEpochMillis = nowMs - 60_000L,
+            endsAtEpochMillis = nowMs + 3600_000L,
+            source = AlertSource.METEO_ALARM,
+            fetchedAtEpochMillis = nowMs
+        )
+        val avalancheRed = WeatherAlert(
+            id = "av_r",
+            phenomenon = AlertPhenomenon.AVALANCHE,
+            severity = AlertSeverity.RED,
+            title = "Vigilance rouge avalanche",
+            summary = "Risque très fort d'avalanches",
+            area = "Pyrénées-Atlantiques",
+            startsAtEpochMillis = nowMs - 30_000L,
+            endsAtEpochMillis = nowMs + 7200_000L,
+            source = AlertSource.METEO_ALARM,
+            fetchedAtEpochMillis = nowMs
+        )
+
+        val sorted = AlertUtils.filterAndSort(listOf(windYellow, avalancheRed), nowMs)
+        assertEquals(2, sorted.size)
+        assertEquals(AlertPhenomenon.AVALANCHE, sorted[0].phenomenon)
+        assertEquals(AlertPhenomenon.HIGH_WIND, sorted[1].phenomenon)
+
+        val overlay = DisasterOverlay.fromAlerts(sorted, enabled = true)
+        assertEquals(AlertPhenomenon.AVALANCHE, overlay?.phenomenon)
+        assertEquals(AlertSeverity.RED, overlay?.severity)
     }
 }

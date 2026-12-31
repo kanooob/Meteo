@@ -30,6 +30,39 @@ enum class SceneKind {
 }
 
 /**
+ * Chorégraphie continue entre la nuit forcée/naturelle et le jour :
+ * coucher de lune derrière la crête avec halo pendant que le soleil monte de l'autre côté,
+ * ou l'inverse (coucher de soleil et lever de lune) au démarrage de la nuit forcée.
+ */
+data class CelestialTransition(
+    /** 0f = entièrement nuit, 1f = entièrement lumière réelle/jour. */
+    val progress: Float,
+    /** Vrai pour une sortie de nuit vers l'aube/jour, faux pour une entrée vers la nuit. */
+    val isRisingToDay: Boolean,
+    /** Vrai si déclenché par le mode Sommeil / Ne pas déranger. */
+    val isForcedQuietMode: Boolean = false
+) {
+    /** Visibilité des étoiles : fondu progressif pendant les premiers 65% vers le jour. */
+    val starVisibility: Float
+        get() = (1f - (progress.coerceIn(0f, 1f) / 0.65f)).coerceIn(0f, 1f)
+
+    /** Altitude relative de la lune (1f = haute, 0f = couchée derrière la crête). */
+    val moonElevation: Float
+        get() = (1f - progress.coerceIn(0f, 1f) * 1.16f).coerceIn(0f, 1f)
+
+    /** Altitude relative du soleil (0f = sous l'horizon, 1f = altitude du jour). */
+    val sunElevation: Float
+        get() = ((progress.coerceIn(0f, 1f) - 0.10f) / 0.90f).coerceIn(0f, 1f)
+
+    /** Intensité maximale des teintes d'aube ou de crépuscule au milieu de la transition. */
+    val twilightGlow: Float
+        get() {
+            val x = progress.coerceIn(0f, 1f)
+            return (4f * x * (1f - x)).coerceIn(0f, 1f)
+        }
+}
+
+/**
  * Description immuable d'une scène dynamique complète.
  */
 data class WeatherScene(
@@ -46,7 +79,15 @@ data class WeatherScene(
     val relativeHumidity: Int? = null,
     val visibilityMeters: Double? = null,
     val moonInfo: MoonInfo? = null,
-    val sunProgress: Float? = null
+    val sunProgress: Float? = null,
+    /** Précipitations horaires réelles Open-Meteo (mm/h) ou null si indisponible. */
+    val precipitationRateMmH: Double? = null,
+    /** Chute de neige horaire réelle Open-Meteo (cm/h) ou null si indisponible. */
+    val snowfallRateCmH: Double? = null,
+    /** Vrai si la quantité de précipitation est forcée par le mode démo. */
+    val isPrecipitationDemo: Boolean = false,
+    /** Transition chorégraphiée lune ↔ soleil active pendant un fondu de nuit forcée/réveil. */
+    val celestialTransition: CelestialTransition? = null
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
