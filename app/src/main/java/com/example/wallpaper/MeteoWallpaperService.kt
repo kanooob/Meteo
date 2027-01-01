@@ -1,11 +1,13 @@
 package com.example.wallpaper
 
 import android.app.NotificationManager
+import android.app.WallpaperColors
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -23,10 +25,13 @@ import com.example.model.CityAlertsCache
 import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
+import com.example.model.FestiveEvent
+import com.example.model.HolidayCalendar
 import com.example.model.MoonCalculator
 import com.example.model.MoonPhase
 import com.example.model.NightHoldResolver
 import com.example.model.PrecipitationScale
+import com.example.model.ResolvedScenePalette
 import com.example.model.SceneKind
 import com.example.model.ScenePhenomenon
 import com.example.model.SceneWindResolver
@@ -122,6 +127,7 @@ class MeteoWallpaperService : WallpaperService() {
         private var disasterTransitionProgress = 1f
         private var activeWindAlertFloor: WindTarget? = null
         private var activeCityName = City.DEFAULT_PAU.name
+        private var activeCityCountry: String? = City.DEFAULT_PAU.country
         private var activeSnapshot: WeatherSnapshot? = null
         private var activeAlertsCache: CityAlertsCache? = null
         private var activeCityLatitude = City.DEFAULT_PAU.latitude
@@ -140,6 +146,10 @@ class MeteoWallpaperService : WallpaperService() {
         private var isNightTransitioning = false
         private var hasReceivedInitialState = false
         private var visibilityTickerJob: Job? = null
+        private var activePalette: ResolvedScenePalette? = null
+        private var activeFestiveEvent: FestiveEvent? = null
+        private var lastNotifiedColorsKey: Int = 0
+        private var lastColorsNotifyMs: Long = 0L
 
         private val systemModeReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -249,6 +259,7 @@ class MeteoWallpaperService : WallpaperService() {
                     }
                     .collect { state ->
                         activeCityName = state.city.name
+                        activeCityCountry = state.city.country
                         activeCityLatitude = state.city.latitude
                         activeCityLongitude = state.city.longitude
                         activeSnapshot = state.snapshot
@@ -333,13 +344,7 @@ class MeteoWallpaperService : WallpaperService() {
                 )
             }
             val realScene = if (activeDemoForceNight) {
-                rawScene.copy(
-                    kind = when (rawScene.kind) {
-                        SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
-                        else -> rawScene.kind
-                    },
-                    timeOfDay = TimeOfDay.NIGHT
-                )
+                NightHoldResolver.applyForcedNightStyle(rawScene, wallpaperPrefs.forcedNightStyle)
             } else {
                 rawScene
             }
@@ -359,7 +364,11 @@ class MeteoWallpaperService : WallpaperService() {
             isNightTransitioning = nightHold.isTransitioning
             val newScene = when {
                 nightHold.isHeldInNight && nightHold.isTransitioning && nightHold.celestialTransition != null ->
-                    realScene.copy(celestialTransition = nightHold.celestialTransition)
+                    NightHoldResolver.applyForcedNightStyle(
+                        realScene = realScene,
+                        style = wallpaperPrefs.forcedNightStyle,
+                        transition = nightHold.celestialTransition
+                    )
                 nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress <= 0.005f ->
                     nightHold.nightScene.copy(celestialTransition = null)
                 else -> realScene.copy(celestialTransition = null)
@@ -398,6 +407,59 @@ class MeteoWallpaperService : WallpaperService() {
             }
             activeDisaster = newDisaster
             activeWindAlertFloor = SceneWindResolver.floorFromAlerts(effectiveAlertsNow)
+
+            // Palette Material You / scène transmise au système et au moteur de rendu.
+            val computedPalette = SystemPaletteExtractor.resolveForScene(
+                context = this@MeteoWallpaperService,
+                prefs = wallpaperPrefs,
+                scene = newScene,
+                hasSevereAlert = hasSevereAlert
+            )
+            activePalette = computedPalette
+
+            // Événement festif / astronomique (100 % local, coupé pendant les alertes graves).
+            val isNightForEvents = newScene.timeOfDay == TimeOfDay.NIGHT || newScene.forcedNightStyle != null
+            activeFestiveEvent = HolidayCalendar.resolveActiveEvent(
+                epochMillis = now,
+                zoneId = cityZone,
+                cityCountry = activeCityCountry,
+                cityLatitude = activeCityLatitude,
+                cityLongitude = activeCityLongitude,
+                isNight = isNightForEvents,
+                prefs = wallpaperPrefs,
+                hasSevereAlert = hasSevereAlert
+            )
+
+            maybeNotifyWallpaperColorsChanged(computedPalette, now)
+        }
+
+        private fun maybeNotifyWallpaperColorsChanged(palette: ResolvedScenePalette, nowMs: Long) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+            val key = (palette.primaryArgb * 31 + palette.secondaryArgb) * 31 + palette.tertiaryArgb
+            if (key == lastNotifiedColorsKey) return
+            if (lastColorsNotifyMs != 0L && nowMs - lastColorsNotifyMs < 2_000L) return
+            lastNotifiedColorsKey = key
+            lastColorsNotifyMs = nowMs
+            runCatching { notifyColorsChanged() }
+        }
+
+        override fun onComputeColors(): WallpaperColors? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
+            val palette = activePalette ?: SystemPaletteExtractor.resolveForScene(
+                context = this@MeteoWallpaperService,
+                prefs = wallpaperPrefs,
+                scene = activeScene,
+                hasSevereAlert = false
+            )
+            val primary = AndroidColor.valueOf(palette.primaryArgb or 0xFF000000.toInt())
+            val secondary = AndroidColor.valueOf(palette.secondaryArgb or 0xFF000000.toInt())
+            val tertiary = AndroidColor.valueOf(palette.tertiaryArgb or 0xFF000000.toInt())
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val hints = if (palette.isDarkScene) WallpaperColors.HINT_SUPPORTS_DARK_THEME else 0
+                WallpaperColors(primary, secondary, tertiary, hints)
+            } else {
+                WallpaperColors(primary, secondary, tertiary)
+            }
         }
 
         private fun checkStalenessAndRefresh(now: Long) {
@@ -590,7 +652,9 @@ class MeteoWallpaperService : WallpaperService() {
                         forWallpaper = true,
                         activeDisaster = activeDisaster,
                         previousDisaster = previousDisaster,
-                        disasterTransitionProgress = disasterTransitionProgress
+                        disasterTransitionProgress = disasterTransitionProgress,
+                        activePalette = activePalette,
+                        activeFestiveEvent = activeFestiveEvent
                     )
 
                     val overlayMode = wallpaperPrefs.overlayMode

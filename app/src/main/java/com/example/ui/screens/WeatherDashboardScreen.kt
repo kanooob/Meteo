@@ -95,9 +95,16 @@ import com.example.ui.theme.TextSecondaryWhite
 import com.example.ui.theme.TextTertiaryWhite
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import com.example.model.AlertSeverity
+import com.example.model.HolidayCalendar
+import com.example.model.NightHoldResolver
+import com.example.model.WallpaperColorSource
+import com.example.ui.components.LocalMeteoCardPalette
+import com.example.wallpaper.SystemPaletteExtractor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,13 +216,7 @@ fun WeatherDashboardScreen(
             )
         }
         if (uiState.preferences.demoForceNight) {
-            baseScene.copy(
-                kind = when (baseScene.kind) {
-                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
-                    else -> baseScene.kind
-                },
-                timeOfDay = TimeOfDay.NIGHT
-            )
+            NightHoldResolver.applyForcedNightStyle(baseScene, uiState.wallpaperPreferences.forcedNightStyle)
         } else {
             baseScene
         }
@@ -263,10 +264,70 @@ fun WeatherDashboardScreen(
     }
     val backgroundScene = when {
         nightHoldResult?.isHeldInNight == true && nightHoldResult.isTransitioning && nightHoldResult.celestialTransition != null ->
-            activeScene.copy(celestialTransition = nightHoldResult.celestialTransition)
+            NightHoldResolver.applyForcedNightStyle(
+                realScene = activeScene,
+                style = uiState.wallpaperPreferences.forcedNightStyle,
+                transition = nightHoldResult.celestialTransition
+            )
         nightHoldResult?.isHeldInNight == true && nightHoldResult.fadeToRealProgress <= 0.005f ->
             (nightHoldResult.nightScene ?: activeScene).copy(celestialTransition = null)
         else -> activeScene.copy(celestialTransition = null)
+    }
+    val hasSevereAlert = remember(activeAlerts) {
+        activeAlerts.any { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
+    }
+    val activeZone = remember(activeSnapshot) {
+        activeSnapshot?.let {
+            com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+        } ?: java.time.ZoneId.systemDefault()
+    }
+    val activePalette = remember(
+        context,
+        uiState.wallpaperPreferences.colorSource,
+        uiState.wallpaperPreferences.manualPalettePreset,
+        uiState.wallpaperPreferences.paletteIntensity,
+        backgroundScene,
+        hasSevereAlert
+    ) {
+        SystemPaletteExtractor.resolveForScene(
+            context = context,
+            prefs = uiState.wallpaperPreferences,
+            scene = backgroundScene,
+            hasSevereAlert = hasSevereAlert
+        )
+    }
+    val appCardPalette = if (uiState.wallpaperPreferences.applyPaletteToApp &&
+        uiState.wallpaperPreferences.colorSource != WallpaperColorSource.WEATHER_DEFAULT
+    ) {
+        activePalette
+    } else {
+        null
+    }
+    val activeFestiveEvent = remember(
+        nowEpochMillis / 60_000L,
+        activeZone,
+        uiState.activeCity.country,
+        uiState.activeCity.latitude,
+        uiState.activeCity.longitude,
+        backgroundScene.timeOfDay,
+        backgroundScene.forcedNightStyle,
+        uiState.wallpaperPreferences.festiveEnabled,
+        uiState.wallpaperPreferences.enabledFestiveCategories,
+        uiState.wallpaperPreferences.birthdayMonth,
+        uiState.wallpaperPreferences.birthdayDay,
+        uiState.wallpaperPreferences.demoFestiveEvent,
+        hasSevereAlert
+    ) {
+        HolidayCalendar.resolveActiveEvent(
+            epochMillis = nowEpochMillis,
+            zoneId = activeZone,
+            cityCountry = uiState.activeCity.country,
+            cityLatitude = uiState.activeCity.latitude,
+            cityLongitude = uiState.activeCity.longitude,
+            isNight = backgroundScene.timeOfDay == TimeOfDay.NIGHT || backgroundScene.forcedNightStyle != null,
+            prefs = uiState.wallpaperPreferences,
+            hasSevereAlert = hasSevereAlert
+        )
     }
     val blendPrevScene: WeatherScene? = null
     val blendProgress: Float? = null
@@ -291,15 +352,18 @@ fun WeatherDashboardScreen(
             .collect { page -> onPageSelected(page) }
     }
 
+    CompositionLocalProvider(LocalMeteoCardPalette provides appCardPalette) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Fond dynamique animé plein écran derrière tout le contenu (scène combinée météo + catastrophe)
+        // Fond dynamique animé plein écran derrière tout le contenu (scène combinée météo + catastrophe + fête)
         DynamicWeatherBackground(
             scene = backgroundScene,
             animationsEnabled = uiState.effectiveAnimationsEnabled,
             disasterOverlay = activeDisaster,
             windAlertFloor = windAlertFloor,
             blendPreviousScene = blendPrevScene,
-            blendProgress = blendProgress
+            blendProgress = blendProgress,
+            activePalette = if (uiState.wallpaperPreferences.applyPaletteToApp) activePalette else null,
+            activeFestiveEvent = activeFestiveEvent
         )
 
         Column(
@@ -387,6 +451,7 @@ fun WeatherDashboardScreen(
                 }
             }
         }
+    }
     }
 }
 

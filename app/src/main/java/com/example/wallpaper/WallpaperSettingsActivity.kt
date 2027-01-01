@@ -82,6 +82,7 @@ import com.example.model.CityAlertsCache
 import com.example.model.DemoAlertFactory
 import com.example.model.DemoDisasterConfig
 import com.example.model.DisasterOverlay
+import com.example.model.HolidayCalendar
 import com.example.model.NightHoldResolver
 import com.example.model.ParticleIntensity
 import com.example.model.PrecipitationScale
@@ -173,6 +174,9 @@ class WallpaperSettingsActivity : ComponentActivity() {
                         scope.launch {
                             store.saveWallpaperPreferences(updated)
                             WallpaperWeatherWorker.triggerImmediateIfStale(context)
+                            if (com.example.widget.MeteoWidgetUpdater.hasAnyWidget(context)) {
+                                runCatching { com.example.widget.MeteoWidgetUpdater.updateAll(context) }
+                            }
                         }
                     },
                     onApplyWallpaper = { WallpaperLauncher.openLiveWallpaperChooser(context) },
@@ -242,9 +246,50 @@ private fun WallpaperSettingsContent(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val settingsContext = LocalContext.current
+            val previewBaseScene = remember(
+                previewSnapshot,
+                previewCity.latitude,
+                previewCity.longitude,
+                previewAlertsCache,
+                appPreferences.demoWeatherVariant,
+                appPreferences.demoPhenomena,
+                appPreferences.demoMoonPhase,
+                appPreferences.demoPrecipitationMmH,
+                appPreferences.demoForceNight
+            ) {
+                buildPreviewScene(
+                    snapshot = previewSnapshot,
+                    cityLatitude = previewCity.latitude,
+                    cityLongitude = previewCity.longitude,
+                    alertsCache = previewAlertsCache,
+                    demoWeatherVariant = appPreferences.demoWeatherVariant,
+                    demoPhenomena = appPreferences.demoPhenomena,
+                    demoMoonPhase = appPreferences.demoMoonPhase,
+                    demoPrecipitationMmH = appPreferences.demoPrecipitationMmH,
+                    demoForceNight = appPreferences.demoForceNight,
+                    forcedNightStyle = wallpaperPreferences.forcedNightStyle
+                )
+            }
+            val previewPalette = remember(
+                settingsContext,
+                wallpaperPreferences.colorSource,
+                wallpaperPreferences.manualPalettePreset,
+                wallpaperPreferences.paletteIntensity,
+                previewBaseScene
+            ) {
+                SystemPaletteExtractor.resolveForScene(
+                    context = settingsContext,
+                    prefs = wallpaperPreferences,
+                    scene = previewBaseScene,
+                    hasSevereAlert = false
+                )
+            }
+
             // Aperçu en temps réel utilisant le même moteur unique NativeSceneRenderer
             WallpaperLivePreviewCard(
                 cityName = previewCity.name,
+                cityCountry = previewCity.country,
                 cityLatitude = previewCity.latitude,
                 cityLongitude = previewCity.longitude,
                 snapshot = previewSnapshot,
@@ -473,8 +518,18 @@ private fun WallpaperSettingsContent(
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
 
+            // v0.13.0 : Couleurs Material You / Palette depuis la scène
+            WallpaperColorPaletteSection(
+                prefs = wallpaperPreferences,
+                resolvedPalette = previewPalette,
+                onUpdate = onUpdatePreferences
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
             // LOT 4 : Fond d'écran qui reste dans la nuit jusqu'à l'heure de lever
-            val settingsContext = LocalContext.current
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -829,6 +884,27 @@ private fun WallpaperSettingsContent(
                 )
             }
 
+            Spacer(modifier = Modifier.height(16.dp))
+            ForcedNightStyleSection(
+                baseScene = previewBaseScene,
+                selectedStyle = wallpaperPreferences.forcedNightStyle,
+                palette = previewPalette,
+                onSelectStyle = { style ->
+                    onUpdatePreferences(wallpaperPreferences.copy(forcedNightStyle = style))
+                }
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // v0.13.0 : Animations discrètes de fêtes et événements astronomiques (mode démo inclus)
+            FestiveAnimationsSection(
+                prefs = wallpaperPreferences,
+                cityCountry = previewCity.country,
+                onUpdate = onUpdatePreferences
+            )
+
             Spacer(modifier = Modifier.height(18.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Spacer(modifier = Modifier.height(16.dp))
@@ -949,6 +1025,7 @@ private fun WallpaperSettingsContent(
 @Composable
 private fun WallpaperLivePreviewCard(
     cityName: String,
+    cityCountry: String?,
     cityLatitude: Double,
     cityLongitude: Double,
     snapshot: WeatherSnapshot?,
@@ -979,63 +1056,21 @@ private fun WallpaperLivePreviewCard(
         demoPhenomena,
         demoMoonPhase,
         demoPrecipitationMmH,
-        demoForceNight
+        demoForceNight,
+        wallpaperPrefs.forcedNightStyle
     ) {
-        val now = System.currentTimeMillis()
-        val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
-        val hasWildfire = realAlerts.any {
-            it.phenomenon == com.example.model.AlertPhenomenon.WILDFIRE ||
-                it.phenomenon == com.example.model.AlertPhenomenon.AIR_QUALITY
-        }
-        val tod = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
-        val zone = snapshot?.let {
-            com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
-        } ?: java.time.ZoneId.systemDefault()
-        val moon = com.example.model.MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
-        val raw = when {
-            demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
-                moonInfo = moon,
-                precipitationRateMmH = demoPrecipitationMmH,
-                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
-                isPrecipitationDemo = demoPrecipitationMmH != null
-            )
-            snapshot != null -> {
-                val real = snapshot.currentScene(
-                    nowEpochMillis = now,
-                    latitude = cityLatitude,
-                    longitude = cityLongitude,
-                    hasWildfireOrSmokeAlert = hasWildfire,
-                    activeAlerts = realAlerts,
-                    demoMoonPhase = demoMoonPhase,
-                    demoPrecipitationMmH = demoPrecipitationMmH
-                )
-                if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
-            }
-            else -> WeatherScene(
-                kind = SceneKind.CLEAR_DAY,
-                timeOfDay = TimeOfDay.DAY,
-                intensity = 0,
-                windSpeedKmh = 10.0,
-                windDirectionDeg = 0.0,
-                cloudCoverage = 0.2f,
-                phenomena = demoPhenomena,
-                moonInfo = moon,
-                precipitationRateMmH = demoPrecipitationMmH,
-                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
-                isPrecipitationDemo = demoPrecipitationMmH != null
-            )
-        }
-        if (demoForceNight) {
-            raw.copy(
-                kind = when (raw.kind) {
-                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
-                    else -> raw.kind
-                },
-                timeOfDay = TimeOfDay.NIGHT
-            )
-        } else {
-            raw
-        }
+        buildPreviewScene(
+            snapshot = snapshot,
+            cityLatitude = cityLatitude,
+            cityLongitude = cityLongitude,
+            alertsCache = alertsCache,
+            demoWeatherVariant = demoWeatherVariant,
+            demoPhenomena = demoPhenomena,
+            demoMoonPhase = demoMoonPhase,
+            demoPrecipitationMmH = demoPrecipitationMmH,
+            demoForceNight = demoForceNight,
+            forcedNightStyle = wallpaperPrefs.forcedNightStyle
+        )
     }
     val previewNow = remember(alertsCache, demoDisaster, snapshot) { System.currentTimeMillis() }
     val effectiveAlerts = remember(alertsCache, demoDisaster, cityName, previewNow) {
@@ -1063,14 +1098,20 @@ private fun WallpaperLivePreviewCard(
     }
     val displayedScene = when {
         previewTransitionProgress != null ->
-            scene.copy(
-                celestialTransition = NightHoldResolver.previewTransition(
+            NightHoldResolver.applyForcedNightStyle(
+                realScene = scene,
+                style = wallpaperPrefs.forcedNightStyle,
+                transition = NightHoldResolver.previewTransition(
                     progress = previewTransitionProgress,
                     isRisingToDay = true
                 )
             )
         nightHold.isHeldInNight && nightHold.isTransitioning && nightHold.celestialTransition != null ->
-            scene.copy(celestialTransition = nightHold.celestialTransition)
+            NightHoldResolver.applyForcedNightStyle(
+                realScene = scene,
+                style = wallpaperPrefs.forcedNightStyle,
+                transition = nightHold.celestialTransition
+            )
         nightHold.isHeldInNight && nightHold.nightScene != null && nightHold.fadeToRealProgress <= 0.005f ->
             nightHold.nightScene.copy(celestialTransition = null)
         else -> scene.copy(celestialTransition = null)
@@ -1078,6 +1119,47 @@ private fun WallpaperLivePreviewCard(
     val displayedPreviousScene: WeatherScene? = null
     val displayedProgress = 1f
     val hasSevereAlert = effectiveAlerts.any { it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET }
+    val previewPalette = remember(
+        context,
+        wallpaperPrefs.colorSource,
+        wallpaperPrefs.manualPalettePreset,
+        wallpaperPrefs.paletteIntensity,
+        displayedScene,
+        hasSevereAlert
+    ) {
+        SystemPaletteExtractor.resolveForScene(
+            context = context,
+            prefs = wallpaperPrefs,
+            scene = displayedScene,
+            hasSevereAlert = hasSevereAlert
+        )
+    }
+    val previewFestiveEvent = remember(
+        previewNow,
+        previewZone,
+        cityCountry,
+        cityLatitude,
+        cityLongitude,
+        displayedScene.timeOfDay,
+        displayedScene.forcedNightStyle,
+        wallpaperPrefs.festiveEnabled,
+        wallpaperPrefs.enabledFestiveCategories,
+        wallpaperPrefs.birthdayMonth,
+        wallpaperPrefs.birthdayDay,
+        wallpaperPrefs.demoFestiveEvent,
+        hasSevereAlert
+    ) {
+        HolidayCalendar.resolveActiveEvent(
+            epochMillis = previewNow,
+            zoneId = previewZone,
+            cityCountry = cityCountry,
+            cityLatitude = cityLatitude,
+            cityLongitude = cityLongitude,
+            isNight = displayedScene.timeOfDay == TimeOfDay.NIGHT || displayedScene.forcedNightStyle != null,
+            prefs = wallpaperPrefs,
+            hasSevereAlert = hasSevereAlert
+        )
+    }
     val disasterOverlay = remember(effectiveAlerts, wallpaperPrefs.showDisasterEffects, hasSevereAlert) {
         DisasterOverlay.fromAlerts(
             activeAlerts = effectiveAlerts,
@@ -1147,7 +1229,9 @@ private fun WallpaperLivePreviewCard(
                         engine = engine,
                         particleScale = wallpaperPrefs.particleIntensity.scale,
                         forWallpaper = true,
-                        activeDisaster = disasterOverlay
+                        activeDisaster = disasterOverlay,
+                        activePalette = previewPalette,
+                        activeFestiveEvent = previewFestiveEvent
                     )
                     val mode = wallpaperPrefs.overlayMode
                     val drawInfo = mode == WallpaperOverlayMode.DEFAULT && wallpaperPrefs.showDiscreetInfo && snapshot != null
@@ -1199,11 +1283,75 @@ private fun WallpaperLivePreviewCard(
                 .background(Color.Black.copy(alpha = 0.34f))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
+            val festiveSuffix = previewFestiveEvent?.let { " • ${it.labelFr}" } ?: ""
             Text(
-                text = "Aperçu • $cityName",
+                text = "Aperçu • $cityName$festiveSuffix",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White
             )
         }
+    }
+}
+
+private fun buildPreviewScene(
+    snapshot: WeatherSnapshot?,
+    cityLatitude: Double,
+    cityLongitude: Double,
+    alertsCache: CityAlertsCache?,
+    demoWeatherVariant: WeatherVariant?,
+    demoPhenomena: Set<ScenePhenomenon>,
+    demoMoonPhase: com.example.model.MoonPhase?,
+    demoPrecipitationMmH: Double?,
+    demoForceNight: Boolean,
+    forcedNightStyle: com.example.model.ForcedNightStyle
+): WeatherScene {
+    val now = System.currentTimeMillis()
+    val realAlerts = alertsCache?.activeAlerts(now).orEmpty()
+    val hasWildfire = realAlerts.any {
+        it.phenomenon == com.example.model.AlertPhenomenon.WILDFIRE ||
+            it.phenomenon == com.example.model.AlertPhenomenon.AIR_QUALITY
+    }
+    val tod = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
+    val zone = snapshot?.let {
+        com.example.model.SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
+    } ?: java.time.ZoneId.systemDefault()
+    val moon = com.example.model.MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
+    val raw = when {
+        demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
+            moonInfo = moon,
+            precipitationRateMmH = demoPrecipitationMmH,
+            snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+            isPrecipitationDemo = demoPrecipitationMmH != null
+        )
+        snapshot != null -> {
+            val real = snapshot.currentScene(
+                nowEpochMillis = now,
+                latitude = cityLatitude,
+                longitude = cityLongitude,
+                hasWildfireOrSmokeAlert = hasWildfire,
+                activeAlerts = realAlerts,
+                demoMoonPhase = demoMoonPhase,
+                demoPrecipitationMmH = demoPrecipitationMmH
+            )
+            if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
+        }
+        else -> WeatherScene(
+            kind = SceneKind.CLEAR_DAY,
+            timeOfDay = TimeOfDay.DAY,
+            intensity = 0,
+            windSpeedKmh = 10.0,
+            windDirectionDeg = 0.0,
+            cloudCoverage = 0.2f,
+            phenomena = demoPhenomena,
+            moonInfo = moon,
+            precipitationRateMmH = demoPrecipitationMmH,
+            snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+            isPrecipitationDemo = demoPrecipitationMmH != null
+        )
+    }
+    return if (demoForceNight) {
+        NightHoldResolver.applyForcedNightStyle(raw, forcedNightStyle)
+    } else {
+        raw
     }
 }

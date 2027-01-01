@@ -89,14 +89,17 @@ data class WeatherScene(
     /** Transition chorégraphiée lune ↔ soleil active pendant un fondu de nuit forcée/réveil. */
     val celestialTransition: CelestialTransition? = null,
     /** Relief paysager adapté à la ville (collines, montagnes enneigées, littoral marin). */
-    val reliefType: ReliefType = ReliefType.HILLS
+    val reliefType: ReliefType = ReliefType.HILLS,
+    /** Style visuel appliqué lorsque la nuit est forcée (null = éclairage naturel normal). */
+    val forcedNightStyle: ForcedNightStyle? = null
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
         get() {
             val phenoKey = if (phenomena.isEmpty()) "" else "_" + phenomena.sortedBy { it.name }.joinToString(",") { it.name }
             val moonKey = if (moonInfo?.isDemo == true) "_MD${moonInfo.phase.name}" else ""
-            return "${kind.name}_${timeOfDay.name}_${intensity}_${variant?.name ?: "BASE"}$phenoKey$moonKey"
+            val nightStyleKey = if (forcedNightStyle != null) "_NS${forcedNightStyle.name}" else ""
+            return "${kind.name}_${timeOfDay.name}_${intensity}_${variant?.name ?: "BASE"}$phenoKey$moonKey$nightStyleKey"
         }
 
     /** Libellé français affiché sous la température : variante fine si justifiée, sinon libellé WMO. */

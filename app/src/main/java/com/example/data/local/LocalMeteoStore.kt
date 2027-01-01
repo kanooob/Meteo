@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,10 +16,15 @@ import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.DemoDisasterConfig
+import com.example.model.FestiveCategory
+import com.example.model.FestiveEvent
+import com.example.model.ForcedNightStyle
+import com.example.model.ManualPalettePreset
 import com.example.model.MoonPhase
 import com.example.model.ParticleIntensity
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
+import com.example.model.WallpaperColorSource
 import com.example.model.WallpaperOverlayMode
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherSnapshot
@@ -76,6 +82,17 @@ class LocalMeteoStore(
     private val wpForceNightOnSilentKey = booleanPreferencesKey("wp_force_night_on_silent")
     private val wpForceNightOnBedtimeKey = booleanPreferencesKey("wp_force_night_on_bedtime")
     private val wpOverlayModeKey = stringPreferencesKey("wp_overlay_mode")
+    private val wpColorSourceKey = stringPreferencesKey("wp_color_source")
+    private val wpManualPaletteKey = stringPreferencesKey("wp_manual_palette")
+    private val wpPaletteIntensityKey = floatPreferencesKey("wp_palette_intensity")
+    private val wpApplyPaletteToAppKey = booleanPreferencesKey("wp_apply_palette_to_app")
+    private val wpApplyPaletteToWidgetKey = booleanPreferencesKey("wp_apply_palette_to_widget")
+    private val wpForcedNightStyleKey = stringPreferencesKey("wp_forced_night_style")
+    private val wpFestiveEnabledKey = booleanPreferencesKey("wp_festive_enabled")
+    private val wpFestiveCategoriesKey = stringPreferencesKey("wp_festive_categories")
+    private val wpBirthdayMonthKey = intPreferencesKey("wp_birthday_month")
+    private val wpBirthdayDayKey = intPreferencesKey("wp_birthday_day")
+    private val wpDemoFestiveEventKey = stringPreferencesKey("wp_demo_festive_event")
 
     private val cachePrefix = "weather_cache_"
     private val alertsCachePrefix = "alerts_cache_"
@@ -145,6 +162,28 @@ class LocalMeteoStore(
         val overlayMode = prefs[wpOverlayModeKey]?.let {
             runCatching { WallpaperOverlayMode.valueOf(it) }.getOrNull()
         } ?: WallpaperOverlayMode.DEFAULT
+        val colorSource = prefs[wpColorSourceKey]?.let {
+            runCatching { WallpaperColorSource.valueOf(it) }.getOrNull()
+        } ?: WallpaperColorSource.WEATHER_DEFAULT
+        val manualPalette = prefs[wpManualPaletteKey]?.let {
+            runCatching { ManualPalettePreset.valueOf(it) }.getOrNull()
+        } ?: ManualPalettePreset.OCEAN
+        val forcedNightStyle = prefs[wpForcedNightStyleKey]?.let {
+            runCatching { ForcedNightStyle.valueOf(it) }.getOrNull()
+        } ?: ForcedNightStyle.WEATHER_NIGHT
+        val festiveCatsRaw = prefs[wpFestiveCategoriesKey]
+        val enabledFestiveCats = if (festiveCatsRaw == null) {
+            FestiveCategory.entries.toSet()
+        } else if (festiveCatsRaw.isBlank()) {
+            emptySet()
+        } else {
+            festiveCatsRaw.split(",").mapNotNull { token ->
+                runCatching { FestiveCategory.valueOf(token.trim()) }.getOrNull()
+            }.toSet()
+        }
+        val demoFestive = prefs[wpDemoFestiveEventKey]?.takeIf { it.isNotBlank() }?.let {
+            runCatching { FestiveEvent.valueOf(it) }.getOrNull()
+        }
         val legacyQuiet = prefs[wpForceNightOnDndKey] ?: false
 
         WallpaperPreferences(
@@ -164,7 +203,18 @@ class LocalMeteoStore(
             forceNightOnDnd = legacyQuiet,
             forceNightOnSilent = prefs[wpForceNightOnSilentKey] ?: legacyQuiet,
             forceNightOnBedtime = prefs[wpForceNightOnBedtimeKey] ?: legacyQuiet,
-            overlayMode = overlayMode
+            overlayMode = overlayMode,
+            colorSource = colorSource,
+            manualPalettePreset = manualPalette,
+            paletteIntensity = (prefs[wpPaletteIntensityKey] ?: 0.45f).coerceIn(0f, 1f),
+            applyPaletteToApp = prefs[wpApplyPaletteToAppKey] ?: true,
+            applyPaletteToWidget = prefs[wpApplyPaletteToWidgetKey] ?: true,
+            forcedNightStyle = forcedNightStyle,
+            festiveEnabled = prefs[wpFestiveEnabledKey] ?: true,
+            enabledFestiveCategories = enabledFestiveCats,
+            birthdayMonth = prefs[wpBirthdayMonthKey]?.takeIf { it in 1..12 },
+            birthdayDay = prefs[wpBirthdayDayKey]?.takeIf { it in 1..31 },
+            demoFestiveEvent = demoFestive
         )
     }
 
@@ -239,6 +289,27 @@ class LocalMeteoStore(
             prefs[wpForceNightOnSilentKey] = preferences.forceNightOnSilent
             prefs[wpForceNightOnBedtimeKey] = preferences.forceNightOnBedtime
             prefs[wpOverlayModeKey] = preferences.overlayMode.name
+            prefs[wpColorSourceKey] = preferences.colorSource.name
+            prefs[wpManualPaletteKey] = preferences.manualPalettePreset.name
+            prefs[wpPaletteIntensityKey] = preferences.paletteIntensity.coerceIn(0f, 1f)
+            prefs[wpApplyPaletteToAppKey] = preferences.applyPaletteToApp
+            prefs[wpApplyPaletteToWidgetKey] = preferences.applyPaletteToWidget
+            prefs[wpForcedNightStyleKey] = preferences.forcedNightStyle.name
+            prefs[wpFestiveEnabledKey] = preferences.festiveEnabled
+            prefs[wpFestiveCategoriesKey] = preferences.enabledFestiveCategories.joinToString(",") { it.name }
+            if (preferences.birthdayMonth != null && preferences.birthdayDay != null) {
+                prefs[wpBirthdayMonthKey] = preferences.birthdayMonth.coerceIn(1, 12)
+                prefs[wpBirthdayDayKey] = preferences.birthdayDay.coerceIn(1, 31)
+            } else {
+                prefs.remove(wpBirthdayMonthKey)
+                prefs.remove(wpBirthdayDayKey)
+            }
+            val demoFestive = preferences.demoFestiveEvent
+            if (demoFestive == null) {
+                prefs.remove(wpDemoFestiveEventKey)
+            } else {
+                prefs[wpDemoFestiveEventKey] = demoFestive.name
+            }
         }
     }
 

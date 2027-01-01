@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.model.ForcedNightStyle
 import com.example.model.NightHoldResolver
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
@@ -195,5 +196,71 @@ class NightHoldResolverTest {
         assertTrue(start.moonElevation > end.moonElevation)
         assertTrue(start.sunElevation < end.sunElevation)
         assertTrue("L'aube doit culminer au milieu de la transition", mid.twilightGlow > start.twilightGlow && mid.twilightGlow > end.twilightGlow)
+    }
+
+    @Test
+    fun forcedNightStylesPreserveRealWeatherExceptClearStarryMoon() {
+        val weatherScenes = listOf(
+            SceneKind.RAIN,
+            SceneKind.SNOW,
+            SceneKind.THUNDERSTORM,
+            SceneKind.FOG
+        ).map { kind ->
+            WeatherScene(
+                kind = kind,
+                timeOfDay = TimeOfDay.DAY,
+                intensity = 2,
+                windSpeedKmh = 34.0,
+                windDirectionDeg = 215.0,
+                cloudCoverage = 0.85f
+            )
+        }
+
+        val weatherPreservingStyles = listOf(
+            ForcedNightStyle.WEATHER_NIGHT,
+            ForcedNightStyle.DEEP_DARK,
+            ForcedNightStyle.SOFT_DEEP_BLUE
+        )
+
+        for (style in weatherPreservingStyles) {
+            for (scene in weatherScenes) {
+                val result = NightHoldResolver.applyForcedNightStyle(scene, style)
+                assertEquals("Le style $style doit conserver ${scene.kind}", scene.kind, result.kind)
+                assertEquals(TimeOfDay.NIGHT, result.timeOfDay)
+                assertEquals(scene.windSpeedKmh, result.windSpeedKmh, 0.001)
+                assertEquals(scene.cloudCoverage, result.cloudCoverage, 0.001f)
+                assertEquals(style, result.forcedNightStyle)
+            }
+        }
+
+        for (scene in weatherScenes) {
+            val clearResult = NightHoldResolver.applyForcedNightStyle(
+                scene,
+                ForcedNightStyle.CLEAR_STARRY_MOON
+            )
+            assertEquals(SceneKind.CLEAR_NIGHT, clearResult.kind)
+            assertEquals(TimeOfDay.NIGHT, clearResult.timeOfDay)
+            assertTrue(
+                "CLEAR_STARRY_MOON doit dégager les nuages",
+                clearResult.cloudCoverage <= 0.18f
+            )
+            assertEquals(ForcedNightStyle.CLEAR_STARRY_MOON, clearResult.forcedNightStyle)
+        }
+    }
+
+    @Test
+    fun resolvePropagatesSelectedForcedNightStyle() {
+        val prefs = WallpaperPreferences(
+            holdNightUntilWake = true,
+            wakeHourWeekday = 8,
+            wakeMinuteWeekday = 0,
+            forcedNightStyle = ForcedNightStyle.DEEP_DARK
+        )
+        val now = ZonedDateTime.of(2025, 6, 10, 6, 30, 0, 0, zone)
+        val res = NightHoldResolver.resolve(rainyDay, prefs, now, hasSevereAlert = false)
+        assertTrue(res.isHeldInNight)
+        assertEquals(SceneKind.RAIN, res.nightScene?.kind)
+        assertEquals(TimeOfDay.NIGHT, res.nightScene?.timeOfDay)
+        assertEquals(ForcedNightStyle.DEEP_DARK, res.nightScene?.forcedNightStyle)
     }
 }

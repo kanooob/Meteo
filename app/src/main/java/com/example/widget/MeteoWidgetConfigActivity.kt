@@ -28,6 +28,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,11 +86,13 @@ class MeteoWidgetConfigActivity : ComponentActivity() {
         val client = OpenMeteoClient()
         val store = LocalMeteoStore(applicationContext, client.moshi)
         val initialOverride = MeteoWidgetPrefs.getCityIdOverride(applicationContext, appWidgetId)
+        val initialPaletteEnabled = MeteoWidgetPrefs.isPaletteEnabled(applicationContext, appWidgetId)
 
         setContent {
             MeteoTheme {
                 val cities by store.citiesFlow.collectAsStateWithLifecycle(initialValue = listOf(City.DEFAULT_PAU))
                 var selectedCityId by remember { mutableStateOf(initialOverride) }
+                var paletteEnabled by remember { mutableStateOf(initialPaletteEnabled) }
                 val scope = rememberCoroutineScope()
 
                 Column(
@@ -162,6 +166,40 @@ class MeteoWidgetConfigActivity : ComponentActivity() {
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Suivre la palette du fond d'écran",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Material You, palette de la scène ou manuelle",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextTertiaryWhite
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Switch(
+                            checked = paletteEnabled,
+                            onCheckedChange = { paletteEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MeteoPrimary
+                            ),
+                            modifier = Modifier.testTag("widget_palette_toggle")
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(24.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -170,6 +208,7 @@ class MeteoWidgetConfigActivity : ComponentActivity() {
                         Button(
                             onClick = {
                                 MeteoWidgetPrefs.setCityIdOverride(applicationContext, appWidgetId, selectedCityId)
+                                MeteoWidgetPrefs.setPaletteEnabled(applicationContext, appWidgetId, paletteEnabled)
                                 scope.launch {
                                     MeteoWidgetUpdater.updateSingle(applicationContext, appWidgetId)
                                     setResult(RESULT_OK, resultIntent)

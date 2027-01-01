@@ -44,15 +44,39 @@ data class WallpaperPreferences(
     /** Force la scène de nuit lorsque le mode Sommeil / Bien-être numérique est détecté. */
     val forceNightOnBedtime: Boolean = false,
     // LOT 5 : Fond d'écran sans interface (par défaut : comportement actuel inchangé)
-    val overlayMode: WallpaperOverlayMode = WallpaperOverlayMode.DEFAULT
+    val overlayMode: WallpaperOverlayMode = WallpaperOverlayMode.DEFAULT,
+    // v0.13.0 : Couleurs Material You / Palette depuis la scène
+    val colorSource: WallpaperColorSource = WallpaperColorSource.WEATHER_DEFAULT,
+    val manualPalettePreset: ManualPalettePreset = ManualPalettePreset.OCEAN,
+    val paletteIntensity: Float = 0.45f,
+    val applyPaletteToApp: Boolean = true,
+    val applyPaletteToWidget: Boolean = true,
+    // v0.13.0 : Style visuel de la nuit forcée (défaut : météo réelle rendue de nuit)
+    val forcedNightStyle: ForcedNightStyle = ForcedNightStyle.WEATHER_NIGHT,
+    // v0.13.0 : Animations de fêtes et d'événements astronomiques (100 % locales)
+    val festiveEnabled: Boolean = true,
+    val enabledFestiveCategories: Set<FestiveCategory> = FestiveCategory.entries.toSet(),
+    val birthdayMonth: Int? = null,
+    val birthdayDay: Int? = null,
+    val demoFestiveEvent: FestiveEvent? = null
 ) {
     val anyQuietNightTriggerEnabled: Boolean
         get() = forceNightOnDnd || forceNightOnSilent || forceNightOnBedtime
+
+    val hasBirthday: Boolean
+        get() = birthdayMonth != null && birthdayDay != null &&
+            birthdayMonth in 1..12 && birthdayDay in 1..31
 
     fun wakeMinutesFor(isWeekend: Boolean): Int {
         val h = if (isWeekend && wakeDifferentWeekend) wakeHourWeekend else wakeHourWeekday
         val m = if (isWeekend && wakeDifferentWeekend) wakeMinuteWeekend else wakeMinuteWeekday
         return h.coerceIn(0, 23) * 60 + m.coerceIn(0, 59)
+    }
+
+    fun formatBirthday(): String? {
+        val m = birthdayMonth ?: return null
+        val d = birthdayDay ?: return null
+        return "%02d/%02d".format(d.coerceIn(1, 31), m.coerceIn(1, 12))
     }
 
     companion object {

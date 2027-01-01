@@ -359,6 +359,12 @@ fun SettingsSheet(
                     color = Color.White
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Inclut : couleurs Material You / scène, style de nuit forcée (4 aperçus), animations de fêtes et mode démo.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiaryWhite
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))

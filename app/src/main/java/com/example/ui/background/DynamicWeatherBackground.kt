@@ -21,6 +21,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.model.DisasterOverlay
+import com.example.model.FestiveEvent
+import com.example.model.ResolvedScenePalette
 import com.example.model.SceneWindResolver
 import com.example.model.WeatherScene
 import com.example.model.WindTarget
@@ -38,6 +40,8 @@ fun DynamicWeatherBackground(
     windAlertFloor: WindTarget? = null,
     blendPreviousScene: WeatherScene? = null,
     blendProgress: Float? = null,
+    activePalette: ResolvedScenePalette? = null,
+    activeFestiveEvent: FestiveEvent? = null,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -177,7 +181,9 @@ fun DynamicWeatherBackground(
                     forWallpaper = false,
                     activeDisaster = activeDisaster,
                     previousDisaster = previousDisaster,
-                    disasterTransitionProgress = disasterTransitionProgress.value
+                    disasterTransitionProgress = disasterTransitionProgress.value,
+                    activePalette = activePalette,
+                    activeFestiveEvent = activeFestiveEvent
                 )
             }
         }

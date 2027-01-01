@@ -13,11 +13,14 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.model.ForcedNightStyle
 import com.example.model.MoonInfo
 import com.example.model.PrecipitationScale
 import com.example.model.ReliefType
+import com.example.model.ResolvedScenePalette
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
+import com.example.model.WallpaperPaletteResolver
 import com.example.model.WeatherScene
 import com.example.model.WeatherVariant
 import com.example.ui.background.NativeSceneRenderer.Companion.applyAlpha
@@ -141,7 +144,49 @@ data class CelestialLight(
  */
 object SceneLightingResolver {
 
-    fun resolve(scene: WeatherScene): CelestialLight {
+    fun resolve(scene: WeatherScene, activePalette: ResolvedScenePalette? = null): CelestialLight {
+        val raw = resolveRaw(scene)
+        val styled = when (scene.forcedNightStyle) {
+            ForcedNightStyle.DEEP_DARK -> raw.copy(
+                glowColor = WallpaperPaletteResolver.scaleBrightness(raw.glowColor, 0.56f),
+                cloudLitColor = WallpaperPaletteResolver.scaleBrightness(raw.cloudLitColor, 0.36f),
+                cloudShadowColor = WallpaperPaletteResolver.scaleBrightness(raw.cloudShadowColor, 0.28f),
+                ridgeFarColor = WallpaperPaletteResolver.scaleBrightness(raw.ridgeFarColor, 0.34f),
+                ridgeMidColor = WallpaperPaletteResolver.scaleBrightness(raw.ridgeMidColor, 0.28f),
+                ridgeNearColor = WallpaperPaletteResolver.scaleBrightness(raw.ridgeNearColor, 0.22f),
+                groundReflectionColor = WallpaperPaletteResolver.scaleBrightness(raw.groundReflectionColor, 0.42f),
+                horizonHazeColor = WallpaperPaletteResolver.scaleBrightness(raw.horizonHazeColor, 0.32f),
+                moonIllumination = raw.moonIllumination * 0.65f
+            )
+            ForcedNightStyle.SOFT_DEEP_BLUE -> raw.copy(
+                glowColor = blendColorsStatic(raw.glowColor, 0xFF7EA2E0.toInt(), 0.28f),
+                cloudLitColor = blendColorsStatic(raw.cloudLitColor, 0xFF3E5E96.toInt(), 0.38f),
+                cloudShadowColor = blendColorsStatic(raw.cloudShadowColor, 0xFF142447.toInt(), 0.42f),
+                ridgeFarColor = blendColorsStatic(raw.ridgeFarColor, 0xFF1D335E.toInt(), 0.42f),
+                ridgeMidColor = blendColorsStatic(raw.ridgeMidColor, 0xFF132242.toInt(), 0.44f),
+                ridgeNearColor = blendColorsStatic(raw.ridgeNearColor, 0xFF0B162D.toInt(), 0.46f),
+                groundReflectionColor = blendColorsStatic(raw.groundReflectionColor, 0xFF6B93D6.toInt(), 0.35f),
+                horizonHazeColor = blendColorsStatic(raw.horizonHazeColor, 0xFF213A69.toInt(), 0.42f)
+            )
+            else -> raw
+        }
+        val palette = activePalette ?: return styled
+        if (!palette.shouldTintScene) return styled
+        val isNight = styled.isNight || scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null
+        val isSnow = scene.kind == SceneKind.SNOW
+        return styled.copy(
+            glowColor = WallpaperPaletteResolver.tintCloudColor(styled.glowColor, palette, isNight, isSnow),
+            cloudLitColor = WallpaperPaletteResolver.tintCloudColor(styled.cloudLitColor, palette, isNight, isSnow),
+            cloudShadowColor = WallpaperPaletteResolver.tintCloudColor(styled.cloudShadowColor, palette, isNight, isSnow),
+            ridgeFarColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeFarColor, palette, isNight),
+            ridgeMidColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeMidColor, palette, isNight),
+            ridgeNearColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeNearColor, palette, isNight),
+            groundReflectionColor = WallpaperPaletteResolver.tintCloudColor(styled.groundReflectionColor, palette, isNight, isSnow),
+            horizonHazeColor = WallpaperPaletteResolver.tintRidgeColor(styled.horizonHazeColor, palette, isNight)
+        )
+    }
+
+    private fun resolveRaw(scene: WeatherScene): CelestialLight {
         val v = scene.variant
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
         val isDawn = scene.timeOfDay == TimeOfDay.DAWN

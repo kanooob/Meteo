@@ -12,10 +12,15 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.example.model.AlertPhenomenon
+import com.example.model.AlertSeverity
 import com.example.model.DisasterOverlay
+import com.example.model.FestiveEvent
+import com.example.model.ForcedNightStyle
 import com.example.model.PrecipitationScale
+import com.example.model.ResolvedScenePalette
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
+import com.example.model.WallpaperPaletteResolver
 import com.example.model.WeatherScene
 import com.example.model.WeatherVariant
 import kotlin.math.PI
@@ -32,41 +37,69 @@ object WeatherScenePalette {
 
     private val variantHelper = WeatherVariantRenderer()
 
-    fun skyColors(scene: WeatherScene): IntArray {
+    fun skyColors(scene: WeatherScene, activePalette: ResolvedScenePalette? = null): IntArray {
         val base = rawSkyColors(scene)
-        val transition = scene.celestialTransition ?: return base
-        val p = transition.progress.coerceIn(0f, 1f)
-        val nightSky = modulateNightSky(
-            intArrayOf(
-                0xFF040714.toInt(),
-                0xFF09132E.toInt(),
-                0xFF11214A.toInt(),
-                0xFF1B3063.toInt(),
-                0xFF283E76.toInt()
-            ),
-            (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
-        )
-        val twilightSky = if (transition.isRisingToDay) {
-            intArrayOf(
-                0xFF1A1F4A.toInt(),
-                0xFF4F386D.toInt(),
-                0xFFAD5D7E.toInt(),
-                0xFFEA9371.toInt(),
-                0xFFFFCFA0.toInt()
-            )
+        val styled = applyForcedNightStyleToSky(base, scene)
+        val transition = scene.celestialTransition
+        val afterTransition = if (transition == null) {
+            styled
         } else {
-            intArrayOf(
-                0xFF121536.toInt(),
-                0xFF442A5E.toInt(),
-                0xFF9C4468.toInt(),
-                0xFFE0734C.toInt(),
-                0xFFF7B26B.toInt()
+            val p = transition.progress.coerceIn(0f, 1f)
+            // Conserve la vraie météo nocturne (pluie, neige, brouillard, orage, nuages) pendant la transition.
+            val realNightScene = scene.copy(
+                kind = when (scene.kind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                    else -> scene.kind
+                },
+                timeOfDay = TimeOfDay.NIGHT,
+                celestialTransition = null
             )
+            val nightSky = applyForcedNightStyleToSky(rawSkyColors(realNightScene), realNightScene)
+            val twilightSky = if (transition.isRisingToDay) {
+                intArrayOf(
+                    0xFF1A1F4A.toInt(),
+                    0xFF4F386D.toInt(),
+                    0xFFAD5D7E.toInt(),
+                    0xFFEA9371.toInt(),
+                    0xFFFFCFA0.toInt()
+                )
+            } else {
+                intArrayOf(
+                    0xFF121536.toInt(),
+                    0xFF442A5E.toInt(),
+                    0xFF9C4468.toInt(),
+                    0xFFE0734C.toInt(),
+                    0xFFF7B26B.toInt()
+                )
+            }
+            if (p < 0.5f) {
+                blendPalettes(nightSky, twilightSky, p * 2f)
+            } else {
+                blendPalettes(twilightSky, base, (p - 0.5f) * 2f)
+            }
         }
-        return if (p < 0.5f) {
-            blendPalettes(nightSky, twilightSky, p * 2f)
-        } else {
-            blendPalettes(twilightSky, base, (p - 0.5f) * 2f)
+        if (activePalette == null || !activePalette.shouldTintScene) return afterTransition
+        val isNight = scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null
+        return IntArray(afterTransition.size) { i ->
+            val pos = if (afterTransition.size <= 1) 0f else i.toFloat() / (afterTransition.size - 1f)
+            WallpaperPaletteResolver.tintSkyColor(afterTransition[i], activePalette, isNight, pos)
+        }
+    }
+
+    private fun applyForcedNightStyleToSky(colors: IntArray, scene: WeatherScene): IntArray {
+        return when (scene.forcedNightStyle) {
+            ForcedNightStyle.DEEP_DARK -> IntArray(colors.size) { i ->
+                WallpaperPaletteResolver.scaleBrightness(colors[i], 0.36f)
+            }
+            ForcedNightStyle.SOFT_DEEP_BLUE -> IntArray(colors.size) { i ->
+                val target = when {
+                    i <= 1 -> 0xFF0A1633.toInt()
+                    i <= 3 -> 0xFF172D5C.toInt()
+                    else -> 0xFF24417A.toInt()
+                }
+                WallpaperPaletteResolver.blendRgb(colors[i], target, 0.52f)
+            }
+            else -> colors
         }
     }
 
@@ -285,6 +318,7 @@ class NativeSceneRenderer {
     private val disasterRenderer = DisasterSceneRenderer(atmosphericTextures)
     private val variantRenderer = WeatherVariantRenderer(atmosphericTextures)
     private val atmosphericDrawer = AtmosphericSceneDrawer(atmosphericTextures)
+    private val festiveRenderer = FestiveOverlayRenderer()
     private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     // Positions harmonisées des 5 arrêts de ciel
@@ -313,7 +347,9 @@ class NativeSceneRenderer {
         forWallpaper: Boolean = false,
         activeDisaster: DisasterOverlay? = null,
         previousDisaster: DisasterOverlay? = null,
-        disasterTransitionProgress: Float = 1f
+        disasterTransitionProgress: Float = 1f,
+        activePalette: ResolvedScenePalette? = null,
+        activeFestiveEvent: FestiveEvent? = null
     ) {
         if (width <= 0f || height <= 0f) return
 
@@ -324,7 +360,8 @@ class NativeSceneRenderer {
         // 1. Repeint systématiquement 100 % du buffer en opaque AVANT tout dessin
         // (supprime toute trace résiduelle des buffers double/triple du Live Wallpaper).
         val baseSkyColor = (WeatherScenePalette.skyColors(
-            if (previousScene != null && clampedProgress < 1f) previousScene else activeScene
+            if (previousScene != null && clampedProgress < 1f) previousScene else activeScene,
+            activePalette
         ).firstOrNull() ?: 0xFF101C3B.toInt()) or 0xFF000000.toInt()
         if (forWallpaper) {
             canvas.drawColor(baseSkyColor, PorterDuff.Mode.SRC)
@@ -373,7 +410,8 @@ class NativeSceneRenderer {
                     engine = engine,
                     alpha = 1f,
                     particleScale = clampedScale,
-                    forWallpaper = forWallpaper
+                    forWallpaper = forWallpaper,
+                    activePalette = activePalette
                 )
                 if (clampedProgress > 0.005f) {
                     val layerAlpha = (clampedProgress * 255f).toInt().coerceIn(0, 255)
@@ -386,7 +424,8 @@ class NativeSceneRenderer {
                             engine = engine,
                             alpha = 1f,
                             particleScale = clampedScale,
-                            forWallpaper = forWallpaper
+                            forWallpaper = forWallpaper,
+                            activePalette = activePalette
                         )
                     } else {
                         val layerSave = canvas.saveLayerAlpha(0f, 0f, width, height, layerAlpha)
@@ -399,7 +438,8 @@ class NativeSceneRenderer {
                                 engine = engine,
                                 alpha = 1f,
                                 particleScale = clampedScale,
-                                forWallpaper = forWallpaper
+                                forWallpaper = forWallpaper,
+                                activePalette = activePalette
                             )
                         } finally {
                             canvas.restoreToCount(layerSave)
@@ -415,7 +455,8 @@ class NativeSceneRenderer {
                     engine = engine,
                     alpha = 1f,
                     particleScale = clampedScale,
-                    forWallpaper = forWallpaper
+                    forWallpaper = forWallpaper,
+                    activePalette = activePalette
                 )
             }
 
@@ -451,6 +492,22 @@ class NativeSceneRenderer {
             }
             fillPaint.resetFill()
             strokePaint.resetStroke()
+        }
+
+        // 4b. Animation discrète de fête / événement (automatiquement coupée en cas d'alerte grave)
+        val hasSevereDisaster = activeDisaster?.severity == AlertSeverity.RED ||
+            activeDisaster?.severity == AlertSeverity.VIOLET
+        if (activeFestiveEvent != null && !hasSevereDisaster) {
+            festiveRenderer.drawOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                event = activeFestiveEvent,
+                scene = activeScene,
+                engine = engine,
+                forWallpaper = forWallpaper,
+                alpha = 1f
+            )
         }
 
         // 5. Voile de lisibilité adaptatif (plus soutenu sur ciels très clairs : plein soleil, neige, sable, brouillard)
@@ -647,12 +704,13 @@ class NativeSceneRenderer {
         engine: ParticleEngine,
         alpha: Float,
         particleScale: Float,
-        forWallpaper: Boolean
+        forWallpaper: Boolean,
+        activePalette: ResolvedScenePalette? = null
     ) {
         if (alpha <= 0.005f) return
 
         // Fond dégradé céleste 100 % opaque (fillPaint.resetFill() garantit alpha = 255 avant shader)
-        val baseColors = WeatherScenePalette.skyColors(scene)
+        val baseColors = WeatherScenePalette.skyColors(scene, activePalette)
         val opaqueSkyColors = IntArray(baseColors.size) { idx ->
             (baseColors[idx] or 0xFF000000.toInt()).let { col ->
                 if (alpha >= 0.999f) col else applyAlpha(col, alpha)
@@ -670,7 +728,7 @@ class NativeSceneRenderer {
 
         val time = engine.elapsedSeconds
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT
-        val light = SceneLightingResolver.resolve(scene)
+        val light = SceneLightingResolver.resolve(scene, activePalette)
         // En mode fond d'écran, adoucit légèrement les éléments pour préserver la lisibilité des icônes
         val wallpaperTone = if (forWallpaper) 0.80f else 1.0f
 

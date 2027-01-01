@@ -137,14 +137,10 @@ object NightHoldResolver {
             isForcedQuietMode = trigger == NightHoldTrigger.QUIET_MODE || trigger == NightHoldTrigger.BOTH
         )
 
-        val nightKind = when (realScene.kind) {
-            SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
-            else -> realScene.kind
-        }
-        val nightScene = realScene.copy(
-            kind = nightKind,
-            timeOfDay = TimeOfDay.NIGHT,
-            celestialTransition = transition
+        val nightScene = applyForcedNightStyle(
+            realScene = realScene,
+            style = prefs.forcedNightStyle,
+            transition = transition
         )
 
         return NightHoldResult(
@@ -155,6 +151,43 @@ object NightHoldResolver {
             isTransitioning = isTransitioning,
             celestialTransition = transition
         )
+    }
+
+    /**
+     * Transforme la scène météo courante en scène nocturne selon le [style] choisi :
+     * - [ForcedNightStyle.WEATHER_NIGHT] (défaut), [ForcedNightStyle.DEEP_DARK] et
+     *   [ForcedNightStyle.SOFT_DEEP_BLUE] conservent TOUJOURS la vraie météo (pluie, neige,
+     *   brouillard, orage, grêle, nuages, vent, lune réelle). Seule la lumière change.
+     * - [ForcedNightStyle.CLEAR_STARRY_MOON] affiche une nuit claire étoilée avec lune réelle.
+     */
+    fun applyForcedNightStyle(
+        realScene: WeatherScene,
+        style: ForcedNightStyle,
+        transition: CelestialTransition? = null
+    ): WeatherScene {
+        return when (style) {
+            ForcedNightStyle.CLEAR_STARRY_MOON -> realScene.copy(
+                kind = SceneKind.CLEAR_NIGHT,
+                timeOfDay = TimeOfDay.NIGHT,
+                cloudCoverage = realScene.cloudCoverage.coerceAtMost(0.18f),
+                celestialTransition = transition,
+                forcedNightStyle = style
+            )
+            ForcedNightStyle.WEATHER_NIGHT,
+            ForcedNightStyle.DEEP_DARK,
+            ForcedNightStyle.SOFT_DEEP_BLUE -> {
+                val nightKind = when (realScene.kind) {
+                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
+                    else -> realScene.kind
+                }
+                realScene.copy(
+                    kind = nightKind,
+                    timeOfDay = TimeOfDay.NIGHT,
+                    celestialTransition = transition,
+                    forcedNightStyle = style
+                )
+            }
+        }
     }
 
     fun resolve(

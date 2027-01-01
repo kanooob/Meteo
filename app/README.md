@@ -1,10 +1,28 @@
 # Météo
 
-**Version actuelle : `0.11.0`** (`versionCode = 12`, versioning [SemVer / SimVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.13.0`** (`versionCode = 14`, versioning [SemVer / SimVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
-## Nouveautés de la version `0.11.0`
+## Résumé des changements (v0.13.0)
+
+1. **Couleurs Material You & palette depuis la scène** (`WallpaperPalette`, `SystemPaletteExtractor`, `GlassCard`, `MeteoWallpaperService`, `MeteoWidgetRenderer`)
+   - Nouveau choix de source de couleurs pour le fond d'écran animé : **Couleurs météo par défaut**, **Palette depuis la scène** (extraction de la teinte dominante de la scène réelle, transmise à Android via `WallpaperColors` API 27+/31+ et réutilisée dans l'app/widgets), **Material You système** (Android 12+ avec repli propre) ou **Palette manuelle** (6 thèmes : Océan, Forêt, Ambre, Lavande, Ardoise, Corail).
+   - Curseur d'intensité réglable (touche légère à recoloration franche), aperçu en direct, application immédiate, retour aux couleurs météo en un tap, et activation optionnelle sur l'application et par widget.
+   - Vérité météo préservée : les alertes rouges/violettes restent vives, la neige reste blanche et la nuit reste sombre.
+2. **Animations de fêtes et d'événements locales** (`HolidayCalendar`, `FestiveOverlayRenderer`)
+   - Animations légères, économes en batterie et à particules bornées dessinées **par-dessus** la scène météo réelle : feux d'artifice (Nouvel An et fête nationale selon le pays de la ville, ex. 14 juillet en France), neige scintillante et guirlandes (Noël), citrouilles et chauves-souris (Halloween), cœurs (Saint-Valentin), œufs et lapin (Pâques, calcul astronomique local), confettis (anniversaire optionnel renseigné localement), pluies de météores renforcées de nuit (Quadrantides, Lyrides, Perséides, Géminides) et éclipses solaires/lunaires calculées localement selon la visibilité depuis la ville (2024–2030).
+   - Aucun appel réseau, aucune fête ni éclipse inventée ; interrupteur global, choix par catégorie, coupure automatique pendant les alertes graves (**Rouge** / **Violette**), et **mode démo** pour forcer chaque animation immédiatement.
+3. **Nuit forcée fidèle à la météo & 4 styles au choix** (`ForcedNightStyle`, `NightHoldResolver`, `AtmosphericSceneDrawer`, `NativeSceneRenderer`)
+   - Quand la nuit est forcée (heure de lever, Ne pas déranger, silencieux, sommeil ou démo), la météo courante (pluie, vent, neige, orage, brouillard, nuages, lune réelle) reste affichée de nuit par défaut — jamais remplacée par un ciel clair générique.
+   - 4 styles sélectionnables avec aperçus visuels 2×2 en direct dans les réglages : **Météo actuelle de nuit** (défaut), **Nuit claire étoilée avec lune réelle**, **Nuit profonde** (très sombre, économe OLED) et **Nuit douce bleu profond**.
+
+### Comment tester en démo (v0.13.0)
+- **Couleurs Material You / scène** : ouvrir **Réglages → Personnaliser le fond d'écran → Couleurs du fond d'écran**, alterner **Palette depuis la scène**, **Material You** et **Manuelle** (Océan, Ambre, etc.), ajuster le curseur d'intensité en observant l'aperçu en direct, puis taper sur le bouton de retour aux couleurs météo. Tester aussi la case dédiée dans la configuration d'un widget.
+- **Animations de fêtes** : dans **Réglages → Personnaliser le fond d'écran → Animations de fêtes**, activer les animations, choisir les catégories (et éventuellement un anniversaire local), puis utiliser les pastilles du **Mode démo** (Feux d'artifice, Noël, Halloween, Saint-Valentin, Pâques, Anniversaire, Perséides, Éclipses…) pour prévisualiser immédiatement par-dessus la météo. Activer une alerte démo **Rouge** pour confirmer qu'elles se coupent automatiquement.
+- **Styles de nuit forcée** : dans **Réglages → Personnaliser le fond d'écran → Style de nuit forcée**, comparer les 4 aperçus 2×2, combiner avec une variante pluie/neige et l'option **Forcer la nuit (Démo)** pour vérifier que la météo réelle reste visible sous **Météo actuelle de nuit**, **Nuit profonde** et **Nuit douce bleu profond**.
+
+## Nouveautés conservées de la version `0.11.0`
 
 1. **Collines et horizon plus présents** (`AtmosphericSceneDrawer`, `WeatherVariantRenderer`, `DisasterSceneRenderer`)
    - Horizon remonté (`FAR_RIDGE_Y = 0.705`, `MID_RIDGE_Y = 0.772`, `NEAR_RIDGE_Y = 0.842`) avec silhouette de ville et reliefs rehaussés proportionnellement dans l'app et dans le fond d'écran, sur toutes les variantes météo et catastrophes.
@@ -71,8 +89,10 @@ Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`m
 ./gradlew :app:testDebugUnitTest
 ```
 Couvre notamment :
+- `WallpaperPaletteTest` (extraction dominante, protection neige blanche et obscurité nocturne, alerte rouge, teinte manuelle / Material You et drapeau nuit profonde),
+- `HolidayCalendarTest` (Pâques 2024–2028, fête nationale par pays, pluies de météores nocturnes, anniversaire local, visibilité régionale des éclipses et désactivation sur alerte grave),
 - `PrecipitationScaleTest` (échelle `0,05` à `20 mm/h`, neige `cm/h`, grêle, grésil et repli exact `null` sur `30 / 46 / 70 / 104`),
-- `NightHoldResolverTest` (semaine/week-end, mode Sommeil / NpD, fondu d'entrée/sortie, transition céleste de 10 min, contournement alertes graves),
+- `NightHoldResolverTest` (semaine/week-end, mode Sommeil / NpD, 4 styles de nuit forcée, fondu d'entrée/sortie, transition céleste de 10 min, contournement alertes graves),
 - `AlertsTest` (13 phénomènes dont **Avalanche**, conservation et tri de plusieurs alertes actives),
 - `NativeSceneRendererTest` (opacité et rendu de toutes les variantes, avalanche, neige, brouillard, nuit claire, vent faible/fort, transition d'aube `0 → 1`, bruine vs déluge et pastilles multi-alertes),
 - `MoonCalculatorTest`, `LandscapeAnimatorTest`, `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest`, `WindSyncTest`, `OpenMeteoParsingTest`.
@@ -97,7 +117,9 @@ Couvre notamment :
 
 ## Versioning (SemVer / SimVer — auto-évaluation)
 
-- **`0.11.0`** (`MINOR`, `versionCode = 12`) *(actuelle)* : ajout rétrocompatible des 5 chantiers (collines relevées, suppression des lignes blanches crêtes/ciel, scène avalanche + badges multi-alertes, nuit forcée Sommeil/NpD + transition céleste de 10 min, précipitations proportionnelles au taux réel `mm/h` / `cm/h` avec contrôles démo).
+- **`0.13.0`** (`MINOR`, `versionCode = 14`) *(actuelle)* : ajout rétrocompatible des couleurs Material You / palette dynamique depuis la scène (`WallpaperColors`, app et widgets), des animations locales de fêtes et d'événements astronomiques (avec mode démo et coupure sur alerte grave), et des 4 styles de nuit forcée préservant la météo courante.
+- **`0.12.0`** (`MINOR`, `versionCode = 13`) : version intermédiaire précédente du socle live wallpaper, collines, lune réelle et nuit forcée.
+- **`0.11.0`** (`MINOR`, `versionCode = 12`) : ajout rétrocompatible des 5 chantiers (collines relevées, suppression des lignes blanches crêtes/ciel, scène avalanche + badges multi-alertes, nuit forcée Sommeil/NpD + transition céleste de 10 min, précipitations proportionnelles au taux réel `mm/h` / `cm/h` avec contrôles démo).
 - **`0.10.0`** (`MINOR`, `versionCode = 11`) : ajout rétrocompatible des 8 lots (phases de lune réelles, bords de nuages/particules, interactions paysage, nuit jusqu'au lever, fond sans interface, widgets 3 tailles, tuiles/cartes cliquables avec graphiques, polissage contraste & transparence des sources injoignables).
 - **`0.9.1` → `0.7.0`** : versions précédentes (moteur vent unifié, 82 variantes automatiques, rendu opaque, alertes multi-sources, Live Wallpaper, socle météo).
 

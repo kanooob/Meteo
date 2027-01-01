@@ -15,11 +15,16 @@ import com.example.R
 import com.example.data.local.LocalMeteoStore
 import com.example.data.remote.OpenMeteoClient
 import com.example.model.AlertPhenomenon
+import com.example.model.AlertSeverity
 import com.example.model.AlertUtils
 import com.example.model.City
 import com.example.model.DemoAlertFactory
 import com.example.model.DisasterOverlay
+import com.example.model.FestiveEvent
+import com.example.model.HolidayCalendar
 import com.example.model.MoonCalculator
+import com.example.model.NightHoldResolver
+import com.example.model.ResolvedScenePalette
 import com.example.model.SceneKind
 import com.example.model.SunCalculator
 import com.example.model.TimeOfDay
@@ -27,6 +32,7 @@ import com.example.model.WeatherFormatter
 import com.example.model.WeatherScene
 import com.example.ui.background.NativeSceneRenderer
 import com.example.ui.background.ParticleEngine
+import com.example.wallpaper.SystemPaletteExtractor
 import kotlinx.coroutines.flow.first
 import java.time.ZoneId
 
@@ -115,20 +121,38 @@ object MeteoWidgetRenderer {
             )
         }
         val scene = if (appPrefs.demoForceNight) {
-            baseScene.copy(
-                kind = when (baseScene.kind) {
-                    SceneKind.CLEAR_DAY, SceneKind.CLEAR_DAWN_DUSK -> SceneKind.CLEAR_NIGHT
-                    else -> baseScene.kind
-                },
-                timeOfDay = TimeOfDay.NIGHT
-            )
+            NightHoldResolver.applyForcedNightStyle(baseScene, wpPrefs.forcedNightStyle)
         } else {
             baseScene
         }
+        val hasSevereAlert = effectiveAlerts.any {
+            it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET
+        }
         val disaster = DisasterOverlay.fromAlerts(effectiveAlerts, appPrefs.disasterEffectsEnabled)
+        val usePalette = wpPrefs.applyPaletteToWidget && MeteoWidgetPrefs.isPaletteEnabled(context, appWidgetId)
+        val widgetPalette = if (usePalette) {
+            SystemPaletteExtractor.resolveForScene(
+                context = context,
+                prefs = wpPrefs,
+                scene = scene,
+                hasSevereAlert = hasSevereAlert
+            )
+        } else {
+            null
+        }
+        val widgetFestive = HolidayCalendar.resolveActiveEvent(
+            epochMillis = now,
+            zoneId = zone,
+            cityCountry = city.country,
+            cityLatitude = city.latitude,
+            cityLongitude = city.longitude,
+            isNight = scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null,
+            prefs = wpPrefs,
+            hasSevereAlert = hasSevereAlert
+        )
 
         val views = RemoteViews(context.packageName, size.layoutRes)
-        val bgBitmap = renderRoundedSceneBitmap(size.widthPx, size.heightPx, scene, disaster)
+        val bgBitmap = renderRoundedSceneBitmap(size.widthPx, size.heightPx, scene, disaster, widgetPalette, widgetFestive)
         views.setImageViewBitmap(R.id.widget_bg_image, bgBitmap)
 
         views.setTextViewText(R.id.widget_city, city.name)
@@ -224,7 +248,9 @@ object MeteoWidgetRenderer {
         widthPx: Int,
         heightPx: Int,
         scene: WeatherScene,
-        disaster: DisasterOverlay?
+        disaster: DisasterOverlay?,
+        palette: ResolvedScenePalette?,
+        festiveEvent: FestiveEvent?
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -247,7 +273,9 @@ object MeteoWidgetRenderer {
             engine = engine,
             particleScale = 0.72f,
             forWallpaper = true,
-            activeDisaster = disaster
+            activeDisaster = disaster,
+            activePalette = palette,
+            activeFestiveEvent = festiveEvent
         )
         return bitmap
     }
