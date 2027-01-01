@@ -156,7 +156,10 @@ data class WeatherSnapshot(
             precipitationRateMmH = effectivePrecipRate,
             snowfallRateCmH = effectiveSnowRate,
             isPrecipitationDemo = demoPrecipitationMmH != null,
-            reliefType = ReliefResolver.resolve(latitude, longitude)
+            reliefType = ReliefResolver.resolve(latitude, longitude),
+            shortwaveRadiationWm2 = current.shortwaveRadiationWm2 ?: currentHour?.shortwaveRadiationWm2,
+            directRadiationWm2 = current.directRadiationWm2 ?: currentHour?.directRadiationWm2,
+            diffuseRadiationWm2 = current.diffuseRadiationWm2 ?: currentHour?.diffuseRadiationWm2
         )
     }
 
@@ -206,7 +209,10 @@ data class CurrentWeather(
     val capeJkg: Double? = null,
     val dustUgM3: Double? = null,
     val pm10UgM3: Double? = null,
-    val pm25UgM3: Double? = null
+    val pm25UgM3: Double? = null,
+    val shortwaveRadiationWm2: Double? = null,
+    val directRadiationWm2: Double? = null,
+    val diffuseRadiationWm2: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -228,7 +234,10 @@ data class HourlyForecast(
     val windGustsKmh: Double? = null,
     val windDirectionDeg: Double? = null,
     val pressureHpa: Double? = null,
-    val uvIndex: Double? = null
+    val uvIndex: Double? = null,
+    val shortwaveRadiationWm2: Double? = null,
+    val directRadiationWm2: Double? = null,
+    val diffuseRadiationWm2: Double? = null
 )
 
 @JsonClass(generateAdapter = true)

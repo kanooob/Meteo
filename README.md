@@ -1,125 +1,72 @@
 # Météo
 
-**Version actuelle : `0.12.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.14.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
-Application Android météo moderne, conçue à neuf en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
+Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
-## Fonctionnalités
+## Résumé des changements (`0.14.0`)
 
-- **Moteur graphique partagé haut de gamme (`NativeSceneRenderer` + `AtmosphericSceneDrawer` + `ParticleEngine`)** :
-  - Utilisé à l'identique dans l'application et dans le fond d'écran animé système (`MeteoWallpaperService`).
-  - **Ciels à 5 arrêts** riches et travaillés selon la condition et l'heure solaire locale (`nuit`, `aube`, `jour`, `crépuscule`).
-  - **Nuages volumétriques multicouches** en parallaxe lente à bords flous, éclairés sur le dessus et ombrés dessous selon la position du soleil ou de la lune.
-  - **Soleil, lune & ciel nocturne** : disque solaire net avec halo et rayons crépusculaires à l'aube/crépuscule, croissant lunaire avec lumière cendrée et cratères discrets, étoiles à températures de couleur variées + scintillement et voie lactée discrète par nuit très claire.
-  - **Horizon et sol adaptatifs** : collines lointaines, silhouette de ville très douce, voile d'humidité/visibilité, reflets du soleil/lune sur le sol mouillé, brume d'éclaboussures et ondelettes sous la pluie, neige, sol craquelé en sécheresse, verglas.
-  - **Particules douces et bornées** : pluie fine régulière, neige en bokeh tourbillonnant, grêle rebondissante, feuilles/poussière par vent fort, crossfades longs (2,2 s), vignettage léger et micro-grain anti-banding OLED.
-  - **Performance & batterie** : frames 100 % opaques, particules bornées, pause automatique en arrière-plan, respect du mode économie d'énergie Android et rafraîchissement via **WorkManager** (30 min, réutilisation du cache < 20 min).
-  - **Lisibilité interface** : cartes translucides sombre-givré à bordure fine, ombres de texte renforcées et voile adaptatif sur ciels très lumineux.
-- **82 variantes météo 100 % automatiques (jamais inventées)** :
-  - Toutes les variantes (dont tropical, tornade, sable/poussière, brouillard côtier, vent de terre, vent faible et confort thermique) sont désormais atteignables automatiquement à partir de vraies données et alertes officielles.
-- **Vigilances météo, alertes et catastrophes naturelles officielles (sans clé API)** :
-  - **MeteoAlarm (EUMETNET)**, **National Weather Service (`api.weather.gov`)**, **GDACS (`gdacs.org`, ONU / CE)**, **ReliefWeb (OCHA)** et **USGS Earthquakes**.
-  - Extraction automatique du vent soutenu officiel (`km/h`, `mph`, `knots`, `severitydata` GDACS) sans jamais inventer de valeur.
-- **Qualité de l'air Open-Meteo (sans clé API)** :
-  - Récupération parallèle de `dust`, `pm10` et `pm2_5` (`https://air-quality-api.open-meteo.com/v1/air-quality`) pour détecter brumes de sable, nuages de poussière, tempêtes de sable et haboobs.
-- **Lever et coucher du soleil multi-fuseaux (`SunCalculator`)**, **prévisions 48 h et 10 jours**, **tuiles détaillées**, **recherche mondiale**, **favoris**, **mode Démo complet** (catastrophes + 82 variantes + phénomènes secondaires).
-- **Confidentialité** : aucune télémétrie, aucun compte, aucune clé API.
+### Lot 1 — Un seul arbre de réglages clair
+- **Unification complète** : `SettingsSheet` (application) et `WallpaperSettingsActivity` (fond d'écran animé système) partagent exactement le même écran (`UnifiedSettingsContent`) structuré en **9 catégories par usage**, sans doublon :
+  1. `Affichage et unités`
+  2. `Fond d'écran animé`
+  3. `Nuit et lever`
+  4. `Couleurs et palettes`
+  5. `Fêtes et événements`
+  6. `Alertes`
+  7. `Villes et favoris`
+  8. `Démo` *(catégorie isolée, badge `DÉMO` et retour à la météo réelle toujours visible)*
+  9. `À propos`
+- **Navigation, recherche et état** : carte d'état en haut (ville par défaut, fond animé actif ou non, nuit forcée active ou automatique, alertes actives), recherche insensible aux accents, résumé dynamique d'une ligne par catégorie et aperçu en direct intégré dans les catégories visuelles (`Fond d'écran animé`, `Nuit et lever`, `Couleurs et palettes`, `Fêtes et événements`, `Démo`).
+- **Libellés harmonisés** : suppression des tournures « Auto (date réelle) », « Auto (réel) », « Réelle (auto) » et « Auto (…) », abréviations explicitées (`Android 12 ou plus récent`, `Rouge, Vert, Bleu`, `version 0.14.0`), français et accords vérifiés.
 
-## Ordre de priorité des 82 variantes automatiques
+### Lot 2 — Écran principal et luminosité solaire réaliste
+- **Rayonnement solaire Open-Meteo** : ajout de `shortwave_radiation`, `direct_radiation` et `diffuse_radiation` aux appels et modèles (`current` et `hourly`), avec repli propre sur l'heure solaire et la couverture nuageuse si une donnée manque.
+- **Scènes de jour réalistes (`SceneBrightnessResolver`)** : la pluie de jour reste une lumière diffuse grise claire (jamais une quasi-nuit) ; fortes averses, brouillard, neige et ciel couvert suivent la vraie luminosité solaire et ne s'assombrissent qu'au crépuscule, la nuit ou sous un orage chargé.
+- **Hiérarchie et lisibilité** : ville, température et condition en premier, alertes ensuite (défilables pour ne jamais masquer les tuiles ni faire disparaître la ville), voile de lisibilité adaptatif sur ciels lumineux, pluie claire, neige, brouillard et plein soleil.
+- **Cohérence des données** : icônes 48 h alignées sur les probabilités et codes WMO, courbe continue de température, précipitations et pression cohérentes entre résumé et détail, flèche de vent sans ambiguïté (« De … vers … »).
 
-Lorsqu'une ville cumule plusieurs signaux, `WeatherVariantSelector` applique cet ordre strict :
+### Lot 3 — Finition, Material You, recherche et accessibilité
+- **Icône adaptative, icône monochrome et Material You** :
+  - 7 palettes intégrées (`Océan`, `Forêt`, `Ambre`, `Lavande`, `Ardoise`, `Corail`, `Nuit`) et 3 couleurs personnalisées.
+  - Régénération de l'image statique (conservée dans le stockage interne privé `filesDir/static_palette_wallpaper.png` et applicable à l'écran de verrouillage ou d'accueil) **et** mise à jour immédiate de `WallpaperColors` via `MeteoWallpaperService.onComputeColors()` + `notifyColorsChanged()`, sans réinstaller ni réappliquer le fond d'écran animé lorsqu'il est actif.
+  - Icône monochrome thématique propre (`ic_launcher_monochrome.xml`, silhouette soleil/nuage/colline compatible Pixel et Samsung One UI).
+  - Explication honnête dans l'interface sur le délai du lanceur pour les icônes adaptatives et la pause du fond animé si l'écran d'accueil est remplacé par une image statique.
+- **Recherche de ville** : résultats locaux et du pays de l'utilisateur en priorité (`Brest`, Bretagne avant `Brest`, Biélorussie) ; une ville consultée n'est jamais ajoutée aux favoris en silence.
+- **Widgets** : teintés aux couleurs de la scène active ; le tap ouvre directement la ville affichée.
+- **Source secondaire injoignable (ReliefWeb)** : signalement sobre persistant dans DataStore (`pref_dismissed_unreachable_sources`) une fois fermé par l'utilisateur (toujours affiché si toutes les sources applicables sont injoignables).
+- **Accessibilité** : zones tactiles minimales de `48 dp` (dont les curseurs Rouge / Vert / Bleu dans `ColorsAndIconSection` et les filtres `WallpaperFeatureSections`) et respect des tailles de police système.
 
-1. **Alertes / catastrophes officielles actives (hors démo)** :
-   - **Tornades** (NWS / MeteoAlarm) : `MULTIPLE_TORNADOES`, `WATERSPOUT`, `FUNNEL_CLOUD`, `VIOLENT_TORNADO`, `WEAK_TORNADO` selon le libellé et le niveau de gravité.
-   - **Cyclones tropicaux** (GDACS / NWS) : `TROPICAL_DEPRESSION`, `TROPICAL_STORM`, `CYCLONE`, `TYPHOON`, `HURRICANE_1..5` selon l'échelle de Saffir-Simpson (vent soutenu de l'alerte ou d'Open-Meteo) et le bassin (mots-clés ou coordonnées).
-2. **Phénomènes météorologiques en cours** :
-   - Orages & grêle (WMO 95/96/99) → Tempêtes de sable/poussière sévères (`HABOOB`, `SANDSTORM`, `DUST_CLOUD`) → Bruine/pluie verglaçantes → Neige & blizzard → Bruine → Pluie & averses → Brouillard (`COASTAL_FOG` inclus sur zone côtière) → Brume de sable (`SAND_HAZE`) → Verglas noir résiduel / Gelée blanche.
-3. **Vent fort / tempête sans précipitations** : `TEMPEST`, `VIOLENT_WIND`, `GALE`, `GUSTY`, `STRONG_WIND`.
-4. **Extrêmes thermiques, sécheresse & humidité lourde** : `TORRID`, `HEAT_WAVE`, `SWELTERING_HEAT`, `DROUGHT`, `ARID`, `HEAT`, `COLD_WAVE`, `HARD_FROST`, `FREEZING_COLD`, `FROST`, `SATURATED`, `STIFLING`, `MUGGY`.
-5. **Vent modéré, de terre, d'ouest ou faible (ciel calme 0..2)** : `WEST_WIND`, `LAND_WIND`, `MODERATE_WIND`, `LIGHT_WIND`.
-6. **Nuances de ciel (0..3) & confort thermique (repli)** : `OVERCAST`, `GREY`, `VEILED`, `SUNNY_SLIGHT`, `SUNNY_BREAKS`, `PARTLY_CLOUDY`, `SUNNY_BRIGHT`, `WARM`, `MILD`, `COOL`, `CHILLY`.
+## Où chaque ancien réglage a déménagé
 
-### Seuils Open-Meteo Air Quality (sable / poussière, µg/m³)
+Toutes les clés `DataStore` existantes sont conservées à l'identique dans `LocalMeteoStore` : aucune préférence enregistrée n'est perdue lors de la mise à jour.
 
-- **`HABOOB`** : `dust >= 1500` (ou `pm10 >= 1500`) **et** (`vent >= 50 km/h` ou `rafales >= 72 km/h`)
-- **`SANDSTORM`** : `dust >= 500` (ou `pm10 >= 600`) **et** (`vent >= 35 km/h` ou `rafales >= 52 km/h`)
-- **`DUST_CLOUD`** : `dust >= 250` (ou `pm10 >= 300`) **et** `vent >= 22 km/h`
-- **`SAND_HAZE`** : `dust >= 100` (ou `pm10 >= 150`)
+| Ancien emplacement (`0.13.0`) | Nouvel emplacement unique (`0.14.0`) |
+| --- | --- |
+| Unités °C/°F et vent (`SettingsSheet`) | `Affichage et unités` |
+| Animations de l'application (`SettingsSheet`) | `Affichage et unités` |
+| Animations, infos discrètes, mode superposition, intensité des particules (`WallpaperSettingsActivity`) | `Fond d'écran animé` |
+| Rester en nuit jusqu'au lever, horaires semaine/week-end, appliquer à l'app, déclencheurs Ne pas déranger / Silencieux / Sommeil, aperçu transition 10 min, style de nuit forcée | `Nuit et lever` |
+| Source de couleur, palettes prédéfinies, intensité, accord app/widget (`WallpaperSettingsActivity`) + couleurs personnalisées / icône / image statique | `Couleurs et palettes` |
+| Animations de fêtes et événements, catégories, anniversaire local | `Fêtes et événements` |
+| Pastille d'alerte fond d'écran, effets catastrophe (app et fond), état des sources | `Alertes` |
+| Ville par défaut (`SettingsSheet`), ville du fond d'écran (`WallpaperSettingsActivity`), recherche et favoris | `Villes et favoris` |
+| Mode démo catastrophes, variantes météo, phénomènes, phase de lune, quantité de pluie, forcer la nuit, fête de démo | `Démo` *(isolée)* |
+| Version, sources, confidentialité, licence | `À propos` |
 
-## Résumé des changements (v0.12.0)
+## Vérifier qu'aucun réglage n'a été perdu
 
-### 1. Collines et paysage
-- **Paysage continu unique & cartes translucides** : horizon remonté vers le tiers inférieur (`AtmosphericSceneDrawer`), suppression des bandes ondulées dans les cartes 48 h/10 jours et les tuiles, contraste renforcé.
-- **Crêtes & artefacts propres** : suppression des coutures/liserés blancs horizontaux et des carrés/triangles blancs sur les tuiles UV/Soleil et la barre de température 10 jours.
-- **Arbres, neige & relief adaptatif** : arbres solidement ancrés sur les crêtes, penchés sous vent fort et enneigés ; blanchiment progressif (crêtes → versants → creux) sans rectangle blanc plat en bas ; relief adapté (montagnes enneigées, collines ou horizon marin côtier).
-
-### 2. Scènes démo et catastrophes
-- **Avalanche, tornade, inondation** : coulée poudreuse épousant la colline existante, entonnoir ancré au relief et eau montante visible en démo.
-- **Grêle dédiée** : rebonds au sol avec voile blanc granuleux (sans traînées « météores »), phénomène d'alerte dédié `Grêle` (14 types en démo) et classification MeteoAlarm/NWS corrigée.
-- **Brouillard, vent & précipitations** : nappes de brouillard étagées entre les plans de collines ; rafales/stries visibles et arbres penchés ; curseur démo `0,05..20 mm/h` non linéaire fluide et réellement proportionnel (densité, longueur, épaisseur, éclaboussures, flaques et collines assombries).
-- **Lune & variantes démo** : interrupteur **Forcer la nuit en démo** pour observer pleine et nouvelle lune en plein jour ; changement d'onglet de catégorie libre sans revenir au réel ; le retour à la météo réelle conserve phase lunaire, précipitations et nuit forcée ; icône de l'en-tête alignée avec la variante active (plus de pluie à côté de « Très ensoleillé »).
-
-### 3. Incohérences de données et d'interface
-- **Prévisions 48 h & précipitations** : courbe continue de température tracée sous les heures, icônes alignées sur les probabilités, affichage `< 0,1 mm` et des 24 heures complètes dans le détail précipitations.
-- **Pression & vent** : tendance de pression calculée sur 24 h (cohérente avec la courbe) ; flèche de vent pointant vers où souffle le vent (`+180°`) avec mention explicite « D'où → vers ».
-- **Alertes & en-tête** : traduction/masquage des codes bruts (`2; yellow; Moderate`), accords français singulier/pluriel corrigés, alertes défilables avec la page pour garder le nom de ville visible sans masquer les tuiles.
-- **Fuseaux horaires, recherche & favoris** : heures « Mis à jour à » alignées sur le fuseau de la ville ; recherche triée avec priorité France / proximité (`Brest`, Bretagne avant Biélorussie) ; confirmation avant d'ajouter une ville recherchée aux favoris.
-- **Réglages** : 3 interrupteurs distincts pour la nuit forcée (**Ne pas déranger**, **Mode silencieux**, **Mode Sommeil**), voile opaque anti-texte dédoublé à l'ouverture des feuilles modales, libellés complets **Gibbeuse croissante / décroissante**.
-
-### Comment tester en démo (v0.12.0)
-- **Paysage & neige** : sélectionner une ville de montagne (**Pau**), côtière (**Brest**) ou plaine (**Paris**) ; activer **Réglages → Variantes météo (Démo) → Neige** et **Quantité de précipitations** (glisser de `0,05` à `20 mm/h`).
-- **Catastrophes & grêle** : **Réglages → Développeur / Démo**, activer **Avalanche**, **Tornade**, **Inondation** ou **Grêle** (niveaux Jaune / Orange / Rouge).
-- **Lune & nuit forcée** : **Réglages → Phase de la lune (Démo)**, activer **Forcer la nuit en démo** et tester **Pleine lune** / **Nouvelle lune** puis **Gibbeuse croissante / décroissante**.
-- **Variantes & icône d'en-tête** : choisir **Très ensoleillé** dans les variantes (vérifier l'icône soleil), puis changer d'onglet de catégorie librement.
-- **Nuit forcée (déclencheurs)** : **Réglages → Fond d'écran animé → Déclencheurs de nuit forcée** pour cocher indépendamment Ne pas déranger, Mode silencieux et Mode Sommeil, et tester l'aperçu transition 10 min.
-
-## Résumé des changements (v0.9.1)
-
-- **Recyclage hors écran exact des nuages et du brouillard** : la demi-largeur visuelle réelle (étirement, cisaillement, halo externe, volutes et marge de flou) est partagée entre `ParticleEngine` et `AtmosphericSceneDrawer` / `NativeSceneRenderer` ; plus aucun nuage ou banc de brouillard ne se coupe ni ne téléporte aux bordures, en vent d'ouest comme d'est.
-- **Bords fondus sans contours d'ellipses** : texture `softPuff` portée à 256×256 avec courbe cosinus adoucie à pente nulle et marge transparente sur les 4 bords, plus un halo externe subtil autour de chaque nuage ; remplacement des ovales pleins de brume basse (`DisasterSceneRenderer`) par des bouffées douces synchronisées au vent.
-- **Déformation cohérente par le vent fort** : étirement, aplatissement et cisaillement modérés, volutes amont/aval amples et arrondies (sans pointes ni barres fines) avec fondu progressif.
-- **Continuité des autres effets de bordure** : périodes élargies et fondus aux extrémités (`LinearGradient` + fondu sinusoïdal) pour traits de vent, rubans de vigilance, cirrus et ombres mobiles ; entrée/sortie douces pour fumées (incendie/volcan), braises, avalanche, reflets de glace, poussière, pluie et feuilles (oscillation verticale bornée sans saut).
-- **Tests ajoutés** : vérification de la transparence des bordures du `softPuff`, du recyclage strictement hors écran sur 60 s de vent fort et tempête (ouest et est) pour nuages, brouillard, traits, cirrus, ombres, poussière, feuilles, pluie, neige, grêle et braises.
-
-## Résumé des changements (v0.9.0)
-
-- **Vitesse de vent unique et synchronisée** dans le moteur partagé (`ParticleEngine` + `SceneWindResolver`) appliquée une seule fois par frame à tous les éléments : nuages (3 plans), traits de vent, rubans de vigilance, cirrus, ombres mobiles, pluie inclinée, neige portée, grêle, brouillard, fumée (volcan / incendie), poussière, débris et braises.
-- **Parallaxe crédible et proportionnelle au vent réel** : suppression de la vitesse fixe codée en dur (`0,58` largeur/s) dans `drawWindStreaks` et `drawWindRibbons` ; ratio serré entre nuages lointains (`0.62×`), moyens (`0.86×`), proches (`1.12×`) et traits (`1.22×–1.38×`). Différence immédiatement lisible entre **10**, **40** et **90 km/h**.
-- **Rafales et direction communes** : poussées périodiques synchronisées pour nuages et traits quand les rafales dépassent le vent moyen ; vent d'ouest (`270°`) pousse tout vers l'est, vent d'est (`90°`) vers l'ouest (correction du sens inversé du brouillard, de la grêle, des rubans et du panache volcanique).
-- **Vigilances vent & variantes venteuses en fondu** : planchers de vitesse dédiés pour les alertes vent/tempête (`Jaune` / `Orange` / `Rouge` / `Violet`) et les variantes vent fort, coup de vent, rafales, tempête, avec transition fluide à l'apparition/disparition et sans jamais ralentir un vent réel plus fort.
-- **Déformation des nuages par le vent fort** : étirement horizontal, aplatissement, cisaillement directionnel et mèches effilochées arrière/avant au lieu d'ellipses rigides (`AtmosphericSceneDrawer`).
-- **Tests unitaires** ajoutés dans `WindSyncTest` (ratio vitesse 10/40/90 km/h, parallaxe, rafales, direction, alertes/variantes en fondu, étirement des nuages).
-
-## Résumé des changements (v0.8.0)
-
-- Refonte visuelle complète partagée app + Live Wallpaper (`AtmosphericSceneDrawer`, `NativeSceneRenderer`, `WeatherVariantRenderer`, `ParticleEngine`) : ciels 5 arrêts, nuages volumétriques en parallaxe éclairés par le soleil/lune, voie lactée, étoiles colorées scintillantes, lune avec lumière cendrée et cratères, rayons crépusculaires, horizon stratifié avec silhouette urbaine douce, reflets sur sol mouillé, brume d'éclaboussures, débris de vent, crossfades 2,2 s, vignettage et micro-grain.
-- Lisibilité renforcée (`Color.kt`, voile adaptatif sur ciels lumineux, ombre de texte du header) et synchronisation du libellé de `HeroHeader` avec la scène réellement affichée (incluant alertes et longitude).
-- Intégration Open-Meteo Air Quality (`dust`, `pm10`, `pm2_5`) en parallèle dans `WeatherRepository` et `WallpaperWeatherWorker`, et extraction du vent soutenu (`sustainedWindKmh`) dans `AlertsParsers`.
-- Branchement automatique des **82/82 variantes** dans `WeatherVariantSelector` avec `CoastalZoneHelper` et priorité documentée.
-- Nouveaux tests unitaires dans `WeatherVariantTest` (chaque nouvelle variante + priorité + test d'atteignabilité 82/82) et `AlertsTest` (extraction de vent soutenu).
-
-## Comment tester
-
-### Tests unitaires
-
-```bash
-./gradlew :app:testDebugUnitTest
-```
-
-Couvre :
-- `WeatherVariantTest` : sélection automatique des 82 variantes (incl. 9 tropicales, 5 tornades, 4 sable/poussière, brouillard côtier, vent de terre/faible, confort thermique), ordre de priorité et vérification d'atteignabilité **82/82**.
-- `NativeSceneRendererTest` : rendu opaque (alpha = 255) et stabilité des frames sur toutes les scènes.
-- `AlertsTest` : parsing MeteoAlarm, NWS, GDACS, ReliefWeb, USGS, déduplication, démo et extraction du vent soutenu.
-- `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest`, `OpenMeteoParsingTest`.
-
-### Vérification visuelle et réelle
-
-- **Mode Démo (visuels)** : ouvrir **Réglages → Variantes météo (Démo)** pour prévisualiser les ciels 5 arrêts, nuages volumétriques, soleil/lune, pluie avec éclaboussures, neige, sable/haboob, ouragans et tornades dans l'app et le fond d'écran animé.
-- **Villes & alertes réelles (automatique)** : tester une ville côtière brumeuse (ex. **Biarritz**, **Brest**, **San Francisco**), une ville désertique (ex. **Dubaï**, **Riyad**, **Dakar** pour `dust`/`pm10`), une ville calme de nuit/jour (**Pau**) pour le confort thermique (`Doux`, `Tiède`, `Frais`, `Frisquet`), et des zones soumises à des alertes actives NWS/GDACS/MeteoAlarm.
+1. **Vérification automatique (DataStore & modèles)** : toutes les clés historiques (`pref_*` et `wp_*`) sont intactes dans `app/src/main/java/com/example/data/local/LocalMeteoStore.kt` ; seule la clé optionnelle `pref_dismissed_unreachable_sources` a été ajoutée.
+2. **Tests unitaires** :
+   ```bash
+   ./gradlew :app:testDebugUnitTest
+   ```
+   Couvre notamment `MenuAndPolish014Test` (arbre à 9 catégories, recherche insensible aux accents, compteur démo, couleurs personnalisées, classement Brest France/Biélorussie, cohérence pression/précipitations), `SolarBrightnessTest` (rayonnement solaire, pluie de jour lumineuse vs nuit/orage, repli sans rayonnement, mapper Open-Meteo, libellés harmonisés, palette statique), ainsi que `WeatherVariantTest`, `WindSyncTest`, `NativeSceneRendererTest`, `AlertsTest`, `SunCalculatorTest`, `WmoWeatherTest`, `WeatherSceneTest` et `OpenMeteoParsingTest`.
+3. **Vérification manuelle** : ouvrir les réglages depuis l'application et depuis le sélecteur de fond d'écran Android et vérifier que les 9 mêmes catégories et vos valeurs enregistrées apparaissent à l'identique.
 
 ## Sources des données
 
-- **Open-Meteo Forecast** (sans clé API) : `https://api.open-meteo.com/v1/forecast`
+- **Open-Meteo Forecast** (sans clé API) : `https://api.open-meteo.com/v1/forecast` (inclut `shortwave_radiation`, `direct_radiation`, `diffuse_radiation`)
 - **Open-Meteo Geocoding** (sans clé API) : `https://geocoding-api.open-meteo.com/v1/search`
 - **Open-Meteo Air Quality** (sans clé API) : `https://air-quality-api.open-meteo.com/v1/air-quality`
 - **MeteoAlarm (EUMETNET)** (sans clé API) : `https://feeds.meteoalarm.org/api/v1/warnings/feeds-{country}`
@@ -130,26 +77,19 @@ Couvre :
 
 ## Versioning (SemVer)
 
-- **`0.12.0`** *(actuelle — bump `MINOR`)* : refonte du paysage unifié en fond (collines/montagne/littoral, arbres ancrés, neige progressive), phénomènes démo visibles (avalanche sur relief réel, tornade, inondation, grêle dédiée), curseur précipitations proportionnel, nuit forcée démo, 3 déclencheurs nuit forcée séparés, corrections de données/UI (48 h, pression 24 h, flèche vent, alertes défilables sans données brutes, fuseaux, recherche FR/proximité, confirmation favoris, accords français).
-- **`0.9.1`** *(bump `PATCH`)* : correction du rendu aux bordures (nuages et brouillard recyclés selon leur largeur réelle, `softPuff` 256 px à bord transparent sans contour d'ellipse, volutes adoucies, traits/cirrus/ombres/brume/fumée/poussière/feuilles en fondu continu).
-- **`0.9.0`** *(bump `MINOR`)* : moteur de vent unifié et synchronisé (nuages, traits de vent, pluie, neige, brouillard, fumée, poussière, débris), rafales/direction communes, planchers de vitesse en fondu pour vigilances et variantes vent/tempête, et déformation/effilochage des nuages par le vent fort.
-- **`0.8.0`** : refonte visuelle niveau fond d'écran Samsung (moteur unique app + Live Wallpaper), intégration Open-Meteo Air Quality, extraction du vent soutenu des alertes et sélection automatique complète des **82/82 variantes** avec tests d'atteignabilité.
-- **`0.7.0`** : mode démo catastrophes & variantes météo enrichi et corrections de rendu/matching MeteoAlarm.
-- **`0.3.0`** : alertes officielles multi-sources et correction lever/coucher du soleil multi-fuseaux.
-- **`0.2.0`** : fond d'écran animé système (`WallpaperService`) et moteur unique partagé.
-- **`0.1.0`** : première version fonctionnelle complète.
-
-Règle d'auto-évaluation appliquée :
-- `PATCH` (`0.9.x`) : corrections de bugs, ajustements visuels mineurs ou traductions.
-- `MINOR` (`0.x.0`) : nouvelles fonctionnalités rétrocompatibles.
-- `MAJOR` (`x.0.0`) : première version publique stable (`1.0.0`) ou changement incompatible du format de cache.
+- **`0.14.0`** *(actuelle — bump `MINOR` unique depuis `0.13.0`)* : arbre unique de réglages en 9 catégories avec recherche/état/démo isolée, luminosité des scènes pilotée par le rayonnement solaire Open-Meteo (pluie/brouillard/neige/couvert réalistes de jour), Material You synchronisé via `WallpaperColors` + image statique régénérée + icône monochrome propre, persistance du masquage des sources injoignables et polish accessibilité `48 dp`.
+- **`0.13.0`** : palettes de fond, modes nuit forcée et animations festives locales.
+- **`0.12.0`** : paysage unifié, phénomènes démo visibles, cohérence données/UI et tri recherche France/proximité.
+- **`0.9.1`** : recyclage hors écran des nuages/brouillard et `softPuff` sans contour.
+- **`0.9.0`** : moteur de vent unifié et synchronisé.
+- **`0.8.0`** : refonte visuelle partagée app + fond d'écran animé, qualité de l'air et 82/82 variantes.
+- **`0.1.0`** – **`0.7.0`** : socle météo, fond d'écran animé système, alertes multi-sources et mode démo initial.
 
 ## Limites connues
 
-- **MeteoAlarm** : certains flux nationaux ne publient pas toujours de polygones géométriques précis ; le filtrage repose alors sur la correspondance exacte normalisée (`admin2`, `admin3`, `region`).
-- **Open-Meteo Air Quality** : en cas d'indisponibilité temporaire, la météo continue de se charger normalement sans les champs `dust`/`pm10`.
-- **Vent des cyclones** : si une alerte GDACS/NWS ne précise pas de vitesse soutenue et que la ville est en périphérie, la catégorie repose prudemment sur le libellé officiel et le niveau de gravité sans inventer de vitesse.
-- **Détection côtière** : `CoastalZoneHelper` couvre les principaux littoraux via des bandes géographiques documentées.
+- **Icônes adaptatives** : Android impose des alias d'activité intégrés ; les 7 palettes prédéfinies s'appliquent sans réinstallation, selon le rafraîchissement du lanceur (immédiat ou au redémarrage du lanceur).
+- **Fond d'écran statique** : appliquer l'image statique sur l'écran d'accueil remplace le fond animé actif (le bouton *Verrouillage* conserve le fond animé sur l'accueil).
+- **Open-Meteo Radiation / Air Quality** : si un champ manque temporairement, l'application bascule proprement sur le repli solaire/nuageux sans bloquer l'affichage.
 
 ## Licence
 

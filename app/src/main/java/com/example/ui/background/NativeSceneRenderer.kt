@@ -18,6 +18,7 @@ import com.example.model.FestiveEvent
 import com.example.model.ForcedNightStyle
 import com.example.model.PrecipitationScale
 import com.example.model.ResolvedScenePalette
+import com.example.model.SceneBrightnessResolver
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPaletteResolver
@@ -78,11 +79,39 @@ object WeatherScenePalette {
                 blendPalettes(twilightSky, base, (p - 0.5f) * 2f)
             }
         }
-        if (activePalette == null || !activePalette.shouldTintScene) return afterTransition
+        val brightnessAdjusted = applySolarBrightnessToSky(afterTransition, scene)
+        if (activePalette == null || !activePalette.shouldTintScene) return brightnessAdjusted
         val isNight = scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null
-        return IntArray(afterTransition.size) { i ->
-            val pos = if (afterTransition.size <= 1) 0f else i.toFloat() / (afterTransition.size - 1f)
-            WallpaperPaletteResolver.tintSkyColor(afterTransition[i], activePalette, isNight, pos)
+        return IntArray(brightnessAdjusted.size) { i ->
+            val pos = if (brightnessAdjusted.size <= 1) 0f else i.toFloat() / (brightnessAdjusted.size - 1f)
+            WallpaperPaletteResolver.tintSkyColor(brightnessAdjusted[i], activePalette, isNight, pos)
+        }
+    }
+
+    private fun applySolarBrightnessToSky(colors: IntArray, scene: WeatherScene): IntArray {
+        if (scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null) return colors
+        val transition = scene.celestialTransition
+        if (transition != null) return colors
+        val brightness = SceneBrightnessResolver.resolve(scene)
+        // Neutral point at ~0.72f so daylight stays luminous without washing out midday blue or darkening rain
+        val targetFactor = when {
+            scene.kind == SceneKind.THUNDERSTORM || scene.kind == SceneKind.HAIL ->
+                (0.86f + brightness.ambient * 0.24f).coerceIn(0.86f, 1.04f)
+            scene.timeOfDay == TimeOfDay.DAWN || scene.timeOfDay == TimeOfDay.DUSK ->
+                (0.86f + brightness.ambient * 0.30f).coerceIn(0.86f, 1.08f)
+            brightness.fromRadiationData -> {
+                // Direct solar radiation response: bright clear midday lifts slightly; low radiation softens gently
+                val delta = (brightness.ambient - 0.72f) * 0.42f
+                (1f + delta).coerceIn(0.84f, 1.14f)
+            }
+            else -> {
+                val delta = (brightness.ambient - 0.72f) * 0.26f
+                (1f + delta).coerceIn(0.90f, 1.08f)
+            }
+        }
+        if (kotlin.math.abs(targetFactor - 1f) < 0.015f) return colors
+        return IntArray(colors.size) { i ->
+            WallpaperPaletteResolver.scaleBrightness(colors[i], targetFactor)
         }
     }
 
@@ -183,11 +212,11 @@ object WeatherScenePalette {
                     0xFFD4977E.toInt()
                 )
                 else -> intArrayOf(
-                    0xFF314A66.toInt(),
-                    0xFF476380.toInt(),
-                    0xFF637F9B.toInt(),
-                    0xFF859FB8.toInt(),
-                    0xFFABC0D4.toInt()
+                    0xFF5A7796.toInt(),
+                    0xFF728FA9.toInt(),
+                    0xFF8FA9C0.toInt(),
+                    0xFFAEBFD0.toInt(),
+                    0xFFCCD9E6.toInt()
                 )
             }
             SceneKind.FOG -> if (isNight) {
@@ -200,37 +229,61 @@ object WeatherScenePalette {
                 )
             } else {
                 intArrayOf(
-                    0xFF4E6070.toInt(),
-                    0xFF6B7D8C.toInt(),
-                    0xFF8B9BA8.toInt(),
-                    0xFFABB8C2.toInt(),
-                    0xFFC9D3DC.toInt()
+                    0xFF718393.toInt(),
+                    0xFF8A9CA9.toInt(),
+                    0xFFA4B3BE.toInt(),
+                    0xFFBECBD4.toInt(),
+                    0xFFD8E1E8.toInt()
                 )
             }
-            SceneKind.RAIN -> if (isNight) {
-                intArrayOf(
+            SceneKind.RAIN -> when {
+                isNight -> intArrayOf(
                     0xFF0A1220.toInt(),
                     0xFF132033.toInt(),
                     0xFF1E3047.toInt(),
                     0xFF2C425D.toInt(),
                     0xFF3D5571.toInt()
                 )
-            } else {
-                intArrayOf(
-                    0xFF1E3147.toInt(),
-                    0xFF2C425C.toInt(),
-                    0xFF3F5773.toInt(),
-                    0xFF5A738F.toInt(),
-                    0xFF7890A9.toInt()
+                isDawn || isDusk -> intArrayOf(
+                    0xFF38465C.toInt(),
+                    0xFF525F74.toInt(),
+                    0xFF707A8C.toInt(),
+                    0xFF93929E.toInt(),
+                    0xFFB4A9AD.toInt()
+                )
+                else -> intArrayOf(
+                    // Lumière diffuse grise claire de jour pluvieux (jamais de quasi-nuit en pleine journée)
+                    0xFF5C6F82.toInt(),
+                    0xFF738799.toInt(),
+                    0xFF8C9FAE.toInt(),
+                    0xFFA8B9C7.toInt(),
+                    0xFFC5D2DC.toInt()
                 )
             }
-            SceneKind.HEAVY_SHOWERS -> intArrayOf(
-                0xFF101926.toInt(),
-                0xFF192638.toInt(),
-                0xFF25374D.toInt(),
-                0xFF344A63.toInt(),
-                0xFF465E79.toInt()
-            )
+            SceneKind.HEAVY_SHOWERS -> when {
+                isNight -> intArrayOf(
+                    0xFF101926.toInt(),
+                    0xFF192638.toInt(),
+                    0xFF25374D.toInt(),
+                    0xFF344A63.toInt(),
+                    0xFF465E79.toInt()
+                )
+                isDawn || isDusk -> intArrayOf(
+                    0xFF333D52.toInt(),
+                    0xFF4C556A.toInt(),
+                    0xFF6A7080.toInt(),
+                    0xFF898B96.toInt(),
+                    0xFFA8A6AE.toInt()
+                )
+                else -> intArrayOf(
+                    // Averses soutenues de jour : ciel chargé gris ardoise mais clairement diurne
+                    0xFF44586B.toInt(),
+                    0xFF596E82.toInt(),
+                    0xFF72879A.toInt(),
+                    0xFF8FA2B3.toInt(),
+                    0xFFAFBECB.toInt()
+                )
+            }
             SceneKind.SNOW -> if (isNight) {
                 intArrayOf(
                     0xFF0E1729.toInt(),
@@ -241,11 +294,11 @@ object WeatherScenePalette {
                 )
             } else {
                 intArrayOf(
-                    0xFF3A5674.toInt(),
-                    0xFF557391.toInt(),
-                    0xFF7895B0.toInt(),
-                    0xFFA1B9CE.toInt(),
-                    0xFFCBDCEB.toInt()
+                    0xFF66829E.toInt(),
+                    0xFF809CB5.toInt(),
+                    0xFF9EB6CA.toInt(),
+                    0xFFBDD0DF.toInt(),
+                    0xFFDCE8F2.toInt()
                 )
             }
             SceneKind.THUNDERSTORM -> intArrayOf(
@@ -1448,25 +1501,25 @@ class NativeSceneRenderer {
         forWallpaper: Boolean
     ) {
         val v = scene.variant
-        val isBrightFullMoon = scene.timeOfDay == TimeOfDay.NIGHT &&
-            (scene.moonInfo?.illuminationFraction ?: 0f) >= 0.82f &&
-            scene.cloudCoverage < 0.55f
-        val isBrightSky = (scene.timeOfDay == TimeOfDay.DAY && (
-            scene.kind == SceneKind.CLEAR_DAY ||
-                scene.kind == SceneKind.SNOW ||
-                scene.kind == SceneKind.FOG
-            )) || v == WeatherVariant.SAND_HAZE || v == WeatherVariant.DUST_CLOUD ||
+        val isBrightSky = SceneBrightnessResolver.isVisuallyBright(scene) ||
+            (scene.timeOfDay == TimeOfDay.DAY && (
+                scene.kind == SceneKind.CLEAR_DAY ||
+                    scene.kind == SceneKind.SNOW ||
+                    scene.kind == SceneKind.FOG ||
+                    scene.kind == SceneKind.CLOUDY ||
+                    scene.kind == SceneKind.RAIN
+                )) || v == WeatherVariant.SAND_HAZE || v == WeatherVariant.DUST_CLOUD ||
             v == WeatherVariant.SANDSTORM || v == WeatherVariant.HABOOB ||
             v == WeatherVariant.TORRID || v == WeatherVariant.DROUGHT ||
             v == WeatherVariant.HOAR_FROST || v == WeatherVariant.HARD_FROST ||
-            isBrightFullMoon
+            v == WeatherVariant.GREY
 
         if (cachedScrimHeight != height || cachedScrimWidth != width || cachedScrimBright != isBrightSky) {
             cachedScrimHeight = height
             cachedScrimWidth = width
             cachedScrimBright = isBrightSky
-            val topBoost = if (isBrightSky) 0.14f else 0.02f
-            val midBoost = if (isBrightSky) 0.13f else 0.02f
+            val topBoost = if (isBrightSky) 0.16f else 0.02f
+            val midBoost = if (isBrightSky) 0.15f else 0.02f
             cachedAppScrimShader = LinearGradient(
                 0f, 0f, 0f, height,
                 intArrayOf(

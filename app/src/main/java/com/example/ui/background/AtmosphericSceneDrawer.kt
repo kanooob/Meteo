@@ -18,6 +18,7 @@ import com.example.model.MoonInfo
 import com.example.model.PrecipitationScale
 import com.example.model.ReliefType
 import com.example.model.ResolvedScenePalette
+import com.example.model.SceneBrightnessResolver
 import com.example.model.SceneKind
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPaletteResolver
@@ -170,19 +171,41 @@ object SceneLightingResolver {
             )
             else -> raw
         }
-        val palette = activePalette ?: return styled
-        if (!palette.shouldTintScene) return styled
-        val isNight = styled.isNight || scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null
+        val solarAdjusted = applySolarBrightnessToLight(styled, scene)
+        val palette = activePalette ?: return solarAdjusted
+        if (!palette.shouldTintScene) return solarAdjusted
+        val isNight = solarAdjusted.isNight || scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null
         val isSnow = scene.kind == SceneKind.SNOW
-        return styled.copy(
-            glowColor = WallpaperPaletteResolver.tintCloudColor(styled.glowColor, palette, isNight, isSnow),
-            cloudLitColor = WallpaperPaletteResolver.tintCloudColor(styled.cloudLitColor, palette, isNight, isSnow),
-            cloudShadowColor = WallpaperPaletteResolver.tintCloudColor(styled.cloudShadowColor, palette, isNight, isSnow),
-            ridgeFarColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeFarColor, palette, isNight),
-            ridgeMidColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeMidColor, palette, isNight),
-            ridgeNearColor = WallpaperPaletteResolver.tintRidgeColor(styled.ridgeNearColor, palette, isNight),
-            groundReflectionColor = WallpaperPaletteResolver.tintCloudColor(styled.groundReflectionColor, palette, isNight, isSnow),
-            horizonHazeColor = WallpaperPaletteResolver.tintRidgeColor(styled.horizonHazeColor, palette, isNight)
+        return solarAdjusted.copy(
+            glowColor = WallpaperPaletteResolver.tintCloudColor(solarAdjusted.glowColor, palette, isNight, isSnow),
+            cloudLitColor = WallpaperPaletteResolver.tintCloudColor(solarAdjusted.cloudLitColor, palette, isNight, isSnow),
+            cloudShadowColor = WallpaperPaletteResolver.tintCloudColor(solarAdjusted.cloudShadowColor, palette, isNight, isSnow),
+            ridgeFarColor = WallpaperPaletteResolver.tintRidgeColor(solarAdjusted.ridgeFarColor, palette, isNight),
+            ridgeMidColor = WallpaperPaletteResolver.tintRidgeColor(solarAdjusted.ridgeMidColor, palette, isNight),
+            ridgeNearColor = WallpaperPaletteResolver.tintRidgeColor(solarAdjusted.ridgeNearColor, palette, isNight),
+            groundReflectionColor = WallpaperPaletteResolver.tintCloudColor(solarAdjusted.groundReflectionColor, palette, isNight, isSnow),
+            horizonHazeColor = WallpaperPaletteResolver.tintRidgeColor(solarAdjusted.horizonHazeColor, palette, isNight)
+        )
+    }
+
+    private fun applySolarBrightnessToLight(light: CelestialLight, scene: WeatherScene): CelestialLight {
+        if (light.isNight || scene.timeOfDay == TimeOfDay.NIGHT || scene.forcedNightStyle != null) return light
+        val b = SceneBrightnessResolver.resolve(scene)
+        val factor = when {
+            scene.kind == SceneKind.THUNDERSTORM || scene.kind == SceneKind.HAIL ->
+                (0.88f + b.ambient * 0.22f).coerceIn(0.88f, 1.04f)
+            b.fromRadiationData -> (1f + (b.ambient - 0.72f) * 0.36f).coerceIn(0.86f, 1.12f)
+            else -> (1f + (b.ambient - 0.72f) * 0.22f).coerceIn(0.92f, 1.06f)
+        }
+        if (kotlin.math.abs(factor - 1f) < 0.015f) return light
+        return light.copy(
+            glowColor = WallpaperPaletteResolver.scaleBrightness(light.glowColor, factor),
+            cloudLitColor = WallpaperPaletteResolver.scaleBrightness(light.cloudLitColor, factor),
+            cloudShadowColor = WallpaperPaletteResolver.scaleBrightness(light.cloudShadowColor, factor),
+            ridgeFarColor = WallpaperPaletteResolver.scaleBrightness(light.ridgeFarColor, factor),
+            ridgeMidColor = WallpaperPaletteResolver.scaleBrightness(light.ridgeMidColor, factor),
+            ridgeNearColor = WallpaperPaletteResolver.scaleBrightness(light.ridgeNearColor, factor),
+            horizonHazeColor = WallpaperPaletteResolver.scaleBrightness(light.horizonHazeColor, factor)
         )
     }
 
@@ -205,8 +228,8 @@ object SceneLightingResolver {
             v == WeatherVariant.HOAR_FROST || v == WeatherVariant.HARD_FROST ||
             v == WeatherVariant.FREEZING_FOG
         val isSnow = scene.kind == SceneKind.SNOW
-        val isStorm = scene.kind == SceneKind.THUNDERSTORM || scene.kind == SceneKind.HAIL ||
-            scene.kind == SceneKind.HEAVY_SHOWERS
+        val isStorm = scene.kind == SceneKind.THUNDERSTORM || scene.kind == SceneKind.HAIL
+        val isHeavyShowers = scene.kind == SceneKind.HEAVY_SHOWERS
         val isRain = scene.kind == SceneKind.RAIN
 
         val sunProgress = scene.sunProgress
@@ -254,15 +277,15 @@ object SceneLightingResolver {
                 horizonHazeColor = 0xFF4E6B66.toInt()
             )
             isStorm || isTropical -> CelestialLight(
-                xFraction = 0.45f, yFraction = 0.18f, isNight = true, isWarm = false,
+                xFraction = 0.45f, yFraction = 0.18f, isNight = isNight, isWarm = false,
                 glowColor = 0xFFAEC7E6.toInt(),
-                cloudLitColor = 0xFF566B85.toInt(),
-                cloudShadowColor = 0xFF192232.toInt(),
-                ridgeFarColor = 0xFF223045.toInt(),
-                ridgeMidColor = 0xFF162030.toInt(),
-                ridgeNearColor = 0xFF0E1522.toInt(),
+                cloudLitColor = if (isNight) 0xFF4D6078.toInt() else 0xFF6A7E96.toInt(),
+                cloudShadowColor = if (isNight) 0xFF16202F.toInt() else 0xFF2B3A4E.toInt(),
+                ridgeFarColor = if (isNight) 0xFF1E2B3E.toInt() else 0xFF314359.toInt(),
+                ridgeMidColor = if (isNight) 0xFF131C2B.toInt() else 0xFF223042.toInt(),
+                ridgeNearColor = if (isNight) 0xFF0C121D.toInt() else 0xFF172230.toInt(),
                 groundReflectionColor = 0xFF9AC0E8.toInt(),
-                horizonHazeColor = 0xFF3E526B.toInt()
+                horizonHazeColor = 0xFF4E637B.toInt()
             )
             isHot && !isNight -> CelestialLight(
                 xFraction = 0.78f, yFraction = 0.16f, isNight = false, isWarm = true,
@@ -323,38 +346,49 @@ object SceneLightingResolver {
                 groundReflectionColor = 0xFFE6F3FF.toInt(),
                 horizonHazeColor = 0xFFBFD4E8.toInt()
             )
+            isHeavyShowers -> CelestialLight(
+                xFraction = sunX, yFraction = sunY.coerceAtMost(0.24f), isNight = false, isWarm = false,
+                glowColor = 0xFFC5D4E2.toInt(),
+                cloudLitColor = 0xFFA2B3C4.toInt(),
+                cloudShadowColor = 0xFF56687C.toInt(),
+                ridgeFarColor = 0xFF526679.toInt(),
+                ridgeMidColor = 0xFF3D4F61.toInt(),
+                ridgeNearColor = 0xFF2B3B4B.toInt(),
+                groundReflectionColor = 0xFFB8CCE0.toInt(),
+                horizonHazeColor = 0xFF8396A8.toInt()
+            )
             isRain -> CelestialLight(
-                xFraction = 0.65f, yFraction = 0.18f, isNight = false, isWarm = false,
-                glowColor = 0xFFBDD3E8.toInt(),
-                cloudLitColor = 0xFF889FB5.toInt(),
-                cloudShadowColor = 0xFF304257.toInt(),
-                ridgeFarColor = 0xFF374C63.toInt(),
-                ridgeMidColor = 0xFF253548.toInt(),
-                ridgeNearColor = 0xFF172230.toInt(),
-                groundReflectionColor = 0xFFACCBE6.toInt(),
-                horizonHazeColor = 0xFF6B839C.toInt()
+                xFraction = sunX, yFraction = sunY.coerceAtMost(0.24f), isNight = false, isWarm = false,
+                glowColor = 0xFFDCE7F0.toInt(),
+                cloudLitColor = 0xFFC8D4E0.toInt(),
+                cloudShadowColor = 0xFF72869A.toInt(),
+                ridgeFarColor = 0xFF6B8196.toInt(),
+                ridgeMidColor = 0xFF52677B.toInt(),
+                ridgeNearColor = 0xFF3C4F62.toInt(),
+                groundReflectionColor = 0xFFCDE0F0.toInt(),
+                horizonHazeColor = 0xFF9EB2C4.toInt()
             )
             scene.kind == SceneKind.FOG -> CelestialLight(
                 xFraction = 0.56f, yFraction = 0.24f, isNight = false, isWarm = false,
-                glowColor = 0xFFE4ECF2.toInt(),
-                cloudLitColor = 0xFFDFE7EE.toInt(),
-                cloudShadowColor = 0xFF7F8F9E.toInt(),
-                ridgeFarColor = 0xFF81919F.toInt(),
-                ridgeMidColor = 0xFF647584.toInt(),
-                ridgeNearColor = 0xFF475766.toInt(),
-                groundReflectionColor = 0xFFD9E6F0.toInt(),
-                horizonHazeColor = 0xFFB8C7D4.toInt()
+                glowColor = 0xFFECF2F6.toInt(),
+                cloudLitColor = 0xFFE6EDF2.toInt(),
+                cloudShadowColor = 0xFF9AA9B6.toInt(),
+                ridgeFarColor = 0xFF99A8B5.toInt(),
+                ridgeMidColor = 0xFF7D8D9B.toInt(),
+                ridgeNearColor = 0xFF60707E.toInt(),
+                groundReflectionColor = 0xFFE4EEF5.toInt(),
+                horizonHazeColor = 0xFFCAD6E0.toInt()
             )
             scene.kind == SceneKind.CLOUDY -> CelestialLight(
                 xFraction = 0.78f, yFraction = 0.16f, isNight = false, isWarm = false,
-                glowColor = 0xFFFFEDC2.toInt(),
-                cloudLitColor = 0xFFF2F6FA.toInt(),
-                cloudShadowColor = 0xFF6E849C.toInt(),
-                ridgeFarColor = 0xFF56708A.toInt(),
-                ridgeMidColor = 0xFF3D536B.toInt(),
-                ridgeNearColor = 0xFF28394C.toInt(),
-                groundReflectionColor = 0xFFDCEBF7.toInt(),
-                horizonHazeColor = 0xFF9EB4C9.toInt()
+                glowColor = 0xFFFFF1CE.toInt(),
+                cloudLitColor = 0xFFF7FAFD.toInt(),
+                cloudShadowColor = 0xFF8B9FB3.toInt(),
+                ridgeFarColor = 0xFF728BA3.toInt(),
+                ridgeMidColor = 0xFF566E85.toInt(),
+                ridgeNearColor = 0xFF3E5266.toInt(),
+                groundReflectionColor = 0xFFE5F0FA.toInt(),
+                horizonHazeColor = 0xFFB8CADB.toInt()
             )
             else -> CelestialLight(
                 xFraction = sunX, yFraction = sunY, isNight = false, isWarm = true,

@@ -76,6 +76,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val prefs = repository.preferencesFlow.first()
             val savedCities = repository.citiesFlow.first()
+            val dismissedSources = store.dismissedUnreachableSourcesFlow.first()
             val defaultIdx = savedCities.indexOfFirst { it.id == prefs.defaultCityId }.coerceAtLeast(0)
 
             // Précharge immédiatement le cache local de chaque ville pour éviter tout écran vide.
@@ -101,7 +102,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     cities = savedCities,
                     selectedCityIndex = initialIdx,
                     preferences = prefs,
-                    weatherByCityId = cachedStates
+                    weatherByCityId = cachedStates,
+                    dismissedUnreachableSources = dismissedSources
                 )
             }
             isBootstrapped = true
@@ -657,8 +659,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissUnreachableSources(sources: Collection<AlertSource>) {
+        val updated = _uiState.value.dismissedUnreachableSources + sources
         _uiState.update { state ->
-            state.copy(dismissedUnreachableSources = state.dismissedUnreachableSources + sources)
+            state.copy(dismissedUnreachableSources = updated)
+        }
+        viewModelScope.launch {
+            store.saveDismissedUnreachableSources(updated)
         }
     }
 

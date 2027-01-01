@@ -1272,7 +1272,7 @@ private fun CitiesSettingsSection(
 @Composable
 private fun AboutSettingsSection() {
     Text(
-        text = "${stringResource(R.string.app_name)} — v${BuildConfig.VERSION_NAME}",
+        text = "${stringResource(R.string.app_name)} — version ${BuildConfig.VERSION_NAME}",
         style = MaterialTheme.typography.titleLarge,
         color = Color.White,
         fontWeight = FontWeight.SemiBold

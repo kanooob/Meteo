@@ -91,7 +91,13 @@ data class WeatherScene(
     /** Relief paysager adapté à la ville (collines, montagnes enneigées, littoral marin). */
     val reliefType: ReliefType = ReliefType.HILLS,
     /** Style visuel appliqué lorsque la nuit est forcée (null = éclairage naturel normal). */
-    val forcedNightStyle: ForcedNightStyle? = null
+    val forcedNightStyle: ForcedNightStyle? = null,
+    /** Rayonnement solaire global instantané Open-Meteo (W/m²) ou null si indisponible. */
+    val shortwaveRadiationWm2: Double? = null,
+    /** Rayonnement solaire direct Open-Meteo (W/m²) ou null si indisponible. */
+    val directRadiationWm2: Double? = null,
+    /** Rayonnement solaire diffus Open-Meteo (W/m²) ou null si indisponible. */
+    val diffuseRadiationWm2: Double? = null
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String
@@ -430,3 +436,149 @@ object WeatherSceneSelector {
 
     fun parseIsoLocal(iso: String): LocalDateTime? = SunCalculator.parseLocalDateTime(iso)
 }
+
+/**
+ * Résultat du calcul de luminosité ambiante réelle d'une scène météo.
+ */
+data class SceneBrightness(
+    /** 0f = nuit noire, ~0.35f = crépuscule doux, ~0.62f..0.78f = pluie/couvert diffus de jour, 1f = plein soleil de midi. */
+    val ambient: Float,
+    /** Proportion de lumière diffuse (0f = soleil direct, 1f = lumière grise diffuse à travers les nuages). */
+    val diffuseRatio: Float,
+    /** Vrai si la valeur provient des champs de rayonnement Open-Meteo (faux si repli sur heure + couverture nuageuse). */
+    val fromRadiationData: Boolean
+)
+
+/**
+ * Pilote la luminosité réaliste de la scène (ciel, nuages et paysage) à partir du rayonnement solaire
+ * Open-Meteo (`shortwave_radiation`, `direct_radiation`, `diffuse_radiation`) et de `cloud_cover`,
+ * avec un repli propre lorsque ces champs manquent (cache ancien ou variantes démo).
+ *
+ * Garantit qu'une journée pluvieuse reste en lumière diffuse grise claire (jamais de quasi-nuit),
+ * et que seules la nuit réelle ou un orage très chargé assombrissent franchement la scène.
+ */
+object SceneBrightnessResolver {
+
+    fun resolve(scene: WeatherScene): SceneBrightness {
+        val isForcedNight = scene.forcedNightStyle != null
+        val isNight = scene.timeOfDay == TimeOfDay.NIGHT || isForcedNight
+        val isTwilight = scene.timeOfDay == TimeOfDay.DAWN || scene.timeOfDay == TimeOfDay.DUSK
+        val cloud = scene.cloudCoverage.coerceIn(0f, 1f)
+
+        if (isNight) {
+            val moonLift = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f) * 0.08f
+            val baseNight = if (scene.forcedNightStyle == ForcedNightStyle.DEEP_DARK) 0.02f else 0.06f + moonLift
+            return SceneBrightness(
+                ambient = baseNight.coerceIn(0.02f, 0.16f),
+                diffuseRatio = 0.85f,
+                fromRadiationData = false
+            )
+        }
+
+        val sw = scene.shortwaveRadiationWm2?.takeIf { it.isFinite() && it >= 0.0 }
+        val direct = scene.directRadiationWm2?.takeIf { it.isFinite() && it >= 0.0 }
+        val diffuse = scene.diffuseRadiationWm2?.takeIf { it.isFinite() && it >= 0.0 }
+
+        val diffuseRatio = if (direct != null && diffuse != null && (direct + diffuse) > 1.0) {
+            (diffuse / (direct + diffuse)).toFloat().coerceIn(0f, 1f)
+        } else {
+            when (scene.kind) {
+                SceneKind.FOG, SceneKind.RAIN, SceneKind.HEAVY_SHOWERS,
+                SceneKind.SNOW, SceneKind.THUNDERSTORM, SceneKind.HAIL -> (0.72f + cloud * 0.28f).coerceIn(0f, 1f)
+                SceneKind.CLOUDY -> (0.40f + cloud * 0.50f).coerceIn(0f, 1f)
+                else -> (cloud * 0.70f).coerceIn(0f, 1f)
+            }
+        }
+
+        // Courbe perceptive de l'élévation solaire pendant la journée (0f à l'horizon -> 1f au midi solaire)
+        val sunArc = scene.sunProgress?.let { p ->
+            kotlin.math.sin(p.coerceIn(0f, 1f) * Math.PI).toFloat().coerceIn(0f, 1f)
+        } ?: when {
+            isTwilight -> 0.22f
+            else -> 0.78f
+        }
+
+        val hasUsableRadiation = sw != null
+        val rawAmbient = if (sw != null) {
+            // Courbe logarithmique/puissance proche de l'adaptation visuelle humaine :
+            // 0 W/m² -> 0.18 | 100 W/m² -> 0.55 | 250 W/m² -> 0.71 | 500 W/m² -> 0.85 | 800+ W/m² -> 1.0
+            val perceptual = (sw / 780.0).coerceIn(0.0, 1.0)
+            val curved = Math.pow(perceptual, 0.38).toFloat()
+            val blended = if (isTwilight) {
+                0.24f + curved * 0.38f
+            } else {
+                0.22f + curved * 0.78f
+            }
+            blended.coerceIn(0.18f, 1.0f)
+        } else {
+            // Repli propre basé sur l'heure solaire et la couverture nuageuse réelle
+            when {
+                isTwilight -> (0.34f - cloud * 0.08f).coerceIn(0.24f, 0.42f)
+                else -> {
+                    val elevationLift = 0.72f + sunArc * 0.28f
+                    val cloudAttenuation = 1f - cloud * 0.26f
+                    (elevationLift * cloudAttenuation).coerceIn(0.56f, 1.0f)
+                }
+            }
+        }
+
+        val isSevereStorm = scene.variant == WeatherVariant.HEAVY_THUNDERSTORM ||
+            scene.variant == WeatherVariant.SEVERE_THUNDERSTORM ||
+            scene.variant == WeatherVariant.VIOLENT_TORNADO ||
+            scene.variant == WeatherVariant.MULTIPLE_TORNADOES
+
+        val clamped = when {
+            isSevereStorm -> rawAmbient.coerceIn(0.24f, 0.42f)
+            scene.kind == SceneKind.THUNDERSTORM || scene.kind == SceneKind.HAIL ->
+                rawAmbient.coerceIn(0.32f, 0.50f)
+            isTwilight -> when (scene.kind) {
+                SceneKind.RAIN, SceneKind.CLOUDY, SceneKind.FOG, SceneKind.SNOW ->
+                    rawAmbient.coerceIn(0.28f, 0.48f)
+                SceneKind.HEAVY_SHOWERS -> rawAmbient.coerceIn(0.24f, 0.42f)
+                else -> rawAmbient.coerceIn(0.28f, 0.52f)
+            }
+            // Journée : planchers réalistes (jamais de quasi-nuit sous la pluie, le brouillard, la neige ou le couvert)
+            scene.kind == SceneKind.HEAVY_SHOWERS -> {
+                val floor = 0.48f + sunArc * 0.10f
+                rawAmbient.coerceIn(floor, 0.68f)
+            }
+            scene.kind == SceneKind.RAIN -> {
+                val floor = 0.58f + sunArc * 0.10f
+                rawAmbient.coerceIn(floor, 0.78f)
+            }
+            scene.kind == SceneKind.FOG -> {
+                val floor = 0.70f + sunArc * 0.08f
+                rawAmbient.coerceIn(floor, 0.88f)
+            }
+            scene.kind == SceneKind.SNOW -> {
+                val floor = 0.74f + sunArc * 0.08f
+                rawAmbient.coerceIn(floor, 0.94f)
+            }
+            scene.kind == SceneKind.CLOUDY -> {
+                val floor = 0.64f + sunArc * 0.10f
+                rawAmbient.coerceIn(floor, 0.90f)
+            }
+            else -> {
+                val floor = 0.74f + sunArc * 0.14f
+                rawAmbient.coerceIn(floor, 1.0f)
+            }
+        }
+
+        return SceneBrightness(
+            ambient = clamped,
+            diffuseRatio = diffuseRatio,
+            fromRadiationData = hasUsableRadiation
+        )
+    }
+
+    /** Vrai si la scène rendue est suffisamment claire pour nécessiter un voile de lisibilité renforcé. */
+    fun isVisuallyBright(scene: WeatherScene): Boolean {
+        val isBrightFullMoon = scene.timeOfDay == TimeOfDay.NIGHT &&
+            (scene.moonInfo?.illuminationFraction ?: 0f) >= 0.82f &&
+            scene.cloudCoverage < 0.55f
+        if (isBrightFullMoon) return true
+        val brightness = resolve(scene)
+        return brightness.ambient >= 0.56f
+    }
+}
+

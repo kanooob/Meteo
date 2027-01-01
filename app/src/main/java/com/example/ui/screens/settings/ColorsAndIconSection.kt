@@ -105,10 +105,17 @@ fun ColorsAndIconSection(
         AppIconPalette.fromNameOrDefault(prefs.staticIconPaletteId)
     }
 
+    val isLiveWallpaperActive = remember(context, prefs.staticIconPaletteId, prefs.colorSource) {
+        AppIconManager.isLiveWallpaperActive(context)
+    }
+
     // Couleurs effectives utilisées pour générer l'image statique (Material You / écran de verrouillage)
-    val staticPrimary = if (prefs.colorSource == WallpaperColorSource.CUSTOM) prefs.customPrimaryArgb else selectedIconPalette.bgTopArgb
-    val staticSecondary = if (prefs.colorSource == WallpaperColorSource.CUSTOM) prefs.customSecondaryArgb else selectedIconPalette.bgBottomArgb
-    val staticTertiary = if (prefs.colorSource == WallpaperColorSource.CUSTOM) prefs.customTertiaryArgb else selectedIconPalette.sunArgb
+    val staticColors = remember(prefs.colorSource, prefs.customPrimaryArgb, prefs.customSecondaryArgb, prefs.customTertiaryArgb, prefs.staticIconPaletteId) {
+        AppIconManager.resolveStaticPaletteColors(prefs)
+    }
+    val staticPrimary = staticColors.primaryArgb
+    val staticSecondary = staticColors.secondaryArgb
+    val staticTertiary = staticColors.tertiaryArgb
 
     // --- 1. Palette de la scène, de l'application et des widgets ---
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +251,7 @@ fun ColorsAndIconSection(
         }
     }
 
-    // 3 couleurs personnalisées (RVB)
+    // 3 couleurs personnalisées (Rouge, Vert, Bleu)
     if (prefs.colorSource == WallpaperColorSource.CUSTOM) {
         Spacer(modifier = Modifier.height(12.dp))
         CustomColorEditor(
@@ -410,7 +417,19 @@ fun ColorsAndIconSection(
                     .clip(RoundedCornerShape(14.dp))
                     .clickable {
                         onUpdate(prefs.copy(staticIconPaletteId = palette.name))
-                        feedbackMessage = null
+                        scope.launch {
+                            AppIconManager.saveStaticPaletteSnapshot(
+                                context = context,
+                                primaryArgb = palette.bgTopArgb,
+                                secondaryArgb = palette.bgBottomArgb,
+                                tertiaryArgb = palette.sunArgb
+                            )
+                        }
+                        feedbackMessage = if (isLiveWallpaperActive) {
+                            "Palette « ${palette.labelFr} » enregistrée et transmise à Material You sans réinstaller ni réappliquer le fond d'écran animé."
+                        } else {
+                            "Palette « ${palette.labelFr} » prête. Appliquez-la à l'écran de verrouillage ou activez le fond d'écran animé pour la transmettre au système."
+                        }
                     }
                     .padding(horizontal = 6.dp, vertical = 6.dp)
                     .testTag("app_icon_palette_${palette.name}")
@@ -625,7 +644,11 @@ fun ColorsAndIconSection(
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        text = "Android limite les icônes adaptatives à des variantes intégrées : les 7 palettes prédéfinies s'appliquent sans réinstallation (immédiatement ou au redémarrage du lanceur). Les couleurs personnalisées exactes sont utilisées dans la scène, les widgets, Material You et l'image statique générée.",
+        text = if (isLiveWallpaperActive) {
+            "Fond d'écran animé actif : les couleurs fournies à Material You sont mises à jour immédiatement sans réinstaller ni réappliquer le fond. Les boutons ci-dessus régénèrent en plus l'image statique de verrouillage ou d'accueil (si vous remplacez l'accueil par une image statique, le fond animé sera mis en pause)."
+        } else {
+            "Android limite les icônes adaptatives à des variantes intégrées : les 7 palettes prédéfinies s'appliquent sans réinstallation (immédiatement ou au redémarrage du lanceur). Les couleurs personnalisées exactes sont utilisées dans la scène, les widgets, Material You et l'image statique générée."
+        },
         style = MaterialTheme.typography.labelSmall,
         color = TextTertiaryWhite
     )
@@ -737,7 +760,7 @@ private fun RgbSliderRow(
             ),
             modifier = Modifier
                 .weight(1f)
-                .height(34.dp)
+                .heightIn(min = 48.dp)
                 .testTag(tag)
         )
         Text(

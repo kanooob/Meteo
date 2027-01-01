@@ -430,12 +430,29 @@ class MeteoWallpaperService : WallpaperService() {
                 hasSevereAlert = hasSevereAlert
             )
 
-            maybeNotifyWallpaperColorsChanged(computedPalette, now)
+            maybeNotifyWallpaperColorsChanged(resolveSystemWallpaperColorsPalette(computedPalette), now)
+        }
+
+        private fun resolveSystemWallpaperColorsPalette(scenePalette: ResolvedScenePalette): ResolvedScenePalette {
+            val prefs = wallpaperPrefs
+            if (prefs.colorSource == com.example.model.WallpaperColorSource.WEATHER_DEFAULT) {
+                val chosenStatic = com.example.model.AppIconPalette.fromNameOrDefault(prefs.staticIconPaletteId)
+                if (chosenStatic != com.example.model.AppIconPalette.OCEAN) {
+                    return scenePalette.copy(
+                        primaryArgb = chosenStatic.bgTopArgb,
+                        secondaryArgb = chosenStatic.bgBottomArgb,
+                        tertiaryArgb = chosenStatic.sunArgb,
+                        isDarkScene = chosenStatic == com.example.model.AppIconPalette.MIDNIGHT || scenePalette.isDarkScene
+                    )
+                }
+            }
+            return scenePalette
         }
 
         private fun maybeNotifyWallpaperColorsChanged(palette: ResolvedScenePalette, nowMs: Long) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
-            val key = (palette.primaryArgb * 31 + palette.secondaryArgb) * 31 + palette.tertiaryArgb
+            val key = ((palette.primaryArgb * 31 + palette.secondaryArgb) * 31 + palette.tertiaryArgb) * 31 +
+                (if (palette.isDarkScene) 1 else 0)
             if (key == lastNotifiedColorsKey) return
             if (lastColorsNotifyMs != 0L && nowMs - lastColorsNotifyMs < 2_000L) return
             lastNotifiedColorsKey = key
@@ -445,12 +462,13 @@ class MeteoWallpaperService : WallpaperService() {
 
         override fun onComputeColors(): WallpaperColors? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
-            val palette = activePalette ?: SystemPaletteExtractor.resolveForScene(
+            val basePalette = activePalette ?: SystemPaletteExtractor.resolveForScene(
                 context = this@MeteoWallpaperService,
                 prefs = wallpaperPrefs,
                 scene = activeScene,
                 hasSevereAlert = false
             )
+            val palette = resolveSystemWallpaperColorsPalette(basePalette)
             val primary = AndroidColor.valueOf(palette.primaryArgb or 0xFF000000.toInt())
             val secondary = AndroidColor.valueOf(palette.secondaryArgb or 0xFF000000.toInt())
             val tertiary = AndroidColor.valueOf(palette.tertiaryArgb or 0xFF000000.toInt())

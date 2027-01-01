@@ -52,7 +52,7 @@ class WeatherVariantRenderer(
             WeatherVariant.GREY -> if (isNight) {
                 intArrayOf(0xFF141B26.toInt(), 0xFF1E2733.toInt(), 0xFF2B3543.toInt(), 0xFF3B4655.toInt(), 0xFF4A5666.toInt())
             } else {
-                intArrayOf(0xFF465260.toInt(), 0xFF5A6775.toInt(), 0xFF727F8E.toInt(), 0xFF8E9AA6.toInt(), 0xFFAAB4BE.toInt())
+                intArrayOf(0xFF606E7D.toInt(), 0xFF768492.toInt(), 0xFF8E9CA8.toInt(), 0xFFA8B4BE.toInt(), 0xFFC2CCD4.toInt())
             }
             WeatherVariant.VEILED -> if (isNight) {
                 intArrayOf(0xFF0E172C.toInt(), 0xFF1A2945.toInt(), 0xFF2A3E5E.toInt(), 0xFF3E5476.toInt(), 0xFF546B8E.toInt())

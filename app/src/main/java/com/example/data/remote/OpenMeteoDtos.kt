@@ -33,7 +33,10 @@ data class CurrentDto(
     @Json(name = "snowfall") val snowfall: Double? = null,
     @Json(name = "dew_point_2m") val dewPoint2m: Double? = null,
     @Json(name = "visibility") val visibility: Double? = null,
-    @Json(name = "cape") val cape: Double? = null
+    @Json(name = "cape") val cape: Double? = null,
+    @Json(name = "shortwave_radiation") val shortwaveRadiation: Double? = null,
+    @Json(name = "direct_radiation") val directRadiation: Double? = null,
+    @Json(name = "diffuse_radiation") val diffuseRadiation: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -55,7 +58,10 @@ data class HourlyDto(
     @Json(name = "wind_gusts_10m") val windGusts10m: List<Double?> = emptyList(),
     @Json(name = "wind_direction_10m") val windDirection10m: List<Double?> = emptyList(),
     @Json(name = "pressure_msl") val pressureMsl: List<Double?> = emptyList(),
-    @Json(name = "uv_index") val uvIndex: List<Double?> = emptyList()
+    @Json(name = "uv_index") val uvIndex: List<Double?> = emptyList(),
+    @Json(name = "shortwave_radiation") val shortwaveRadiation: List<Double?> = emptyList(),
+    @Json(name = "direct_radiation") val directRadiation: List<Double?> = emptyList(),
+    @Json(name = "diffuse_radiation") val diffuseRadiation: List<Double?> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AlertPhenomenon
 import com.example.model.AlertSeverity
+import com.example.model.AlertSource
 import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
@@ -97,6 +98,7 @@ class LocalMeteoStore(
     private val wpCustomSecondaryKey = intPreferencesKey("wp_custom_secondary_argb")
     private val wpCustomTertiaryKey = intPreferencesKey("wp_custom_tertiary_argb")
     private val wpStaticIconPaletteKey = stringPreferencesKey("wp_static_icon_palette")
+    private val dismissedUnreachableSourcesKey = stringPreferencesKey("pref_dismissed_unreachable_sources")
 
     private val cachePrefix = "weather_cache_"
     private val alertsCachePrefix = "alerts_cache_"
@@ -230,6 +232,24 @@ class LocalMeteoStore(
         val raw = prefs[citiesJsonKey]
         val parsed = if (raw.isNullOrBlank()) null else runCatching { citiesAdapter.fromJson(raw) }.getOrNull()
         if (parsed.isNullOrEmpty()) listOf(City.DEFAULT_PAU) else parsed
+    }
+
+    val dismissedUnreachableSourcesFlow: Flow<Set<AlertSource>> = context.meteoDataStore.data.map { prefs ->
+        val raw = prefs[dismissedUnreachableSourcesKey] ?: return@map emptySet()
+        raw.split(",").mapNotNull { token ->
+            val clean = token.trim()
+            if (clean.isEmpty()) null else runCatching { AlertSource.valueOf(clean) }.getOrNull()
+        }.toSet()
+    }
+
+    suspend fun saveDismissedUnreachableSources(sources: Set<AlertSource>) {
+        context.meteoDataStore.edit { prefs ->
+            if (sources.isEmpty()) {
+                prefs.remove(dismissedUnreachableSourcesKey)
+            } else {
+                prefs[dismissedUnreachableSourcesKey] = sources.joinToString(",") { it.name }
+            }
+        }
     }
 
     suspend fun savePreferences(preferences: AppPreferences) {

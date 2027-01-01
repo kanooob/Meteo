@@ -176,7 +176,7 @@ fun SettingsCategory.summaryFr(
                     "Silencieux".takeIf { wpPrefs.forceNightOnSilent },
                     "Sommeil".takeIf { wpPrefs.forceNightOnBedtime }
                 )
-                if (triggers.isEmpty()) "Désactivé" else "Auto (${triggers.joinToString(", ")})"
+                if (triggers.isEmpty()) "Désactivé" else "Déclencheurs : ${triggers.joinToString(", ")}"
             }
         }
         SettingsCategory.COLORS -> {

@@ -41,7 +41,10 @@ object OpenMeteoMapper {
             capeJkg = dto.current.cape?.coerceAtLeast(0.0),
             dustUgM3 = aqCurrent?.dust?.coerceAtLeast(0.0),
             pm10UgM3 = aqCurrent?.pm10?.coerceAtLeast(0.0),
-            pm25UgM3 = aqCurrent?.pm25?.coerceAtLeast(0.0)
+            pm25UgM3 = aqCurrent?.pm25?.coerceAtLeast(0.0),
+            shortwaveRadiationWm2 = dto.current.shortwaveRadiation?.coerceAtLeast(0.0),
+            directRadiationWm2 = dto.current.directRadiation?.coerceAtLeast(0.0),
+            diffuseRadiationWm2 = dto.current.diffuseRadiation?.coerceAtLeast(0.0)
         )
 
         val currentDateTime = WeatherSceneSelector.parseIsoLocal(dto.current.time)
@@ -70,7 +73,10 @@ object OpenMeteoMapper {
                 windGustsKmh = dto.hourly.windGusts10m.getOrNull(i)?.coerceAtLeast(0.0),
                 windDirectionDeg = dto.hourly.windDirection10m.getOrNull(i),
                 pressureHpa = dto.hourly.pressureMsl.getOrNull(i),
-                uvIndex = dto.hourly.uvIndex.getOrNull(i)?.coerceAtLeast(0.0)
+                uvIndex = dto.hourly.uvIndex.getOrNull(i)?.coerceAtLeast(0.0),
+                shortwaveRadiationWm2 = dto.hourly.shortwaveRadiation.getOrNull(i)?.coerceAtLeast(0.0),
+                directRadiationWm2 = dto.hourly.directRadiation.getOrNull(i)?.coerceAtLeast(0.0),
+                diffuseRadiationWm2 = dto.hourly.diffuseRadiation.getOrNull(i)?.coerceAtLeast(0.0)
             )
         }
 

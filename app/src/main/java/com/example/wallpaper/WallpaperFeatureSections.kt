@@ -108,7 +108,7 @@ fun WallpaperColorPaletteSection(
     if (prefs.colorSource == WallpaperColorSource.MATERIAL_YOU && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Android 12+ requis pour la palette système dynamique : teinte par défaut appliquée.",
+            text = "Android 12 ou plus récent est requis pour la palette système dynamique : teinte par défaut appliquée.",
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFFFFD86B)
         )
@@ -131,7 +131,9 @@ fun WallpaperColorPaletteSection(
                     selectedLabelColor = Color.White,
                     labelColor = TextSecondaryWhite
                 ),
-                modifier = Modifier.testTag("wp_color_source_${source.name}")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("wp_color_source_${source.name}")
             )
         }
     }
@@ -537,7 +539,9 @@ fun FestiveAnimationsSection(
                         selectedLabelColor = Color.White,
                         labelColor = TextSecondaryWhite
                     ),
-                    modifier = Modifier.testTag("wp_festive_cat_${category.name}")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("wp_festive_cat_${category.name}")
                 )
             }
         }

@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 enum class WallpaperColorSource(val labelFr: String, val descFr: String) {
     WEATHER_DEFAULT("Météo", "Couleurs naturelles de la scène météo en cours"),
     SCENE_ADAPTIVE("Depuis la scène", "Extrait la palette dominante de la scène pour le système, l'application et le widget"),
-    MATERIAL_YOU("Material You", "Utilise la palette dynamique du téléphone (Android 12+)"),
+    MATERIAL_YOU("Material You", "Utilise la palette dynamique du téléphone (Android 12 ou plus récent)"),
     MANUAL("Prédéfinie", "Applique l'une des palettes harmonisées proposées"),
     CUSTOM("Personnalisée", "Applique vos 3 couleurs personnalisées au fond, à Material You et aux cartes")
 }
