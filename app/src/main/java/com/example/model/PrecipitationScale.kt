@@ -264,7 +264,7 @@ object PrecipitationScale {
 
     /** Étiquette française synthétique de l'échelle pour le mode Démo. */
     fun describeRateFr(mmH: Double?): String {
-        if (mmH == null) return "Auto (réel)"
+        if (mmH == null) return "Automatique"
         return when {
             mmH < 0.1 -> "Bruine à peine visible"
             mmH < 0.5 -> "Pluie très faible"

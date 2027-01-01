@@ -58,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.FestiveCategory
-import com.example.model.FestiveEvent
 import com.example.model.ForcedNightStyle
 import com.example.model.HolidayCalendar
 import com.example.model.ManualPalettePreset
@@ -449,8 +448,8 @@ fun ForcedNightStyleSection(
 }
 
 /**
- * Réglages des animations discrètes de fêtes et d'événements astronomiques (100 % locales)
- * avec mode démo pour forcer chaque animation immédiatement.
+ * Réglages des animations discrètes de fêtes et d'événements astronomiques (100 % locales).
+ * Les simulations forcées sont isolées dans la catégorie « Démo ».
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -600,49 +599,12 @@ fun FestiveAnimationsSection(
         }
     }
 
-    // Mode démo : tester chaque animation quelle que soit la date
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(10.dp))
     Text(
-        text = "Mode démo des fêtes (aperçu immédiat)",
-        style = MaterialTheme.typography.titleSmall,
-        color = RainAccent
+        text = "Pour tester une animation immédiatement sans attendre sa date, utilisez la catégorie « Démo ».",
+        style = MaterialTheme.typography.labelSmall,
+        color = TextTertiaryWhite
     )
-    Spacer(modifier = Modifier.height(6.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        FilterChip(
-            selected = prefs.demoFestiveEvent == null,
-            onClick = { onUpdate(prefs.copy(demoFestiveEvent = null)) },
-            label = { Text("Auto (date réelle)") },
-            shape = RoundedCornerShape(12.dp),
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MeteoPrimary,
-                selectedLabelColor = Color.White,
-                labelColor = TextSecondaryWhite
-            ),
-            modifier = Modifier.testTag("wp_festive_demo_AUTO")
-        )
-        FestiveEvent.entries.forEach { event ->
-            val selected = prefs.demoFestiveEvent == event
-            FilterChip(
-                selected = selected,
-                onClick = {
-                    onUpdate(prefs.copy(demoFestiveEvent = if (selected) null else event))
-                },
-                label = { Text(event.labelFr) },
-                shape = RoundedCornerShape(12.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFFFFD86B).copy(alpha = 0.28f),
-                    selectedLabelColor = Color.White,
-                    labelColor = TextSecondaryWhite
-                ),
-                modifier = Modifier.testTag("wp_festive_demo_${event.name}")
-            )
-        }
-    }
 }
 
 private fun showBirthdayPickerDialog(

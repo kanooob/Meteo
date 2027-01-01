@@ -51,6 +51,11 @@ data class WallpaperPreferences(
     val paletteIntensity: Float = 0.45f,
     val applyPaletteToApp: Boolean = true,
     val applyPaletteToWidget: Boolean = true,
+    // v0.14.0 : Couleurs personnalisées et palette de l'image statique / icône adaptative
+    val customPrimaryArgb: Int = ManualPalettePreset.OCEAN.primaryArgb,
+    val customSecondaryArgb: Int = ManualPalettePreset.OCEAN.secondaryArgb,
+    val customTertiaryArgb: Int = ManualPalettePreset.OCEAN.tertiaryArgb,
+    val staticIconPaletteId: String = AppIconPalette.OCEAN.name,
     // v0.13.0 : Style visuel de la nuit forcée (défaut : météo réelle rendue de nuit)
     val forcedNightStyle: ForcedNightStyle = ForcedNightStyle.WEATHER_NIGHT,
     // v0.13.0 : Animations de fêtes et d'événements astronomiques (100 % locales)

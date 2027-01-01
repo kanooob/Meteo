@@ -296,10 +296,10 @@ private fun WindDetailContent(snapshot: WeatherSnapshot, windUnit: WindSpeedUnit
         HourlyMetricList(
             rows = next24.take(12).map { h ->
                 val dir = h.windDirectionDeg?.let { WmoWeather.windDirectionLabel(it) } ?: "—"
-                val gust = h.windGustsKmh?.let { " (raf. ${WeatherFormatter.formatWind(it, windUnit)})" } ?: ""
+                val gust = h.windGustsKmh?.let { " (rafales ${WeatherFormatter.formatWind(it, windUnit)})" } ?: ""
                 Triple(
                     WeatherFormatter.formatHourLabel(h.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds),
-                    "Dir. $dir$gust",
+                    "Direction $dir$gust",
                     h.windSpeedKmh?.let { WeatherFormatter.formatWind(it, windUnit) } ?: "—"
                 )
             }
@@ -345,20 +345,11 @@ private fun HumidityDetailContent(snapshot: WeatherSnapshot, tempUnit: Temperatu
 @Composable
 private fun PressureDetailContent(snapshot: WeatherSnapshot) {
     val current = snapshot.current
-    val next24 = snapshot.hourly.take(24)
-    val startPressure = next24.firstNotNullOfOrNull { it.pressureHpa } ?: current.pressureHpa
-    val endPressure = next24.lastOrNull { it.pressureHpa != null }?.pressureHpa
-    val delta = endPressure?.let { it - startPressure }
-    val trendLabel = when {
-        delta == null -> "Tendance non disponible"
-        delta >= 2.0 -> "En hausse (+${String.format(Locale.FRANCE, "%.1f", delta)} hPa sur 24 h)"
-        delta <= -2.0 -> "En baisse (${String.format(Locale.FRANCE, "%.1f", delta)} hPa sur 24 h)"
-        else -> "Stable (${String.format(Locale.FRANCE, "%+.1f", delta)} hPa sur 24 h)"
-    }
+    val trend = computePressureTrend(snapshot)
 
     MetricHeroValue(
         primary = WeatherFormatter.formatPressure(current.pressureHpa),
-        secondary = "${WmoWeather.pressureLabel(current.pressureHpa)} • $trendLabel"
+        secondary = "${WmoWeather.pressureLabel(current.pressureHpa)} • ${trend.detailLabelFr}"
     )
     Spacer(modifier = Modifier.height(10.dp))
     ExplanationCard(
@@ -419,12 +410,11 @@ private fun UvDetailContent(snapshot: WeatherSnapshot) {
 @Composable
 private fun PrecipitationDetailContent(snapshot: WeatherSnapshot) {
     val next24 = snapshot.hourly.take(24)
-    val total24h = next24.sumOf { it.precipitationMm }
-    val maxProb = snapshot.daily.firstOrNull()?.precipitationProbabilityMax ?: next24.maxOfOrNull { it.precipitationProbability } ?: 0
+    val summary = computePrecipitationSummary(snapshot)
 
     MetricHeroValue(
-        primary = WeatherFormatter.formatPrecipitationMm(total24h),
-        secondary = "Cumul sur 24 h • Probabilité max $maxProb %"
+        primary = WeatherFormatter.formatPrecipitationMm(summary.totalMm24h),
+        secondary = "Cumul sur 24 heures • Probabilité maximale ${summary.maxProbabilityPercent} %"
     )
     Spacer(modifier = Modifier.height(10.dp))
     ExplanationCard(
@@ -596,7 +586,8 @@ private fun HourlyDetailContent(
 ) {
     ExplanationCard("Prévisions heure par heure sur les 48 prochaines heures dans le fuseau horaire local de la ville.")
     Spacer(modifier = Modifier.height(12.dp))
-    snapshot.hourly.take(24).forEachIndexed { idx, h ->
+    val next48 = snapshot.hourly.take(48)
+    next48.forEachIndexed { idx, h ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -604,10 +595,10 @@ private fun HourlyDetailContent(
                 .padding(vertical = 8.dp)
         ) {
             Text(
-                text = if (idx == 0) "Maint." else WeatherFormatter.formatHourLabel(h.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds),
+                text = if (idx == 0) "Maintenant" else WeatherFormatter.formatHourLabel(h.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds),
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
-                modifier = Modifier.width(56.dp)
+                modifier = Modifier.width(86.dp)
             )
             val effectiveCode = effectiveHourlyWeatherCode(h)
             WeatherVectorIcon(weatherCode = effectiveCode, isDay = h.isDay, size = 24.dp)
@@ -619,7 +610,7 @@ private fun HourlyDetailContent(
                     color = Color.White
                 )
                 val extras = buildList {
-                    add("Pluie ${h.precipitationProbability}%")
+                    add("Pluie ${h.precipitationProbability} %")
                     h.windSpeedKmh?.let { add(WeatherFormatter.formatWind(it, windUnit)) }
                 }.joinToString(" • ")
                 Text(text = extras, style = MaterialTheme.typography.labelSmall, color = TextTertiaryWhite)
@@ -631,7 +622,7 @@ private fun HourlyDetailContent(
                 color = Color.White
             )
         }
-        if (idx < 23) HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        if (idx < next48.lastIndex) HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
     }
 }
 

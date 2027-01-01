@@ -120,7 +120,10 @@ fun WeatherDashboardScreen(
     onDismissBanner: () -> Unit,
     onAlertClick: (WeatherAlert) -> Unit,
     onMetricClick: (MetricDetailType) -> Unit = {},
-    onDisableDemo: () -> Unit = {}
+    onDisableDemo: () -> Unit = {},
+    onDismissUnreachableSources: (Collection<com.example.model.AlertSource>) -> Unit = {},
+    onClosePreviewCity: () -> Unit = {},
+    onSavePreviewCity: () -> Unit = {}
 ) {
     // Horloge légère (1 tick/min, ou 1 s pendant la transition de lever) pour expirer les alertes et synchroniser lever/coucher
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -285,6 +288,9 @@ fun WeatherDashboardScreen(
         context,
         uiState.wallpaperPreferences.colorSource,
         uiState.wallpaperPreferences.manualPalettePreset,
+        uiState.wallpaperPreferences.customPrimaryArgb,
+        uiState.wallpaperPreferences.customSecondaryArgb,
+        uiState.wallpaperPreferences.customTertiaryArgb,
         uiState.wallpaperPreferences.paletteIntensity,
         backgroundScene,
         hasSevereAlert
@@ -419,35 +425,105 @@ fun WeatherDashboardScreen(
                 }
             }
 
-            // Carrousel horizontal des villes favorites avec pull-to-refresh
+            // Barre de consultation temporaire (ville recherchée jamais ajoutée silencieusement aux favoris)
+            AnimatedVisibility(visible = uiState.transientPreviewCity != null) {
+                uiState.transientPreviewCity?.let { preview ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0E223D).copy(alpha = 0.86f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, RainAccent.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("transient_preview_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = "Consultation : ${preview.name}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = onSavePreviewCity,
+                                colors = ButtonDefaults.buttonColors(containerColor = MeteoPrimary, contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("save_preview_city_button")
+                            ) {
+                                Text("Ajouter", style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(
+                                onClick = onClosePreviewCity,
+                                modifier = Modifier.testTag("close_preview_city_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Quitter la consultation",
+                                    tint = TextSecondaryWhite
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Carrousel horizontal des villes favorites (ou ville consultée temporairement) avec pull-to-refresh
             PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.weight(1f)
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize()
-                ) { pageIndex ->
-                    val city = uiState.cities.getOrNull(pageIndex) ?: uiState.activeCity
-                    val cityState = uiState.weatherByCityId[city.id] ?: CityWeatherState(city = city)
-                    val pageAlerts = if (pageIndex == uiState.selectedCityIndex) activeAlerts else {
-                        cityState.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
-                    }
+                val preview = uiState.transientPreviewCity
+                if (preview != null) {
                     CityWeatherPage(
-                        cityState = cityState,
-                        alerts = pageAlerts,
+                        cityState = uiState.weatherByCityId[preview.id] ?: CityWeatherState(city = preview),
+                        alerts = activeAlerts,
                         tempUnit = uiState.preferences.temperatureUnit,
                         windUnit = uiState.preferences.windSpeedUnit,
                         nowEpochMillis = nowEpochMillis,
                         demoVariant = uiState.preferences.demoWeatherVariant,
                         demoMoonPhase = uiState.preferences.demoMoonPhase,
                         demoForceNight = uiState.preferences.demoForceNight,
+                        dismissedUnreachableSources = uiState.dismissedUnreachableSources,
+                        onDismissUnreachableSources = onDismissUnreachableSources,
                         onAlertClick = onAlertClick,
                         onDisableDemo = onDisableDemo,
-                        onRetry = { onRetryCity(city) },
+                        onRetry = { onRetryCity(preview) },
                         onMetricClick = onMetricClick
                     )
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { pageIndex ->
+                        val city = uiState.cities.getOrNull(pageIndex) ?: uiState.activeCity
+                        val cityState = uiState.weatherByCityId[city.id] ?: CityWeatherState(city = city)
+                        val pageAlerts = if (pageIndex == uiState.selectedCityIndex) activeAlerts else {
+                            cityState.alertsCache?.activeAlerts(nowEpochMillis).orEmpty()
+                        }
+                        CityWeatherPage(
+                            cityState = cityState,
+                            alerts = pageAlerts,
+                            tempUnit = uiState.preferences.temperatureUnit,
+                            windUnit = uiState.preferences.windSpeedUnit,
+                            nowEpochMillis = nowEpochMillis,
+                            demoVariant = uiState.preferences.demoWeatherVariant,
+                            demoMoonPhase = uiState.preferences.demoMoonPhase,
+                            demoForceNight = uiState.preferences.demoForceNight,
+                            dismissedUnreachableSources = uiState.dismissedUnreachableSources,
+                            onDismissUnreachableSources = onDismissUnreachableSources,
+                            onAlertClick = onAlertClick,
+                            onDisableDemo = onDisableDemo,
+                            onRetry = { onRetryCity(city) },
+                            onMetricClick = onMetricClick
+                        )
+                    }
                 }
             }
         }
@@ -561,16 +637,25 @@ private fun CityWeatherPage(
     demoVariant: WeatherVariant?,
     demoMoonPhase: com.example.model.MoonPhase?,
     demoForceNight: Boolean,
+    dismissedUnreachableSources: Set<com.example.model.AlertSource>,
+    onDismissUnreachableSources: (Collection<com.example.model.AlertSource>) -> Unit,
     onAlertClick: (WeatherAlert) -> Unit,
     onDisableDemo: () -> Unit,
     onRetry: () -> Unit,
     onMetricClick: (MetricDetailType) -> Unit
 ) {
     val snapshot = cityState.snapshot
-    val unreachableSources = remember(cityState.alertsCache, snapshot) {
+    val allUnreachable = cityState.alertsCache?.allApplicableSourcesUnreachable == true
+    val visibleUnreachableEnum = remember(cityState.alertsCache, dismissedUnreachableSources, allUnreachable) {
+        val raw = cityState.alertsCache?.unreachableSources.orEmpty()
+        if (allUnreachable) raw else raw.filterNot { it in dismissedUnreachableSources }
+    }
+    val unreachableSources = remember(visibleUnreachableEnum, snapshot, allUnreachable) {
         buildList {
-            cityState.alertsCache?.unreachableSources?.forEach { add(it.shortName) }
-            if (snapshot?.airQualityStatus == AirQualityStatus.UNREACHABLE) {
+            visibleUnreachableEnum.forEach { add(it.shortName) }
+            if (snapshot?.airQualityStatus == AirQualityStatus.UNREACHABLE &&
+                (allUnreachable || visibleUnreachableEnum.isNotEmpty() || cityState.alertsCache == null)
+            ) {
                 add("Qualité de l'air")
             }
         }
@@ -586,7 +671,7 @@ private fun CityWeatherPage(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
         ) {
-            // Section héros en haut (nom de ville, heure, énorme température 88sp fine, condition, ressenti, max/min)
+            // Section héros en haut (nom de ville, heure, grande température, condition, ressenti, max/min)
             item(key = "hero_${cityState.city.id}") {
                 HeroHeader(
                     city = cityState.city,
@@ -618,15 +703,16 @@ private fun CityWeatherPage(
                 }
             }
 
+            // Notice sobre et refermable une fois pour les sources secondaires injoignables (ex. ReliefWeb)
             if (unreachableSources.isNotEmpty()) {
                 item(key = "unreachable_sources_${cityState.city.id}") {
                     val isSingle = unreachableSources.size == 1
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1F1B10).copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF1A1812).copy(alpha = 0.62f),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            Color(0xFFFFD86B).copy(alpha = 0.55f)
+                            Color(0xFFFFD86B).copy(alpha = if (allUnreachable) 0.58f else 0.30f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -634,24 +720,38 @@ private fun CityWeatherPage(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CloudOff,
                                 contentDescription = if (isSingle) "Source injoignable" else "Sources injoignables",
                                 tint = Color(0xFFFFD86B),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isSingle) {
-                                    "Source injoignable : ${unreachableSources.first()}. Aucune alerte ni mesure n'est supposée absente."
+                                    "${unreachableSources.first()} est actuellement injoignable. État détaillé dans Réglages > Alertes."
                                 } else {
-                                    "Sources injoignables : ${unreachableSources.joinToString(", ")}. Aucune alerte ni mesure n'est supposée absente."
+                                    "Sources injoignables : ${unreachableSources.joinToString(", ")}."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.94f)
+                                color = Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.weight(1f)
                             )
+                            if (!allUnreachable && visibleUnreachableEnum.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onDismissUnreachableSources(visibleUnreachableEnum) },
+                                    modifier = Modifier.testTag("dismiss_unreachable_sources_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Masquer cette notice",
+                                        tint = TextSecondaryWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

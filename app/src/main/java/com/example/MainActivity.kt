@@ -88,7 +88,10 @@ class MainActivity : ComponentActivity() {
                     onDismissBanner = viewModel::dismissBanner,
                     onAlertClick = viewModel::openAlertDetail,
                     onMetricClick = viewModel::openMetricDetail,
-                    onDisableDemo = viewModel::disableDemoDisaster
+                    onDisableDemo = viewModel::disableDemoDisaster,
+                    onDismissUnreachableSources = viewModel::dismissUnreachableSources,
+                    onClosePreviewCity = viewModel::closeTransientPreview,
+                    onSavePreviewCity = viewModel::saveTransientPreviewToFavorites
                 )
 
                 if (uiState.isSearchSheetOpen) {
@@ -96,7 +99,8 @@ class MainActivity : ComponentActivity() {
                         searchState = uiState.searchState,
                         existingCityIds = uiState.cities.map { it.id }.toSet(),
                         onQueryChange = viewModel::onSearchQueryChanged,
-                        onSelectCity = viewModel::addAndSelectCity,
+                        onPreviewCity = viewModel::previewCityWithoutSaving,
+                        onAddFavoriteCity = viewModel::addAndSelectCity,
                         onDismiss = viewModel::closeSearchSheet
                     )
                 }
@@ -116,26 +120,31 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (uiState.isSettingsSheetOpen) {
-                    val hasRealAlert = uiState.activeWeather.alertsCache
-                        ?.activeAlerts(System.currentTimeMillis())
-                        ?.isNotEmpty() == true
+                    val activeWeather = uiState.activeWeather
                     SettingsSheet(
                         preferences = uiState.preferences,
+                        wallpaperPreferences = uiState.wallpaperPreferences,
                         cities = uiState.cities,
+                        previewCity = uiState.activeCity,
+                        previewSnapshot = activeWeather.snapshot,
+                        previewAlertsCache = activeWeather.alertsCache,
                         isPowerSaveMode = uiState.isPowerSaveMode,
-                        hasActiveRealAlert = hasRealAlert,
                         onTempUnitChange = viewModel::setTemperatureUnit,
                         onWindUnitChange = viewModel::setWindSpeedUnit,
                         onDefaultCityChange = viewModel::setDefaultCity,
                         onAnimationsEnabledChange = viewModel::setAnimationsEnabled,
                         onDisasterEffectsEnabledChange = viewModel::setDisasterEffectsEnabled,
+                        onWallpaperPreferencesChange = viewModel::updateWallpaperPreferences,
                         onDemoDisasterChange = viewModel::setDemoDisaster,
                         onDemoVariantChange = viewModel::setDemoWeatherVariant,
                         onToggleDemoPhenomenon = viewModel::toggleDemoPhenomenon,
                         onDemoMoonPhaseChange = viewModel::setDemoMoonPhase,
                         onDemoForceNightChange = viewModel::setDemoForceNight,
                         onDemoPrecipitationChange = viewModel::setDemoPrecipitationMmH,
-                        onClearDemoVariants = viewModel::clearAllDemoVariants,
+                        onDemoFestiveEventChange = viewModel::setDemoFestiveEvent,
+                        onResetAllDemo = viewModel::clearAllDemoOverrides,
+                        onOpenSearch = viewModel::openSearchSheet,
+                        onOpenFavorites = viewModel::openFavoritesSheet,
                         onDismiss = viewModel::closeSettingsSheet
                     )
                 }

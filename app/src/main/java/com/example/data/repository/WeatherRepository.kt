@@ -97,20 +97,71 @@ class WeatherRepository(
     suspend fun searchCities(
         query: String,
         referenceLat: Double? = null,
-        referenceLon: Double? = null
+        referenceLon: Double? = null,
+        referenceCountry: String? = null
     ): Result<List<City>> {
         val trimmed = query.trim()
         if (trimmed.length < 2) return Result.success(emptyList())
         return try {
-            val response = client.geocodingApi.searchCities(query = trimmed, count = 15)
+            val response = client.geocodingApi.searchCities(query = trimmed, count = 20)
             val rawCities = response.results.orEmpty().map(OpenMeteoMapper::toCity)
-            val preferFrance = java.util.Locale.getDefault().language.equals("fr", ignoreCase = true)
-            val sorted = rawCities.sortedWith(
+            val sorted = rankSearchCities(
+                cities = rawCities,
+                query = trimmed,
+                referenceLat = referenceLat,
+                referenceLon = referenceLon,
+                referenceCountry = referenceCountry
+            )
+            Result.success(sorted.take(10))
+        } catch (e: Exception) {
+            Result.failure(Exception(toFrenchError(e)))
+        }
+    }
+
+    companion object {
+        /**
+         * Trie les résultats de recherche :
+         * 1. Correspondance exacte du nom normalisé
+         * 2. Pays de l'appareil / de la ville active (ex. France pour langue fr)
+         * 3. Proximité géographique avec la ville active
+         */
+        fun rankSearchCities(
+            cities: List<City>,
+            query: String,
+            referenceLat: Double? = null,
+            referenceLon: Double? = null,
+            referenceCountry: String? = null,
+            deviceCountryCode: String = java.util.Locale.getDefault().country,
+            deviceLanguage: String = java.util.Locale.getDefault().language
+        ): List<City> {
+            val normQuery = com.example.model.AlertUtils.normalizeText(query)
+            val preferredCountries = buildSet {
+                if (!referenceCountry.isNullOrBlank()) {
+                    add(com.example.model.AlertUtils.normalizeText(referenceCountry))
+                }
+                if (deviceCountryCode.isNotBlank()) {
+                    val loc = java.util.Locale("", deviceCountryCode)
+                    add(com.example.model.AlertUtils.normalizeText(deviceCountryCode))
+                    add(com.example.model.AlertUtils.normalizeText(loc.getDisplayCountry(java.util.Locale.FRENCH)))
+                    add(com.example.model.AlertUtils.normalizeText(loc.getDisplayCountry(java.util.Locale.ENGLISH)))
+                }
+                if (deviceLanguage.equals("fr", ignoreCase = true) && isEmpty()) {
+                    add("france")
+                    add("fr")
+                }
+            }.filter { it.isNotBlank() }.toSet()
+
+            fun matchesPreferredCountry(city: City): Boolean {
+                if (preferredCountries.isEmpty()) return false
+                val normCityCountry = com.example.model.AlertUtils.normalizeText(city.country)
+                return normCityCountry.isNotBlank() && normCityCountry in preferredCountries
+            }
+
+            return cities.sortedWith(
                 compareByDescending<City> { city ->
-                    if (!preferFrance) 0
-                    else if (city.country.equals("France", ignoreCase = true) ||
-                        city.country.equals("FR", ignoreCase = true)
-                    ) 1 else 0
+                    if (normQuery.isNotBlank() && com.example.model.AlertUtils.normalizeText(city.name) == normQuery) 1 else 0
+                }.thenByDescending { city ->
+                    if (matchesPreferredCountry(city)) 1 else 0
                 }.thenBy { city ->
                     if (referenceLat != null && referenceLon != null) {
                         com.example.model.AlertUtils.distanceKm(
@@ -121,9 +172,6 @@ class WeatherRepository(
                     }
                 }
             )
-            Result.success(sorted.take(10))
-        } catch (e: Exception) {
-            Result.failure(Exception(toFrenchError(e)))
         }
     }
 

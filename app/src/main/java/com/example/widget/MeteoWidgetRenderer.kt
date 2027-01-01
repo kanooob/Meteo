@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.RectF
+import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
@@ -129,17 +130,14 @@ object MeteoWidgetRenderer {
             it.severity == AlertSeverity.RED || it.severity == AlertSeverity.VIOLET
         }
         val disaster = DisasterOverlay.fromAlerts(effectiveAlerts, appPrefs.disasterEffectsEnabled)
-        val usePalette = wpPrefs.applyPaletteToWidget && MeteoWidgetPrefs.isPaletteEnabled(context, appWidgetId)
-        val widgetPalette = if (usePalette) {
-            SystemPaletteExtractor.resolveForScene(
-                context = context,
-                prefs = wpPrefs,
-                scene = scene,
-                hasSevereAlert = hasSevereAlert
-            )
-        } else {
-            null
-        }
+        val useCustomPalette = wpPrefs.applyPaletteToWidget && MeteoWidgetPrefs.isPaletteEnabled(context, appWidgetId)
+        val scenePalette = SystemPaletteExtractor.resolveForScene(
+            context = context,
+            prefs = wpPrefs,
+            scene = scene,
+            hasSevereAlert = hasSevereAlert
+        )
+        val widgetPalette = if (useCustomPalette) scenePalette else null
         val widgetFestive = HolidayCalendar.resolveActiveEvent(
             epochMillis = now,
             zoneId = zone,
@@ -185,6 +183,13 @@ object MeteoWidgetRenderer {
                     views.setViewVisibility(R.id.widget_alert_pill, View.GONE)
                 }
 
+                // Teinte subtilement le bandeau horaire et la pastille d'alerte aux couleurs de la scène
+                val rowTint = scenePalette.cardSurfaceArgb(baseAlpha = 0.42f)
+                views.setInt(R.id.widget_hourly_row, "setBackgroundColor", rowTint)
+                if (topAlert != null) {
+                    views.setInt(R.id.widget_alert_pill, "setBackgroundColor", topAlert.severity.containerColorArgb.toInt())
+                }
+
                 val hourlyIds = if (size == MeteoWidgetSize.LARGE) {
                     intArrayOf(R.id.widget_h0, R.id.widget_h1, R.id.widget_h2, R.id.widget_h3, R.id.widget_h4)
                 } else {
@@ -199,7 +204,7 @@ object MeteoWidgetRenderer {
                             snapshot.utcOffsetSeconds
                         )
                         val temp = WeatherFormatter.formatTemp(h.temperatureC, appPrefs.temperatureUnit)
-                        val rain = if (h.precipitationProbability >= 20) "\n${h.precipitationProbability}%" else ""
+                        val rain = if (h.precipitationProbability >= 20) "\n${h.precipitationProbability} %" else ""
                         views.setTextViewText(hourlyIds[i], "$label\n$temp$rain")
                     } else {
                         views.setTextViewText(hourlyIds[i], "")
@@ -228,8 +233,10 @@ object MeteoWidgetRenderer {
             views.setTextViewText(R.id.widget_high_low, "")
         }
 
-        // Tap : ouvre l'application directement sur la bonne ville
+        // Tap : ouvre l'application directement sur la ville affichée par ce widget (URI unique par widget/ville)
         val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.example.ACTION_OPEN_CITY"
+            data = Uri.parse("meteo://city/${Uri.encode(city.id)}/$appWidgetId")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_CITY_ID, city.id)
         }

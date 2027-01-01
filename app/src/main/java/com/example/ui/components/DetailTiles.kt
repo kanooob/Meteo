@@ -141,7 +141,9 @@ fun WeatherDetailGrid(
             )
         }
 
-        // Ligne 3 : Pression & Précipitations
+        // Ligne 3 : Pression & Précipitations (calculs partagés avec les feuilles de détail)
+        val pressureTrend = computePressureTrend(snapshot)
+        val precipSummary = computePrecipitationSummary(snapshot)
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
@@ -150,6 +152,7 @@ fun WeatherDetailGrid(
         ) {
             PressureTile(
                 pressureHpa = current.pressureHpa,
+                trendShortFr = pressureTrend.shortLabelFr,
                 onClick = { onTileClick(MetricDetailType.PRESSURE) },
                 modifier = Modifier
                     .weight(1f)
@@ -157,8 +160,8 @@ fun WeatherDetailGrid(
                     .testTag("tile_pressure")
             )
             PrecipitationTile(
-                maxProb = today?.precipitationProbabilityMax ?: 0,
-                totalMm24h = precipitation24h,
+                maxProb = precipSummary.maxProbabilityPercent,
+                totalMm24h = precipSummary.totalMm24h,
                 onClick = { onTileClick(MetricDetailType.PRECIPITATION) },
                 modifier = Modifier
                     .weight(1f)
@@ -223,32 +226,47 @@ private fun WindTile(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "D'où : $cardinal → $toCardinal",
+                    text = "De $cardinal vers $toCardinal",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryWhite,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Canvas(modifier = Modifier.size(44.dp)) {
-                val r = size.minDimension * 0.42f
-                val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.22f),
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 2.5f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "N",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiaryWhite,
+                    fontWeight = FontWeight.Bold
                 )
-                // La flèche pointe dans la direction vers laquelle le vent souffle (+180°).
-                rotate(degrees = (directionDeg + 180.0).toFloat(), pivot = center) {
-                    val arrow = Path().apply {
-                        moveTo(center.x, center.y - r * 0.72f)
-                        lineTo(center.x + r * 0.34f, center.y + r * 0.44f)
-                        lineTo(center.x, center.y + r * 0.16f)
-                        lineTo(center.x - r * 0.34f, center.y + r * 0.44f)
-                        close()
+                Canvas(modifier = Modifier.size(40.dp)) {
+                    val r = size.minDimension * 0.44f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.24f),
+                        radius = r,
+                        center = center,
+                        style = Stroke(width = 2.5f)
+                    )
+                    // Repère nord discret en haut du cercle.
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.55f),
+                        start = Offset(center.x, center.y - r - 2f),
+                        end = Offset(center.x, center.y - r + 5f),
+                        strokeWidth = 2f
+                    )
+                    // La flèche pointe dans la direction vers laquelle le vent souffle (+180°).
+                    rotate(degrees = (directionDeg + 180.0).toFloat(), pivot = center) {
+                        val arrow = Path().apply {
+                            moveTo(center.x, center.y - r * 0.72f)
+                            lineTo(center.x + r * 0.34f, center.y + r * 0.44f)
+                            lineTo(center.x, center.y + r * 0.16f)
+                            lineTo(center.x - r * 0.34f, center.y + r * 0.44f)
+                            close()
+                        }
+                        drawPath(path = arrow, color = Color.White)
                     }
-                    drawPath(path = arrow, color = Color.White)
                 }
             }
         }
@@ -602,9 +620,57 @@ fun MiniMoonPhaseDisc(
     }
 }
 
+data class PressureTrendSummary(
+    val deltaHpa: Double?,
+    val shortLabelFr: String,
+    val detailLabelFr: String
+)
+
+fun computePressureTrend(snapshot: WeatherSnapshot): PressureTrendSummary {
+    val current = snapshot.current
+    val next24 = snapshot.hourly.take(24)
+    val startPressure = next24.firstNotNullOfOrNull { it.pressureHpa } ?: current.pressureHpa
+    val endPressure = next24.lastOrNull { it.pressureHpa != null }?.pressureHpa
+    val delta = endPressure?.let { it - startPressure }
+    val locale = java.util.Locale.FRANCE
+    return when {
+        delta == null -> PressureTrendSummary(null, "Tendance indisponible", "Tendance non disponible")
+        delta >= 2.0 -> PressureTrendSummary(
+            delta,
+            "En hausse (${String.format(locale, "+%.1f", delta)} hPa)",
+            "En hausse (${String.format(locale, "+%.1f", delta)} hPa sur 24 heures)"
+        )
+        delta <= -2.0 -> PressureTrendSummary(
+            delta,
+            "En baisse (${String.format(locale, "%.1f", delta)} hPa)",
+            "En baisse (${String.format(locale, "%.1f", delta)} hPa sur 24 heures)"
+        )
+        else -> PressureTrendSummary(
+            delta,
+            "Stable (${String.format(locale, "%+.1f", delta)} hPa)",
+            "Stable (${String.format(locale, "%+.1f", delta)} hPa sur 24 heures)"
+        )
+    }
+}
+
+data class PrecipitationSummary(
+    val totalMm24h: Double,
+    val maxProbabilityPercent: Int
+)
+
+fun computePrecipitationSummary(snapshot: WeatherSnapshot): PrecipitationSummary {
+    val next24 = snapshot.hourly.take(24)
+    val total = next24.sumOf { it.precipitationMm }
+    val maxProb = snapshot.daily.firstOrNull()?.precipitationProbabilityMax
+        ?: next24.maxOfOrNull { it.precipitationProbability }
+        ?: 0
+    return PrecipitationSummary(totalMm24h = total, maxProbabilityPercent = maxProb)
+}
+
 @Composable
 private fun PressureTile(
     pressureHpa: Double,
+    trendShortFr: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -620,11 +686,13 @@ private fun PressureTile(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = WmoWeather.pressureLabel(pressureHpa),
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondaryWhite
+            text = "${WmoWeather.pressureLabel(pressureHpa)} • $trendShortFr",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondaryWhite,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         ThinIndicatorBar(
             progress = normalized,
             colors = listOf(TempCool, Color.White, TempWarm),
@@ -653,11 +721,13 @@ private fun PrecipitationTile(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "Prob. max $maxProb %",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondaryWhite
+            text = "Probabilité maximale $maxProb %",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondaryWhite,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         ThinIndicatorBar(
             progress = (maxProb / 100f).coerceIn(0f, 1f),
             colors = listOf(RainAccent.copy(alpha = 0.6f), RainAccent),

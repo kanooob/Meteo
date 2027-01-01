@@ -1,10 +1,57 @@
 # Météo
 
-**Version actuelle : `0.13.0`** (`versionCode = 14`, versioning [SemVer / SimVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.14.0`** (`versionCode = 15`, versioning [SemVer / SimVer](https://semver.org/lang/fr/) synchronisé entre `build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
 
-## Résumé des changements (v0.13.0)
+## Résumé des changements (v0.14.0)
+
+### Lot 1 — Menus : un seul arbre clair
+- Fusion complète des réglages de l'application et du fond d'écran animé dans un **arbre unique de 9 catégories** réutilisé à l'identique par `SettingsSheet` et `WallpaperSettingsActivity` :
+  1. **Affichage et unités**
+  2. **Fond d'écran animé**
+  3. **Nuit et lever**
+  4. **Couleurs et palettes**
+  5. **Fêtes et événements**
+  6. **Alertes**
+  7. **Villes et favoris**
+  8. **Démo** *(strictement isolée)*
+  9. **À propos**
+- En-tête d'état en haut des réglages (ville par défaut, fond d'écran animé actif/inactif, nuit forcée, nombre d'alertes actives), **recherche sans accents** dans les réglages, résumé dynamique d'une ligne par catégorie.
+- **Aperçu en direct** intégré directement dans *Fond d'écran animé*, *Nuit et lever*, *Couleurs et palettes*, *Fêtes et événements* et *Démo* sans quitter l'écran.
+- **Démo isolée** dans sa propre catégorie étiquetée **DÉMO**, avec bouton toujours visible **Revenir à la météo réelle** réinitialisant d'un geste toutes les simulations locales.
+- Libellés français harmonisés (`Automatique` partout à la place de `Auto (date réelle)` / `Auto (réel)` / `Réelle (auto)`), accords corrigés, abréviations retirées.
+
+### Lot 2 — Écran principal
+- Hiérarchie renforcée (ville/température/condition → alertes → prévisions → tuiles) sans masquage des tuiles au défilement ; ville toujours visible au-dessus des alertes dépliées.
+- Voile de lisibilité (`NativeSceneRenderer`) et opacité des cartes (`GlassWhiteSurface`, `TextTertiaryWhite`) renforcés pour les scènes claires, neige, brouillard et plein soleil.
+- Détail horaire affichant désormais réellement les **48 heures** (au lieu de 24), calculs partagés entre tuiles et feuilles de détail pour **Pression** (tendance 24 h visible sur la tuile) et **Précipitations** (`Probabilité maximale`), boussole du **Vent** clarifiée avec repère `N` et formulation *« De … vers … »*.
+
+### Lot 3 — Finition
+- **Icône adaptative, icône monochrome et image statique Material You** : choix parmi **7 palettes intégrées** (Océan, Forêt, Ambre, Lavande, Ardoise, Corail, Nuit) ou **3 couleurs personnalisées (RVB)** pour orienter Material You et l'écran de verrouillage. Application de l'icône adaptative sans réinstallation via `<activity-alias>` (note honnête sur le redémarrage éventuel du lanceur selon le constructeur / One UI). Vraie **icône monochrome thématique** (`ic_launcher_monochrome.xml`) lisible (soleil / nuage / colline) avec aperçus écran de verrouillage et icônes thématiques.
+- **Recherche de ville** : classement exact → pays de l'utilisateur / ville active → proximité (`Brest` France avant `Brest` Biélorussie). Dialogue **Consulter sans ajouter** / **Ajouter aux favoris** / **Annuler** : aucune ville recherchée n'est ajoutée en silence.
+- **Widget** teinté avec la palette de la scène courante (`widget_hourly_row` et pastille d'alerte) et URI unique par widget/ville pour garantir l'ouverture de la bonne ville au tap.
+- **ReliefWeb** (ou autre source secondaire injoignable) signalé sobrement une fois avec bouton de masquage, tout en gardant l'état détaillé dans **Réglages → Alertes** et un avertissement permanent si *toutes* les sources sont injoignables.
+- Zones tactiles d'au moins **48 dp** et respect de la taille de police système.
+
+### Où chaque ancien réglage a déménagé (v0.13.0 → v0.14.0)
+
+| Ancien réglage (app ou fond d'écran) | Nouvel emplacement unique |
+| :--- | :--- |
+| Unité de température, unité de vent, animations dans l'app | **Affichage et unités** |
+| Bouton *Appliquer*, animations du fond, infos discrètes, éléments superposés, intensité des particules | **Fond d'écran animé** |
+| Rester en nuit jusqu'au lever, horaires semaine/week-end, étendre à l'app, Ne pas déranger / Silencieux / Sommeil, aperçu transition 10 min, 4 styles de nuit forcée | **Nuit et lever** |
+| Source de couleurs, palettes prédéfinies, intensité, retour météo naturelle, accorder l'app / widgets *(+ nouvelles couleurs RVB personnalisées, icône adaptative/monochrome et image statique)* | **Couleurs et palettes** |
+| Activer les fêtes, catégories actives, anniversaire local | **Fêtes et événements** |
+| Pastille d'alerte fond d'écran, effets catastrophe (app et fond d'écran), état des sources | **Alertes** |
+| Ville par défaut au démarrage, ville du fond d'écran, accès recherche / favoris | **Villes et favoris** |
+| Démo catastrophe, variantes météo et phénomènes, phase lunaire, forcer la nuit, quantité de pluie, **démo des fêtes** *(retirée de Fêtes)* | **Démo** |
+| Version, sources, confidentialité, licence MIT | **À propos** |
+
+### Comment vérifier qu'aucun réglage n'a été perdu
+Toutes les clés DataStore existantes (`pref_*` et `wp_*` dans `LocalMeteoStore`) sont conservées à l'identique ; 4 clés optionnelles ont été ajoutées (`wp_custom_primary_argb`, `wp_custom_secondary_argb`, `wp_custom_tertiary_argb`, `wp_static_icon_palette`). Lors d'une mise à jour depuis `0.13.0` : vos unités, villes, favoris, préférences de nuit/lever, fête, anniversaire et palette active restent automatiquement chargés. Vérifiez l'en-tête d'état en haut de **Réglages** et lancez `./gradlew :app:testDebugUnitTest`.
+
+## Résumé conservé (v0.13.0)
 
 1. **Couleurs Material You & palette depuis la scène** (`WallpaperPalette`, `SystemPaletteExtractor`, `GlassCard`, `MeteoWallpaperService`, `MeteoWidgetRenderer`)
    - Nouveau choix de source de couleurs pour le fond d'écran animé : **Couleurs météo par défaut**, **Palette depuis la scène** (extraction de la teinte dominante de la scène réelle, transmise à Android via `WallpaperColors` API 27+/31+ et réutilisée dans l'app/widgets), **Material You système** (Android 12+ avec repli propre) ou **Palette manuelle** (6 thèmes : Océan, Forêt, Ambre, Lavande, Ardoise, Corail).
@@ -17,10 +64,11 @@ Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`m
    - Quand la nuit est forcée (heure de lever, Ne pas déranger, silencieux, sommeil ou démo), la météo courante (pluie, vent, neige, orage, brouillard, nuages, lune réelle) reste affichée de nuit par défaut — jamais remplacée par un ciel clair générique.
    - 4 styles sélectionnables avec aperçus visuels 2×2 en direct dans les réglages : **Météo actuelle de nuit** (défaut), **Nuit claire étoilée avec lune réelle**, **Nuit profonde** (très sombre, économe OLED) et **Nuit douce bleu profond**.
 
-### Comment tester en démo (v0.13.0)
-- **Couleurs Material You / scène** : ouvrir **Réglages → Personnaliser le fond d'écran → Couleurs du fond d'écran**, alterner **Palette depuis la scène**, **Material You** et **Manuelle** (Océan, Ambre, etc.), ajuster le curseur d'intensité en observant l'aperçu en direct, puis taper sur le bouton de retour aux couleurs météo. Tester aussi la case dédiée dans la configuration d'un widget.
-- **Animations de fêtes** : dans **Réglages → Personnaliser le fond d'écran → Animations de fêtes**, activer les animations, choisir les catégories (et éventuellement un anniversaire local), puis utiliser les pastilles du **Mode démo** (Feux d'artifice, Noël, Halloween, Saint-Valentin, Pâques, Anniversaire, Perséides, Éclipses…) pour prévisualiser immédiatement par-dessus la météo. Activer une alerte démo **Rouge** pour confirmer qu'elles se coupent automatiquement.
-- **Styles de nuit forcée** : dans **Réglages → Personnaliser le fond d'écran → Style de nuit forcée**, comparer les 4 aperçus 2×2, combiner avec une variante pluie/neige et l'option **Forcer la nuit (Démo)** pour vérifier que la météo réelle reste visible sous **Météo actuelle de nuit**, **Nuit profonde** et **Nuit douce bleu profond**.
+### Comment tester en démo (v0.14.0)
+- **Réglages unifiés** : ouvrir **Réglages**, tester la barre de recherche (`lune`, `icone`, `reliefweb`), ouvrir **Démo** et activer plusieurs simulations, vérifier que le bouton **Revenir à la météo réelle** les efface toutes d'un geste.
+- **Couleurs, icône et écran de verrouillage** : ouvrir **Réglages → Couleurs et palettes**, tester **Personnalisée** (curseurs RVB) et les 7 palettes d'icône adaptative/monochrome, puis **Appliquer l'icône adaptative** ou **Verrouillage**.
+- **Recherche de ville** : chercher `Brest`, vérifier que *Brest, Bretagne, France* apparaît en premier, puis tester **Consulter sans ajouter** (aucun ajout dans les favoris).
+
 
 ## Nouveautés conservées de la version `0.11.0`
 

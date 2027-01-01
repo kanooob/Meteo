@@ -1465,27 +1465,27 @@ class NativeSceneRenderer {
             cachedScrimHeight = height
             cachedScrimWidth = width
             cachedScrimBright = isBrightSky
-            val topBoost = if (isBrightSky) 0.08f else 0f
-            val midBoost = if (isBrightSky) 0.07f else 0f
+            val topBoost = if (isBrightSky) 0.14f else 0.02f
+            val midBoost = if (isBrightSky) 0.13f else 0.02f
             cachedAppScrimShader = LinearGradient(
                 0f, 0f, 0f, height,
                 intArrayOf(
-                    applyAlpha(Color.BLACK, 0.16f + topBoost),
-                    applyAlpha(Color.BLACK, 0.03f + midBoost),
-                    applyAlpha(Color.BLACK, 0.20f + midBoost),
-                    applyAlpha(Color.BLACK, 0.36f)
+                    applyAlpha(Color.BLACK, 0.18f + topBoost),
+                    applyAlpha(Color.BLACK, 0.05f + midBoost),
+                    applyAlpha(Color.BLACK, 0.22f + midBoost),
+                    applyAlpha(Color.BLACK, 0.40f)
                 ),
                 floatArrayOf(0f, 0.30f, 0.72f, 1f),
                 Shader.TileMode.CLAMP
             )
-            // Voile homogène subtil garantissant la lisibilité des icônes sur l'écran d'accueil
+            // Voile homogène garantissant la lisibilité des icônes sur l'écran d'accueil
             cachedWallpaperScrimShader = LinearGradient(
                 0f, 0f, 0f, height,
                 intArrayOf(
-                    applyAlpha(Color.BLACK, 0.22f + topBoost),
-                    applyAlpha(Color.BLACK, 0.18f + midBoost),
-                    applyAlpha(Color.BLACK, 0.22f + midBoost),
-                    applyAlpha(Color.BLACK, 0.34f)
+                    applyAlpha(Color.BLACK, 0.24f + topBoost),
+                    applyAlpha(Color.BLACK, 0.20f + midBoost),
+                    applyAlpha(Color.BLACK, 0.24f + midBoost),
+                    applyAlpha(Color.BLACK, 0.38f)
                 ),
                 floatArrayOf(0f, 0.32f, 0.72f, 1f),
                 Shader.TileMode.CLAMP

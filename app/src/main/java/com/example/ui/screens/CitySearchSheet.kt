@@ -60,37 +60,65 @@ fun CitySearchSheet(
     searchState: SearchUiState,
     existingCityIds: Set<String>,
     onQueryChange: (String) -> Unit,
-    onSelectCity: (City) -> Unit,
+    onPreviewCity: (City) -> Unit,
+    onAddFavoriteCity: (City) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var pendingCityToAdd by remember { mutableStateOf<City?>(null) }
+    var pendingCity by remember { mutableStateOf<City?>(null) }
 
-    pendingCityToAdd?.let { city ->
+    pendingCity?.let { city ->
         AlertDialog(
-            onDismissRequest = { pendingCityToAdd = null },
+            onDismissRequest = { pendingCity = null },
             containerColor = Color(0xFF1A2538),
             titleContentColor = Color.White,
             textContentColor = TextSecondaryWhite,
-            title = { Text("Ajouter aux favoris ?") },
+            title = { Text(city.name) },
             text = {
-                Text(
-                    "« ${city.name} » (${city.subtitle().ifBlank { "Nouvelle ville" }}) sera ajoutée à vos favoris pour être consultable rapidement."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingCityToAdd = null
-                        onSelectCity(city)
-                    },
-                    modifier = Modifier.testTag("confirm_add_favorite_city")
-                ) {
-                    Text("Ajouter et ouvrir", color = RainAccent, fontWeight = FontWeight.SemiBold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = city.subtitle().ifBlank { "Nouvelle ville" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Souhaitez-vous simplement consulter la météo de cette ville ou l'ajouter à vos favoris ?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryWhite
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            pendingCity = null
+                            onPreviewCity(city)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("preview_city_without_saving")
+                    ) {
+                        Text("Consulter sans ajouter", color = Color.White, fontWeight = FontWeight.Medium)
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingCity = null
+                            onAddFavoriteCity(city)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_add_favorite_city")
+                    ) {
+                        Text("Ajouter aux favoris", color = RainAccent, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { pendingCityToAdd = null }) {
+                TextButton(
+                    onClick = { pendingCity = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Annuler", color = TextSecondaryWhite)
                 }
             }
@@ -221,10 +249,11 @@ fun CitySearchSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
                                     .clickable {
-                                        if (alreadySaved) onSelectCity(city) else pendingCityToAdd = city
+                                        if (alreadySaved) onPreviewCity(city) else pendingCity = city
                                     }
-                                    .padding(vertical = 12.dp, horizontal = 4.dp)
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
                                     .testTag("search_result_${city.name}")
                             ) {
                                 Icon(

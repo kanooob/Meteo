@@ -9,16 +9,19 @@ import com.example.data.local.LocationHelper
 import com.example.data.remote.OpenMeteoClient
 import com.example.data.repository.WeatherLoadResult
 import com.example.data.repository.WeatherRepository
+import com.example.model.AlertSource
 import com.example.model.AppPreferences
 import com.example.model.City
 import com.example.model.CityAlertsCache
 import com.example.model.CityWeatherState
 import com.example.model.DemoDisasterConfig
+import com.example.model.FestiveEvent
 import com.example.model.MetricDetailType
 import com.example.model.MoonPhase
 import com.example.model.SearchUiState
 import com.example.model.ScenePhenomenon
 import com.example.model.TemperatureUnit
+import com.example.model.WallpaperPreferences
 import com.example.model.WeatherAlert
 import com.example.model.WeatherUiState
 import com.example.model.WeatherVariant
@@ -151,7 +154,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     fun onPageSelected(index: Int) {
         val cities = _uiState.value.cities
         if (index !in cities.indices) return
-        _uiState.update { it.copy(selectedCityIndex = index) }
+        _uiState.update { it.copy(selectedCityIndex = index, transientPreviewCity = null) }
         val city = cities[index]
         val state = _uiState.value.weatherByCityId[city.id]
         val now = System.currentTimeMillis()
@@ -368,7 +371,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             val result = repository.searchCities(
                 query = query,
                 referenceLat = activeCity.latitude,
-                referenceLon = activeCity.longitude
+                referenceLon = activeCity.longitude,
+                referenceCountry = activeCity.country
             )
             result.fold(
                 onSuccess = { cities ->
@@ -431,11 +435,55 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     cities = newList,
                     selectedCityIndex = targetIdx,
+                    transientPreviewCity = null,
                     isSearchSheetOpen = false
                 )
             }
             fetchCityWeather(resolvedCity, isPullRefresh = false)
         }
+    }
+
+    /** Consulte la météo d'une ville cherchée sans jamais l'ajouter silencieusement aux favoris. */
+    fun previewCityWithoutSaving(city: City) {
+        viewModelScope.launch {
+            val existingIdx = _uiState.value.cities.indexOfFirst { it.id == city.id }
+            if (existingIdx >= 0) {
+                _uiState.update {
+                    it.copy(
+                        selectedCityIndex = existingIdx,
+                        transientPreviewCity = null,
+                        isSearchSheetOpen = false
+                    )
+                }
+                val existing = _uiState.value.cities[existingIdx]
+                if (isCityDataStale(_uiState.value.weatherByCityId[existing.id], System.currentTimeMillis())) {
+                    fetchCityWeather(existing, isPullRefresh = false)
+                }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    transientPreviewCity = city,
+                    isSearchSheetOpen = false
+                )
+            }
+            fetchCityWeather(city, isPullRefresh = false)
+        }
+    }
+
+    fun closeTransientPreview() {
+        val preview = _uiState.value.transientPreviewCity ?: return
+        _uiState.update { state ->
+            state.copy(
+                transientPreviewCity = null,
+                weatherByCityId = state.weatherByCityId - preview.id
+            )
+        }
+    }
+
+    fun saveTransientPreviewToFavorites() {
+        val preview = _uiState.value.transientPreviewCity ?: return
+        addAndSelectCity(preview)
     }
 
     // --- Favoris ---
@@ -453,6 +501,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update {
                 it.copy(
                     selectedCityIndex = idx,
+                    transientPreviewCity = null,
                     isFavoritesSheetOpen = false
                 )
             }
@@ -563,12 +612,53 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         updatePreferences { it.copy(demoForceNight = enabled) }
     }
 
+    fun updateWallpaperPreferences(updated: WallpaperPreferences) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(wallpaperPreferences = updated) }
+            store.saveWallpaperPreferences(updated)
+            WallpaperWeatherWorker.triggerImmediateIfStale(getApplication())
+            if (MeteoWidgetUpdater.hasAnyWidget(getApplication())) {
+                runCatching { MeteoWidgetUpdater.updateAll(getApplication()) }
+            }
+        }
+    }
+
+    fun setDemoFestiveEvent(event: FestiveEvent?) {
+        val updated = _uiState.value.wallpaperPreferences.copy(demoFestiveEvent = event)
+        updateWallpaperPreferences(updated)
+    }
+
     fun clearAllDemoVariants() {
         updatePreferences {
             it.copy(
                 demoWeatherVariant = null,
                 demoPhenomena = emptySet()
             )
+        }
+    }
+
+    /** Réinitialise toutes les simulations de la catégorie Démo pour revenir à la météo réelle. */
+    fun clearAllDemoOverrides() {
+        updatePreferences {
+            it.copy(
+                demoDisaster = null,
+                demoWeatherVariant = null,
+                demoPhenomena = emptySet(),
+                demoMoonPhase = null,
+                demoForceNight = false,
+                demoPrecipitationMmH = null
+            )
+        }
+        val updatedWp = _uiState.value.wallpaperPreferences.copy(demoFestiveEvent = null)
+        updateWallpaperPreferences(updatedWp)
+        if (_uiState.value.selectedAlertForDetail?.isDemo == true) {
+            _uiState.update { it.copy(selectedAlertForDetail = null) }
+        }
+    }
+
+    fun dismissUnreachableSources(sources: Collection<AlertSource>) {
+        _uiState.update { state ->
+            state.copy(dismissedUnreachableSources = state.dismissedUnreachableSources + sources)
         }
     }
 

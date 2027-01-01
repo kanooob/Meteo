@@ -76,7 +76,7 @@ class PrecipitationScaleTest {
 
     @Test
     fun `french rate labels match documented scale`() {
-        assertEquals("Auto (réel)", PrecipitationScale.describeRateFr(null))
+        assertEquals("Automatique", PrecipitationScale.describeRateFr(null))
         assertEquals("Bruine à peine visible", PrecipitationScale.describeRateFr(0.05))
         assertEquals("Pluie très faible", PrecipitationScale.describeRateFr(0.2))
         assertEquals("Pluie nette", PrecipitationScale.describeRateFr(1.0))

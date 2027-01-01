@@ -10,9 +10,10 @@ import kotlin.math.roundToInt
  */
 enum class WallpaperColorSource(val labelFr: String, val descFr: String) {
     WEATHER_DEFAULT("Météo", "Couleurs naturelles de la scène météo en cours"),
-    SCENE_ADAPTIVE("Depuis la scène", "Extrait la palette dominante de la scène pour le système, l'app et le widget"),
+    SCENE_ADAPTIVE("Depuis la scène", "Extrait la palette dominante de la scène pour le système, l'application et le widget"),
     MATERIAL_YOU("Material You", "Utilise la palette dynamique du téléphone (Android 12+)"),
-    MANUAL("Manuelle", "Applique l'une des palettes harmonisées proposées")
+    MANUAL("Prédéfinie", "Applique l'une des palettes harmonisées proposées"),
+    CUSTOM("Personnalisée", "Applique vos 3 couleurs personnalisées au fond, à Material You et aux cartes")
 }
 
 /**
@@ -33,6 +34,105 @@ enum class ManualPalettePreset(
 }
 
 /**
+ * Palettes disponibles pour l'icône adaptative du lanceur (via activity-alias)
+ * et la génération d'image statique Material You / écran de verrouillage.
+ */
+enum class AppIconPalette(
+    val labelFr: String,
+    val bgTopArgb: Int,
+    val bgBottomArgb: Int,
+    val sunArgb: Int,
+    val cloudArgb: Int,
+    val hillArgb: Int,
+    val aliasSuffix: String
+) {
+    OCEAN(
+        labelFr = "Océan",
+        bgTopArgb = 0xFF0E4D92.toInt(),
+        bgBottomArgb = 0xFF3993E2.toInt(),
+        sunArgb = 0xFFFFD86B.toInt(),
+        cloudArgb = 0xFFF2F7FC.toInt(),
+        hillArgb = 0xFF163B6B.toInt(),
+        aliasSuffix = "MainActivityOcean"
+    ),
+    FOREST(
+        labelFr = "Forêt",
+        bgTopArgb = 0xFF1D5C46.toInt(),
+        bgBottomArgb = 0xFF43A07C.toInt(),
+        sunArgb = 0xFFF2DF8B.toInt(),
+        cloudArgb = 0xFFF1F7F4.toInt(),
+        hillArgb = 0xFF153D2F.toInt(),
+        aliasSuffix = "MainActivityForest"
+    ),
+    AMBER(
+        labelFr = "Ambre",
+        bgTopArgb = 0xFF9C5123.toInt(),
+        bgBottomArgb = 0xFFD4812F.toInt(),
+        sunArgb = 0xFFFFE59E.toInt(),
+        cloudArgb = 0xFFFFF8EE.toInt(),
+        hillArgb = 0xFF5A2C14.toInt(),
+        aliasSuffix = "MainActivityAmber"
+    ),
+    LAVENDER(
+        labelFr = "Lavande",
+        bgTopArgb = 0xFF4A3D8A.toInt(),
+        bgBottomArgb = 0xFF7B67C7.toInt(),
+        sunArgb = 0xFFF2D6F5.toInt(),
+        cloudArgb = 0xFFF6F4FC.toInt(),
+        hillArgb = 0xFF2D2559.toInt(),
+        aliasSuffix = "MainActivityLavender"
+    ),
+    SLATE(
+        labelFr = "Ardoise",
+        bgTopArgb = 0xFF2D3F52.toInt(),
+        bgBottomArgb = 0xFF4F6B88.toInt(),
+        sunArgb = 0xFFCFE0EE.toInt(),
+        cloudArgb = 0xFFF2F6FA.toInt(),
+        hillArgb = 0xFF1D2936.toInt(),
+        aliasSuffix = "MainActivitySlate"
+    ),
+    CORAL(
+        labelFr = "Corail",
+        bgTopArgb = 0xFF8E3446.toInt(),
+        bgBottomArgb = 0xFFCF5D6A.toInt(),
+        sunArgb = 0xFFFFD0BA.toInt(),
+        cloudArgb = 0xFFFFF5F6.toInt(),
+        hillArgb = 0xFF551F2B.toInt(),
+        aliasSuffix = "MainActivityCoral"
+    ),
+    MIDNIGHT(
+        labelFr = "Nuit",
+        bgTopArgb = 0xFF0A1124.toInt(),
+        bgBottomArgb = 0xFF1C2D54.toInt(),
+        sunArgb = 0xFFDCE7FF.toInt(),
+        cloudArgb = 0xFFD9E3F5.toInt(),
+        hillArgb = 0xFF060B18.toInt(),
+        aliasSuffix = "MainActivityMidnight"
+    );
+
+    companion object {
+        fun fromNameOrDefault(name: String?): AppIconPalette =
+            entries.firstOrNull { it.name == name } ?: OCEAN
+
+        /** Trouve l'icône adaptative prédéfinie la plus proche d'une couleur personnalisée. */
+        fun closestTo(primaryArgb: Int): AppIconPalette {
+            val r = (primaryArgb ushr 16) and 0xFF
+            val g = (primaryArgb ushr 8) and 0xFF
+            val b = primaryArgb and 0xFF
+            return entries.minByOrNull { preset ->
+                val pr = (preset.bgBottomArgb ushr 16) and 0xFF
+                val pg = (preset.bgBottomArgb ushr 8) and 0xFF
+                val pb = preset.bgBottomArgb and 0xFF
+                val dr = r - pr
+                val dg = g - pg
+                val db = b - pb
+                dr * dr + dg * dg + db * db
+            } ?: OCEAN
+        }
+    }
+}
+
+/**
  * Palette effectivement résolue et prête à être transmise :
  * - au système Android (`WallpaperColors` dans `MeteoWallpaperService.onComputeColors()`)
  * - au moteur de rendu (`NativeSceneRenderer` + `AtmosphericSceneDrawer`)
@@ -49,7 +149,9 @@ data class ResolvedScenePalette(
     /** Vrai si le moteur de rendu doit teinter ciel, nuages et collines. */
     val shouldTintScene: Boolean
         get() = tintIntensity > 0.01f &&
-            (source == WallpaperColorSource.MATERIAL_YOU || source == WallpaperColorSource.MANUAL)
+            (source == WallpaperColorSource.MATERIAL_YOU ||
+                source == WallpaperColorSource.MANUAL ||
+                source == WallpaperColorSource.CUSTOM)
 
     /** Couleur de surface de carte subtilement accordée à la palette active. */
     fun cardSurfaceArgb(baseAlpha: Float = 0.50f): Int {
@@ -58,7 +160,8 @@ data class ResolvedScenePalette(
             WallpaperColorSource.WEATHER_DEFAULT -> 0f
             WallpaperColorSource.SCENE_ADAPTIVE -> 0.22f
             WallpaperColorSource.MATERIAL_YOU,
-            WallpaperColorSource.MANUAL -> (0.14f + tintIntensity * 0.24f).coerceIn(0.14f, 0.38f)
+            WallpaperColorSource.MANUAL,
+            WallpaperColorSource.CUSTOM -> (0.14f + tintIntensity * 0.24f).coerceIn(0.14f, 0.38f)
         }
         val blended = WallpaperPaletteResolver.blendRgb(baseDark, WallpaperPaletteResolver.scaleBrightness(primaryArgb, 0.42f), strength)
         val a = (baseAlpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
@@ -185,6 +288,16 @@ object WallpaperPaletteResolver {
                     tintIntensity = clampedIntensity,
                     isDarkScene = isDark,
                     source = WallpaperColorSource.MANUAL
+                )
+            }
+            WallpaperColorSource.CUSTOM -> {
+                ResolvedScenePalette(
+                    primaryArgb = prefs.customPrimaryArgb or 0xFF000000.toInt(),
+                    secondaryArgb = prefs.customSecondaryArgb or 0xFF000000.toInt(),
+                    tertiaryArgb = prefs.customTertiaryArgb or 0xFF000000.toInt(),
+                    tintIntensity = clampedIntensity,
+                    isDarkScene = isDark,
+                    source = WallpaperColorSource.CUSTOM
                 )
             }
         }

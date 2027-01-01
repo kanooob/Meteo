@@ -93,6 +93,10 @@ class LocalMeteoStore(
     private val wpBirthdayMonthKey = intPreferencesKey("wp_birthday_month")
     private val wpBirthdayDayKey = intPreferencesKey("wp_birthday_day")
     private val wpDemoFestiveEventKey = stringPreferencesKey("wp_demo_festive_event")
+    private val wpCustomPrimaryKey = intPreferencesKey("wp_custom_primary_argb")
+    private val wpCustomSecondaryKey = intPreferencesKey("wp_custom_secondary_argb")
+    private val wpCustomTertiaryKey = intPreferencesKey("wp_custom_tertiary_argb")
+    private val wpStaticIconPaletteKey = stringPreferencesKey("wp_static_icon_palette")
 
     private val cachePrefix = "weather_cache_"
     private val alertsCachePrefix = "alerts_cache_"
@@ -209,6 +213,10 @@ class LocalMeteoStore(
             paletteIntensity = (prefs[wpPaletteIntensityKey] ?: 0.45f).coerceIn(0f, 1f),
             applyPaletteToApp = prefs[wpApplyPaletteToAppKey] ?: true,
             applyPaletteToWidget = prefs[wpApplyPaletteToWidgetKey] ?: true,
+            customPrimaryArgb = prefs[wpCustomPrimaryKey] ?: ManualPalettePreset.OCEAN.primaryArgb,
+            customSecondaryArgb = prefs[wpCustomSecondaryKey] ?: ManualPalettePreset.OCEAN.secondaryArgb,
+            customTertiaryArgb = prefs[wpCustomTertiaryKey] ?: ManualPalettePreset.OCEAN.tertiaryArgb,
+            staticIconPaletteId = prefs[wpStaticIconPaletteKey] ?: com.example.model.AppIconPalette.OCEAN.name,
             forcedNightStyle = forcedNightStyle,
             festiveEnabled = prefs[wpFestiveEnabledKey] ?: true,
             enabledFestiveCategories = enabledFestiveCats,
@@ -294,6 +302,10 @@ class LocalMeteoStore(
             prefs[wpPaletteIntensityKey] = preferences.paletteIntensity.coerceIn(0f, 1f)
             prefs[wpApplyPaletteToAppKey] = preferences.applyPaletteToApp
             prefs[wpApplyPaletteToWidgetKey] = preferences.applyPaletteToWidget
+            prefs[wpCustomPrimaryKey] = preferences.customPrimaryArgb
+            prefs[wpCustomSecondaryKey] = preferences.customSecondaryArgb
+            prefs[wpCustomTertiaryKey] = preferences.customTertiaryArgb
+            prefs[wpStaticIconPaletteKey] = preferences.staticIconPaletteId
             prefs[wpForcedNightStyleKey] = preferences.forcedNightStyle.name
             prefs[wpFestiveEnabledKey] = preferences.festiveEnabled
             prefs[wpFestiveCategoriesKey] = preferences.enabledFestiveCategories.joinToString(",") { it.name }

@@ -53,10 +53,15 @@ data class WeatherUiState(
     val isFavoritesSheetOpen: Boolean = false,
     val isSettingsSheetOpen: Boolean = false,
     val selectedAlertForDetail: WeatherAlert? = null,
-    val selectedMetricDetail: MetricDetailType? = null
+    val selectedMetricDetail: MetricDetailType? = null,
+    val dismissedUnreachableSources: Set<AlertSource> = emptySet(),
+    val transientPreviewCity: City? = null
 ) {
     val activeCity: City
-        get() = cities.getOrNull(selectedCityIndex) ?: cities.firstOrNull() ?: City.DEFAULT_PAU
+        get() = transientPreviewCity
+            ?: cities.getOrNull(selectedCityIndex)
+            ?: cities.firstOrNull()
+            ?: City.DEFAULT_PAU
 
     val activeWeather: CityWeatherState
         get() = weatherByCityId[activeCity.id] ?: CityWeatherState(city = activeCity)
