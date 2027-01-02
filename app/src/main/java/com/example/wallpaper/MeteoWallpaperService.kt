@@ -311,14 +311,20 @@ class MeteoWallpaperService : WallpaperService() {
             )
             val demoMm = activeDemoPrecipitationMmH
             val rawScene = when {
-                demoVariant != null -> demoVariant.toDemoScene(
-                    fallbackTimeOfDay = realTimeOfDay,
-                    extraPhenomena = activeDemoPhenomena
-                ).copy(
-                    moonInfo = resolvedMoon,
-                    precipitationRateMmH = demoMm,
-                    snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                    isPrecipitationDemo = demoMm != null
+                demoVariant != null -> com.example.model.SkyRealismEnricher.enrichFallback(
+                    scene = demoVariant.toDemoScene(
+                        fallbackTimeOfDay = realTimeOfDay,
+                        extraPhenomena = activeDemoPhenomena
+                    ).copy(
+                        moonInfo = resolvedMoon,
+                        precipitationRateMmH = demoMm,
+                        snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                        isPrecipitationDemo = demoMm != null
+                    ),
+                    epochMillis = now,
+                    latitude = activeCityLatitude,
+                    longitude = activeCityLongitude,
+                    zoneId = cityZone
                 )
                 snap != null -> {
                     val base = snap.currentScene(
@@ -336,12 +342,18 @@ class MeteoWallpaperService : WallpaperService() {
                         base
                     }
                 }
-                else -> defaultScene().copy(
-                    phenomena = activeDemoPhenomena,
-                    moonInfo = resolvedMoon,
-                    precipitationRateMmH = demoMm,
-                    snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                    isPrecipitationDemo = demoMm != null
+                else -> com.example.model.SkyRealismEnricher.enrichFallback(
+                    scene = defaultScene().copy(
+                        phenomena = activeDemoPhenomena,
+                        moonInfo = resolvedMoon,
+                        precipitationRateMmH = demoMm,
+                        snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                        isPrecipitationDemo = demoMm != null
+                    ),
+                    epochMillis = now,
+                    latitude = activeCityLatitude,
+                    longitude = activeCityLongitude,
+                    zoneId = cityZone
                 )
             }
             val realScene = if (activeDemoForceNight) {

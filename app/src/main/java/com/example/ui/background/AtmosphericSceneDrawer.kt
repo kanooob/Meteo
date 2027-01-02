@@ -13,13 +13,16 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.model.CloudLayers
 import com.example.model.ForcedNightStyle
 import com.example.model.MoonInfo
+import com.example.model.NightSkyResolver
 import com.example.model.PrecipitationScale
 import com.example.model.ReliefType
 import com.example.model.ResolvedScenePalette
 import com.example.model.SceneBrightnessResolver
 import com.example.model.SceneKind
+import com.example.model.SeasonVisuals
 import com.example.model.TimeOfDay
 import com.example.model.WallpaperPaletteResolver
 import com.example.model.WeatherScene
@@ -232,9 +235,11 @@ object SceneLightingResolver {
         val isHeavyShowers = scene.kind == SceneKind.HEAVY_SHOWERS
         val isRain = scene.kind == SceneKind.RAIN
 
+        val sunPos = scene.sunPosition
         val sunProgress = scene.sunProgress
         val sunX = when {
             isNight -> 0.76f
+            sunPos?.skyArcProgress != null -> 0.12f + sunPos.skyArcProgress.coerceIn(0f, 1f) * 0.76f
             sunProgress != null -> 0.14f + sunProgress.coerceIn(0f, 1f) * 0.72f
             isDawn -> 0.24f
             isDusk -> 0.76f
@@ -242,6 +247,15 @@ object SceneLightingResolver {
         }
         val sunY = when {
             isNight -> 0.17f
+            sunPos != null -> {
+                if (!sunPos.isAboveHorizon) {
+                    0.76f
+                } else {
+                    // Hauteur solaire réelle : 0° -> crête (0.68), 65°+ -> zénith haut (0.14)
+                    val elevNorm = (sunPos.altitudeDeg / 65.0).coerceIn(0.0, 1.0).toFloat()
+                    (0.68f - elevNorm * 0.54f).coerceIn(0.14f, 0.70f)
+                }
+            }
             sunProgress != null -> {
                 val p = sunProgress.coerceIn(0f, 1f)
                 val arc = sin(p * PI).toFloat()
@@ -288,7 +302,7 @@ object SceneLightingResolver {
                 horizonHazeColor = 0xFF4E637B.toInt()
             )
             isHot && !isNight -> CelestialLight(
-                xFraction = 0.78f, yFraction = 0.16f, isNight = false, isWarm = true,
+                xFraction = sunX, yFraction = sunY, isNight = false, isWarm = true,
                 glowColor = 0xFFFFC56B.toInt(),
                 cloudLitColor = 0xFFFFE6BF.toInt(),
                 cloudShadowColor = 0xFFC29067.toInt(),
@@ -336,7 +350,7 @@ object SceneLightingResolver {
                 )
             }
             isSnow || isCold -> CelestialLight(
-                xFraction = 0.72f, yFraction = 0.17f, isNight = false, isWarm = false,
+                xFraction = sunX, yFraction = sunY.coerceAtMost(0.45f), isNight = false, isWarm = false,
                 glowColor = 0xFFF2F8FF.toInt(),
                 cloudLitColor = 0xFFF4F8FC.toInt(),
                 cloudShadowColor = 0xFF7B95AE.toInt(),
@@ -663,10 +677,10 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         try {
             canvas.rotate(tiltDeg, cx, cy)
 
-            // 2. Lumière cendrée (face dans l'ombre faiblement éclairée par le reflet de la Terre)
-            val earthshineAlpha = (0.13f + 0.15f * (1f - illum)) * alpha
+            // 2. Lumière cendrée (reflet Terre sur la face sombre, maximale sur fin croissant)
+            val earthshineAlpha = NightSkyResolver.earthshineIntensity(illum) * alpha
             fillPaint.resetFill()
-            fillPaint.color = applyAlpha(0xFF394C6E.toInt(), earthshineAlpha)
+            fillPaint.color = applyAlpha(0xFF42587D.toInt(), earthshineAlpha)
             canvas.drawCircle(cx, cy, radius * 0.985f, fillPaint)
 
             // Fin liseré sombre-bleuté sur nouvelle lune pour suggérer le disque sans éblouir
@@ -756,32 +770,82 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         light: CelestialLight,
         alpha: Float,
         particleScale: Float,
-        isStormy: Boolean
+        isStormy: Boolean,
+        cloudLayers: CloudLayers? = null
     ) {
         if (alpha <= 0.01f) return
-        val scaledCoverage = (coverage * (0.68f + particleScale * 0.32f)).coerceIn(0.22f, 1f)
-        val activeClouds = (engine.clouds.size * scaledCoverage).toInt().coerceAtLeast(3)
+        val hasLayers = cloudLayers != null
+        val uniformOvercast = if (hasLayers) {
+            cloudLayers.isUniformOvercast
+        } else {
+            coverage >= 0.94f
+        }
 
-        // Déformation douce et cohérente par le vent (partagée avec ParticleEngine.cloudHalfWidthNorm)
-        val stretch = engine.windStretchFactor.coerceIn(0f, 1f)
-        val dirSign = if (engine.windDirX >= 0f) 1f else -1f
-        val stretchX = ParticleEngine.cloudStretchX(stretch)
-        val flattenY = ParticleEngine.cloudFlattenY(stretch)
+        // Voile gris uniforme UNIQUEMENT quand les 3 couches sont très chargées (ou tempête/couvert total)
+        if (uniformOvercast) {
+            val veilAlpha = (if (isStormy) 0.34f else 0.24f) * alpha
+            val veilTop = blendColor(light.cloudShadowColor, light.cloudLitColor, if (isStormy) 0.26f else 0.42f)
+            fillPaint.resetFill()
+            fillPaint.shader = LinearGradient(
+                0f, 0f, 0f, height * 0.56f,
+                intArrayOf(
+                    applyAlpha(veilTop, veilAlpha),
+                    applyAlpha(light.cloudShadowColor, veilAlpha * 0.70f),
+                    applyAlpha(light.cloudShadowColor, 0f)
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(-2f, 0f, width + 2f, height * 0.56f, fillPaint)
+            fillPaint.resetFill()
+        }
+
+        val scaleBoost = 0.68f + particleScale * 0.32f
         val time = engine.elapsedSeconds
         val gustBoost = engine.gustFactor.coerceIn(0f, 1f)
-        val shearRatio = ParticleEngine.cloudShearRatio(stretch, gustBoost)
 
-        // Dessine du plan le plus éloigné (0) au plus proche (2) pour la parallaxe
+        // Dessine du plan le plus éloigné (0 = cirrus hauts fins/lents) au plus proche (2 = bas gris/rapides)
         for (targetLayer in 0..2) {
+            val layerCov = when {
+                cloudLayers != null -> when (targetLayer) {
+                    0 -> cloudLayers.high
+                    1 -> cloudLayers.mid
+                    else -> cloudLayers.low
+                }
+                else -> coverage
+            }.coerceIn(0f, 1f)
+            if (layerCov < 0.05f) continue
+
+            val layerDir = when (targetLayer) {
+                0 -> engine.cloudDirXHigh
+                1 -> engine.cloudDirXMid
+                else -> engine.cloudDirXLow
+            }
+            val dirSign = if (layerDir >= 0f) 1f else -1f
+            val stretch = when (targetLayer) {
+                0 -> (0.48f + engine.windStretchFactor * 0.35f).coerceIn(0f, 1f)
+                1 -> engine.windStretchFactor.coerceIn(0f, 1f)
+                else -> (engine.windStretchFactor * 1.10f).coerceIn(0f, 1f)
+            }
+            val stretchX = ParticleEngine.cloudStretchX(stretch)
+            val flattenY = ParticleEngine.cloudFlattenY(stretch) * when (targetLayer) {
+                0 -> 0.42f // cirrus fins en altitude
+                1 -> 0.84f
+                else -> 1.06f
+            }
+            val shearRatio = ParticleEngine.cloudShearRatio(stretch, gustBoost)
             val layerOpacity = when (targetLayer) {
-                0 -> if (isStormy) 0.44f else 0.34f
-                1 -> if (isStormy) 0.58f else 0.46f
-                else -> if (isStormy) 0.70f else 0.54f
+                0 -> if (isStormy) 0.28f else 0.22f + layerCov * 0.16f
+                1 -> if (isStormy) 0.50f else 0.34f + layerCov * 0.22f
+                else -> if (isStormy) 0.72f else 0.42f + layerCov * 0.28f
             }
             val baseFactor = ParticleEngine.cloudBaseWidthFactor(targetLayer)
-            for (i in 0 until activeClouds) {
+            val layerIndices = engine.clouds.indices.filter { engine.clouds[it].layer == targetLayer }
+            val activeInLayer = (layerIndices.size * (layerCov * scaleBoost).coerceIn(0.25f, 1f)).toInt().coerceAtLeast(1)
+
+            for (pos in 0 until activeInLayer) {
+                val i = layerIndices[pos]
                 val cloud = engine.clouds[i]
-                if (cloud.layer != targetLayer) continue
 
                 val cx = cloud.x * width
                 val cy = cloud.y * height
@@ -790,22 +854,48 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                 val baseH = rawWidth * 0.30f * flattenY
                 val cloudAlpha = (layerOpacity * cloud.alphaFactor * alpha).coerceIn(0f, 0.90f)
 
-                // Ignore les nuages totalement hors écran (même géométrie que ParticleEngine)
                 val halfPx = ParticleEngine.cloudHalfWidthNorm(cloud, stretch, gustBoost) * width
                 if (cx + halfPx < 0f || cx - halfPx > width) continue
 
-                // Cisaillement mesuré pour incliner la masse sans jamais détacher les volutes
                 val shearX = dirSign * baseW * shearRatio
-
-                // Dérive de lumière bornée pour rester strictement dans cloudHalfWidthNorm
                 val lightOffsetX = (((light.xFraction * width - cx) / width).coerceIn(-0.6f, 0.6f) * 0.05f * baseW)
                     .coerceIn(-0.03f * baseW, 0.03f * baseW)
 
-                val shadowColor = light.cloudShadowColor
-                val midColor = blendColor(shadowColor, light.cloudLitColor, if (isStormy) 0.36f else 0.62f)
-                val trailColor = blendColor(shadowColor, light.cloudLitColor, if (isStormy) 0.30f else 0.50f)
+                // Couches basses plus grises et denses ; cirrus hauts fins et clairs
+                val baseShadow = if (targetLayer == 2 && !isStormy) {
+                    blendColor(light.cloudShadowColor, 0xFF5A6775.toInt(), 0.24f)
+                } else {
+                    light.cloudShadowColor
+                }
+                val shadowColor = if (targetLayer == 0) {
+                    blendColor(light.cloudLitColor, baseShadow, 0.18f)
+                } else baseShadow
+                val midColor = blendColor(shadowColor, light.cloudLitColor, when {
+                    targetLayer == 0 -> 0.84f
+                    isStormy -> 0.34f
+                    targetLayer == 2 -> 0.50f
+                    else -> 0.64f
+                })
+                val trailColor = blendColor(shadowColor, light.cloudLitColor, if (isStormy) 0.30f else 0.54f)
 
-                // Passe 0a : halo atmosphérique très large pour dissoudre totalement le nuage dans le ciel
+                if (targetLayer == 0) {
+                    // Cirrus fins effilochés en haute altitude
+                    textures.drawTintedPuff(
+                        canvas, puffPaint, scratchRect,
+                        cx = cx, cy = cy,
+                        radiusX = baseW * 0.72f, radiusY = baseH * 0.72f,
+                        colorRgb = light.cloudLitColor, alpha = cloudAlpha * 0.48f
+                    )
+                    textures.drawTintedPuff(
+                        canvas, puffPaint, scratchRect,
+                        cx = cx + dirSign * baseW * 0.22f, cy = cy - baseH * 0.20f,
+                        radiusX = baseW * 0.46f, radiusY = baseH * 0.48f,
+                        colorRgb = light.cloudLitColor, alpha = cloudAlpha * 0.40f
+                    )
+                    continue
+                }
+
+                // Passe 0a : halo atmosphérique très large
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
                     cx = cx, cy = cy + baseH * 0.04f,
@@ -813,14 +903,13 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                     colorRgb = midColor, alpha = cloudAlpha * 0.24f
                 )
 
-                // Passe 0b : volutes organiques fondues (aucune pointe fine ni barre rigide)
+                // Passe 0b : volutes organiques fondues
                 if (stretch > 0.08f) {
                     val wispFade = ((stretch - 0.08f) / 0.28f).coerceIn(0f, 1f)
                     val smoothWisp = wispFade * wispFade * (3f - 2f * wispFade)
                     val wispAlpha = cloudAlpha * smoothWisp * (0.28f + stretch * 0.24f).coerceAtMost(0.52f)
                     val flutter = sin(time * (1.8f + stretch * 2.0f) + i * 1.9f)
 
-                    // Trainée amont ample et arrondie (opposée au sens du vent)
                     textures.drawTintedPuff(
                         canvas, puffPaint, scratchRect,
                         cx = cx - dirSign * baseW * (0.34f + stretch * 0.12f),
@@ -829,7 +918,6 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                         radiusY = baseH * (0.44f - stretch * 0.06f),
                         colorRgb = trailColor, alpha = wispAlpha * 0.72f
                     )
-                    // Mèche secondaire supérieure soudée au corps du nuage
                     textures.drawTintedPuff(
                         canvas, puffPaint, scratchRect,
                         cx = cx - dirSign * baseW * (0.24f + stretch * 0.12f) + shearX * 0.45f,
@@ -838,7 +926,6 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                         radiusY = baseH * (0.36f - stretch * 0.04f),
                         colorRgb = light.cloudLitColor, alpha = wispAlpha * 0.48f
                     )
-                    // Volute aval progressive (vers où le vent pousse)
                     if (stretch > 0.25f) {
                         val leadFade = ((stretch - 0.25f) / 0.30f).coerceIn(0f, 1f)
                         val smoothLead = leadFade * leadFade * (3f - 2f * leadFade)
@@ -853,7 +940,7 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                     }
                 }
 
-                // Passe 1 : corps ombré (dessous du nuage, légèrement en retrait sous le cisaillement)
+                // Passe 1 : corps ombré
                 val shadowShift = -shearX * 0.28f
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
@@ -874,7 +961,7 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                     colorRgb = shadowColor, alpha = cloudAlpha * 0.68f
                 )
 
-                // Passe 2 : volume principal intermédiaire (mélange doux, solidaire du corps)
+                // Passe 2 : volume principal intermédiaire
                 val midShift = shearX * 0.18f
                 textures.drawTintedPuff(
                     canvas, puffPaint, scratchRect,
@@ -895,7 +982,7 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                     colorRgb = midColor, alpha = cloudAlpha * 0.74f
                 )
 
-                // Passe 3 : crête éclairée sur le dessus par le soleil ou la lune
+                // Passe 3 : crête éclairée sur le dessus
                 val rimAlpha = cloudAlpha * (if (isStormy) 0.34f else if (light.isNight) 0.42f else 0.70f)
                 val rimShift = shearX * 0.45f
                 textures.drawTintedPuff(
@@ -985,16 +1072,27 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                 scene.variant == WeatherVariant.POURING_RAIN
         )
 
-        // Teintes modulées par la sécheresse (jaunissement progressif des versants)
-        val farTopColor = if (droughtAmt > 0.05f) {
-            blendColor(light.ridgeFarColor, 0xFF9C8454.toInt(), droughtAmt * 0.55f)
+        // Teintes saisonnières (printemps vert, été sec, automne orange, hiver tempéré) puis sécheresse
+        val season = scene.seasonVisuals
+        val seasonFar = if (season != null && !light.isNight) {
+            blendColor(light.ridgeFarColor, season.hillTintArgb, season.hillTintStrength * 0.45f)
         } else light.ridgeFarColor
-        val midBaseColor = if (droughtAmt > 0.05f) {
-            blendColor(light.ridgeMidColor, 0xFF83683E.toInt(), droughtAmt * 0.62f)
+        val seasonMid = if (season != null && !light.isNight) {
+            blendColor(light.ridgeMidColor, season.hillTintArgb, season.hillTintStrength * 0.72f)
         } else light.ridgeMidColor
-        val nearBaseColor = if (droughtAmt > 0.05f) {
-            blendColor(light.ridgeNearColor, 0xFF5D4629.toInt(), droughtAmt * 0.68f)
+        val seasonNear = if (season != null && !light.isNight) {
+            blendColor(light.ridgeNearColor, season.hillTintArgb, season.hillTintStrength * 0.85f)
         } else light.ridgeNearColor
+
+        val farTopColor = if (droughtAmt > 0.05f) {
+            blendColor(seasonFar, 0xFF9C8454.toInt(), droughtAmt * 0.55f)
+        } else seasonFar
+        val midBaseColor = if (droughtAmt > 0.05f) {
+            blendColor(seasonMid, 0xFF83683E.toInt(), droughtAmt * 0.62f)
+        } else seasonMid
+        val nearBaseColor = if (droughtAmt > 0.05f) {
+            blendColor(seasonNear, 0xFF5D4629.toInt(), droughtAmt * 0.68f)
+        } else seasonNear
 
         // 1. Brume atmosphérique de séparation ciel / horizon (zero Color.TRANSPARENT -> pas de liseré)
         val humidityBoost = ((scene.relativeHumidity ?: 55) - 45).coerceAtLeast(0) / 55f
@@ -1104,15 +1202,18 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             drawLightningRidgeFlash(canvas, width, height, farY, farAmp1, farAmp2, 0.6f, lightningFlash * alpha * 0.50f, relief = relief)
         }
 
-        // 2a. Horizon marin pour les villes côtières (Brest, Biarritz, Marseille, etc.)
-        if (isCoastal) {
+        // 2a. Horizon marin ou lacustre avec reflets réels du soleil et de la lune
+        val showWater = isCoastal || scene.hasWaterBody
+        if (showWater) {
             drawCoastalSeaBand(
                 canvas, width, height,
                 seaTopY = farY + height * 0.022f,
                 seaBottomY = midY + height * 0.05f,
                 light = light,
                 time = time,
-                alpha = alpha
+                alpha = alpha,
+                scene = scene,
+                isLake = scene.isLakeside && !isCoastal
             )
         }
 
@@ -1265,7 +1366,7 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             )
         }
 
-        // 5c. Arbres ancrés solidement sur la crête proche (penchés par le vent fort, enneigés en neige)
+        // 5c. Arbres (conifères + feuillus saisonniers) et herbes penchés par le vent et les rafales
         if (!isCoastal) {
             drawRidgeVegetation(
                 canvas, width, height,
@@ -1277,7 +1378,9 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
                 snowAmount = snowAmt,
                 time = time,
                 alpha = alpha,
-                relief = relief
+                relief = relief,
+                seasonVisuals = scene.seasonVisuals,
+                isNight = light.isNight
             )
         }
 
@@ -1679,9 +1782,11 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         snowAmount: Float,
         time: Float,
         alpha: Float,
-        relief: ReliefType = ReliefType.HILLS
+        relief: ReliefType = ReliefType.HILLS,
+        seasonVisuals: SeasonVisuals? = null,
+        isNight: Boolean = false
     ) {
-        // Arbres solidement ancrés sur les flancs latéraux (jamais flottants ni coupés par les bords)
+        // Arbres solidement ancrés sur les flancs latéraux (mix conifères + feuillus saisonniers)
         val trees = floatArrayOf(
             0.055f, 0.028f,
             0.095f, 0.036f,
@@ -1695,16 +1800,23 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         strokePaint.resetStroke()
         fillPaint.resetFill()
         val treeColor = if (snowAmount > 0.25f) blendColor(color, 0xFFB8CFE4.toInt(), snowAmount * 0.30f) else color
+        val bareFactor = seasonVisuals?.bareBranchesFactor ?: 0f
+        val deciduousColor = if (seasonVisuals != null && !isNight) {
+            blendColor(color, seasonVisuals.foliageColorArgb, (0.68f - snowAmount * 0.32f).coerceIn(0.2f, 0.78f))
+        } else {
+            treeColor
+        }
         var idx = 0
         while (idx + 1 < trees.size) {
+            val treeNum = idx / 2
+            val isDeciduous = treeNum % 2 == 1
             val t = trees[idx]
             val h = trees[idx + 1] * height
             val x = t * width
             val crestY = ridgeY(t, baseY, amp1, amp2, phase, relief)
-            // Enfonce le tronc de 14 % de la hauteur dans la colline pour un ancrage visuel parfait
             val rootY = crestY + h * 0.14f
             val flutter = sin(time * (1.8f + windBend * 4.8f) + idx * 1.4f) * (0.06f + windBend * 0.24f)
-            val lean = windDir * (windBend * 0.78f + gustPulse * windBend * 0.28f + flutter * 0.36f) * h
+            val lean = windDir * (windBend * 0.82f + gustPulse * (0.14f + windBend * 0.34f) + flutter * 0.36f) * h
             val tipX = x + lean
             val tipY = crestY - h * (1f - windBend * 0.24f)
 
@@ -1716,35 +1828,122 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             scratchPath.quadTo(x + lean * 0.35f, crestY - h * 0.45f, tipX, tipY)
             canvas.drawPath(scratchPath, strokePaint)
 
-            // Double couronne de sapin ancrée dans le versant (aucun arbre flottant)
-            val crownW = h * 0.38f
-            scratchPath.reset()
-            scratchPath.moveTo(x + lean * 0.65f, crestY - h * 0.78f)
-            scratchPath.lineTo(x + lean * 0.12f - crownW, crestY + h * 0.06f)
-            scratchPath.lineTo(x + lean * 0.12f + crownW, crestY + h * 0.06f)
-            scratchPath.close()
-            fillPaint.color = applyAlpha(treeColor, alpha)
-            canvas.drawPath(scratchPath, fillPaint)
-
-            scratchPath.reset()
-            scratchPath.moveTo(tipX, tipY - h * 0.08f)
-            scratchPath.lineTo(x + lean * 0.42f - crownW * 0.76f, crestY - h * 0.38f)
-            scratchPath.lineTo(x + lean * 0.42f + crownW * 0.76f, crestY - h * 0.38f)
-            scratchPath.close()
-            canvas.drawPath(scratchPath, fillPaint)
-
-            if (snowAmount > 0.20f) {
-                fillPaint.color = applyAlpha(0xFFEAF3FC.toInt(), alpha * (0.42f + snowAmount * 0.48f))
+            if (isDeciduous) {
+                if (bareFactor >= 0.72f) {
+                    // Branches nues hivernales (climat tempéré / boréal)
+                    strokePaint.strokeWidth = (h * 0.048f).coerceIn(1.0f, 2.2f)
+                    strokePaint.color = applyAlpha(treeColor, alpha * 0.92f)
+                    val forkY = crestY - h * 0.46f
+                    val forkX = x + lean * 0.38f
+                    canvas.drawLine(forkX, forkY, forkX - h * 0.26f + lean * 0.35f, crestY - h * 0.84f, strokePaint)
+                    canvas.drawLine(forkX, forkY, forkX + h * 0.28f + lean * 0.40f, crestY - h * 0.80f, strokePaint)
+                    canvas.drawLine(forkX + lean * 0.16f, crestY - h * 0.64f, forkX - h * 0.16f + lean * 0.45f, crestY - h * 0.96f, strokePaint)
+                } else {
+                    // Houppier feuillu (vert printemps, sec été, orange automne)
+                    val crownScale = (1f - bareFactor * 0.48f).coerceIn(0.45f, 1f)
+                    val cx = x + lean * 0.56f
+                    val cy = crestY - h * 0.64f
+                    val rx = h * 0.36f * crownScale
+                    val ry = h * 0.32f * crownScale
+                    fillPaint.color = applyAlpha(deciduousColor, alpha * (0.94f - bareFactor * 0.25f))
+                    scratchRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
+                    canvas.drawOval(scratchRect, fillPaint)
+                    scratchRect.set(cx - rx * 0.75f + lean * 0.12f, cy - ry * 1.25f, cx + rx * 0.75f + lean * 0.12f, cy + ry * 0.45f)
+                    canvas.drawOval(scratchRect, fillPaint)
+                    if (snowAmount > 0.25f) {
+                        fillPaint.color = applyAlpha(0xFFEAF3FC.toInt(), alpha * (0.35f + snowAmount * 0.45f))
+                        scratchRect.set(cx - rx * 0.62f, cy - ry * 1.15f, cx + rx * 0.62f, cy - ry * 0.25f)
+                        canvas.drawOval(scratchRect, fillPaint)
+                    }
+                }
+            } else {
+                // Conifère persistant
+                val crownW = h * 0.38f
                 scratchPath.reset()
-                scratchPath.moveTo(tipX, tipY - h * 0.12f)
-                scratchPath.lineTo(x + lean * 0.56f - crownW * 0.58f, crestY - h * 0.56f)
-                scratchPath.lineTo(x + lean * 0.56f + crownW * 0.58f, crestY - h * 0.56f)
+                scratchPath.moveTo(x + lean * 0.65f, crestY - h * 0.78f)
+                scratchPath.lineTo(x + lean * 0.12f - crownW, crestY + h * 0.06f)
+                scratchPath.lineTo(x + lean * 0.12f + crownW, crestY + h * 0.06f)
+                scratchPath.close()
+                fillPaint.color = applyAlpha(treeColor, alpha)
+                canvas.drawPath(scratchPath, fillPaint)
+
+                scratchPath.reset()
+                scratchPath.moveTo(tipX, tipY - h * 0.08f)
+                scratchPath.lineTo(x + lean * 0.42f - crownW * 0.76f, crestY - h * 0.38f)
+                scratchPath.lineTo(x + lean * 0.42f + crownW * 0.76f, crestY - h * 0.38f)
                 scratchPath.close()
                 canvas.drawPath(scratchPath, fillPaint)
+
+                if (snowAmount > 0.20f) {
+                    fillPaint.color = applyAlpha(0xFFEAF3FC.toInt(), alpha * (0.42f + snowAmount * 0.48f))
+                    scratchPath.reset()
+                    scratchPath.moveTo(tipX, tipY - h * 0.12f)
+                    scratchPath.lineTo(x + lean * 0.56f - crownW * 0.58f, crestY - h * 0.56f)
+                    scratchPath.lineTo(x + lean * 0.56f + crownW * 0.58f, crestY - h * 0.56f)
+                    scratchPath.close()
+                    canvas.drawPath(scratchPath, fillPaint)
+                }
             }
             idx += 2
         }
+
+        // Brins d'herbe au premier plan inclinés par le vent et les rafales synchronisées
+        val grassCount = 26
+        val grassBaseColor = if (seasonVisuals != null && !isNight) {
+            blendColor(color, seasonVisuals.hillTintArgb, 0.55f)
+        } else color
+        val grassColor = if (snowAmount > 0.35f) blendColor(grassBaseColor, 0xFFD9E9F7.toInt(), snowAmount * 0.5f) else grassBaseColor
+        strokePaint.resetStroke((width * 0.0028f).coerceIn(1.2f, 2.6f))
+        strokePaint.color = applyAlpha(grassColor, alpha * 0.65f)
+        for (g in 0 until grassCount) {
+            val t = (g + 0.5f) / grassCount
+            val gx = t * width
+            val gy = ridgeY(t, baseY, amp1, amp2, phase, relief) + height * 0.012f
+            val gh = height * (0.010f + (g % 3) * 0.0045f)
+            val sway = sin(time * (2.2f + windBend * 5.2f) + g * 0.9f) * (0.14f + windBend * 0.35f)
+            val bend = windDir * (windBend * 1.1f + gustPulse * (0.28f + windBend * 0.55f) + sway) * gh
+            scratchPath.reset()
+            scratchPath.moveTo(gx, gy + gh * 0.2f)
+            scratchPath.quadTo(gx + bend * 0.4f, gy - gh * 0.5f, gx + bend, gy - gh)
+            canvas.drawPath(scratchPath, strokePaint)
+        }
+
         fillPaint.resetFill()
+        strokePaint.resetStroke()
+    }
+
+    /**
+     * Oiseaux en vol (matin / crépuscule par beau temps, absents sous pluie battante ou vent fort).
+     */
+    fun drawBirds(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        time: Float,
+        windDir: Float,
+        alpha: Float,
+        isSilhouetteDark: Boolean
+    ) {
+        if (alpha <= 0.02f) return
+        val dir = if (windDir >= 0f) 1f else -1f
+        val birdColor = if (isSilhouetteDark) 0xFF1D2836.toInt() else 0xFFEAF2FA.toInt()
+        strokePaint.resetStroke((width * 0.0032f).coerceIn(1.4f, 2.6f))
+        strokePaint.color = applyAlpha(birdColor, alpha * 0.68f)
+
+        val count = 5
+        for (i in 0 until count) {
+            val speed = 0.024f + (i % 3) * 0.006f
+            val rawX = ((time * speed * dir) + i * 0.14f + 100f) % 1.30f - 0.15f
+            val bx = rawX * width
+            val by = height * (0.24f + (i % 3) * 0.045f + sin(time * 0.7f + i * 1.6f) * 0.012f)
+            val span = (width * (0.012f + (i % 2) * 0.004f)).coerceIn(6f, 15f)
+            val flap = sin(time * (4.6f + (i % 3) * 0.8f) + i * 2.1f) * span * 0.48f
+            scratchPath.reset()
+            scratchPath.moveTo(bx - span, by - flap)
+            scratchPath.quadTo(bx - span * 0.35f, by - span * 0.32f, bx, by)
+            scratchPath.quadTo(bx + span * 0.35f, by - span * 0.32f, bx + span, by - flap)
+            canvas.drawPath(scratchPath, strokePaint)
+        }
         strokePaint.resetStroke()
     }
 
@@ -1756,10 +1955,12 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         seaBottomY: Float,
         light: CelestialLight,
         time: Float,
-        alpha: Float
+        alpha: Float,
+        scene: WeatherScene? = null,
+        isLake: Boolean = false
     ) {
-        val seaTop = blendColor(0xFF1F5D88.toInt(), light.horizonHazeColor, 0.32f)
-        val seaDeep = blendColor(0xFF0E2C47.toInt(), light.ridgeMidColor, 0.35f)
+        val seaTop = blendColor(if (isLake) 0xFF215E78.toInt() else 0xFF1F5D88.toInt(), light.horizonHazeColor, 0.32f)
+        val seaDeep = blendColor(if (isLake) 0xFF103040.toInt() else 0xFF0E2C47.toInt(), light.ridgeMidColor, 0.35f)
         fillPaint.resetFill()
         fillPaint.isDither = true
         fillPaint.shader = LinearGradient(
@@ -1771,17 +1972,38 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         canvas.drawRect(-2f, seaTopY, width + 2f, seaBottomY, fillPaint)
         fillPaint.resetFill()
 
-        // Scintillement marin discret
         strokePaint.resetStroke(1.3f)
-        val waveCount = 7
-        for (i in 0 until waveCount) {
-            val frac = (i + 1) / (waveCount + 1f)
-            val y = seaTopY + (seaBottomY - seaTopY) * frac * 0.72f
-            val shimmer = 0.35f + 0.65f * ((sin(time * 1.4f + i * 1.9f) + 1f) * 0.5f)
-            val segW = width * (0.06f + frac * 0.12f)
-            val cx = width * (light.xFraction * 0.7f + 0.15f) + sin(time * 0.7f + i) * width * 0.06f
-            strokePaint.color = applyAlpha(light.groundReflectionColor, alpha * 0.28f * shimmer)
-            canvas.drawLine(cx - segW * 0.5f, y, cx + segW * 0.5f, y, strokePaint)
+        // Reflet solaire sur l'eau uniquement quand le soleil est au-dessus de l'horizon
+        val sunAbove = scene?.sunPosition?.isAboveHorizon ?: !light.isNight
+        if (sunAbove && !light.isNight) {
+            val sunFade = (scene?.sunPosition?.horizonFade ?: 1f) * (1f - (scene?.cloudLayers?.effectiveOpacity ?: scene?.cloudCoverage ?: 0f) * 0.72f).coerceIn(0.15f, 1f)
+            val sunReflectX = width * light.xFraction
+            for (i in 0 until 8) {
+                val frac = (i + 1) / 9f
+                val y = seaTopY + (seaBottomY - seaTopY) * frac * 0.74f
+                val shimmer = 0.35f + 0.65f * ((sin(time * 1.8f + i * 2.1f) + 1f) * 0.5f)
+                val segW = width * (0.045f + frac * 0.11f)
+                val cx = sunReflectX + sin(time * 0.8f + i) * width * 0.015f
+                strokePaint.color = applyAlpha(light.groundReflectionColor, alpha * 0.40f * sunFade * shimmer)
+                canvas.drawLine(cx - segW * 0.5f, y, cx + segW * 0.5f, y, strokePaint)
+            }
+        }
+
+        // Reflet lunaire sur l'eau uniquement quand la lune est réellement au-dessus de l'horizon
+        val moon = scene?.moonInfo
+        if (moon != null && moon.isAboveHorizon && moon.illuminationFraction > 0.08f) {
+            val moonXFrac = 0.12f + (moon.skyArcProgress ?: 0.5f).coerceIn(0f, 1f) * 0.76f
+            val moonFade = moon.illuminationFraction * (1f - (scene.cloudLayers?.effectiveOpacity ?: scene.cloudCoverage) * 0.78f).coerceIn(0.1f, 1f)
+            val moonReflectX = width * moonXFrac
+            for (i in 0 until 6) {
+                val frac = (i + 1) / 7f
+                val y = seaTopY + (seaBottomY - seaTopY) * frac * 0.68f
+                val shimmer = 0.3f + 0.7f * ((sin(time * 1.3f + i * 1.7f) + 1f) * 0.5f)
+                val segW = width * (0.032f + frac * 0.075f)
+                val cx = moonReflectX + sin(time * 0.6f + i) * width * 0.012f
+                strokePaint.color = applyAlpha(0xFFDCEBFF.toInt(), alpha * 0.34f * moonFade * shimmer)
+                canvas.drawLine(cx - segW * 0.5f, y, cx + segW * 0.5f, y, strokePaint)
+            }
         }
         strokePaint.resetStroke()
     }

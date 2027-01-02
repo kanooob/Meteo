@@ -185,14 +185,20 @@ fun WeatherDashboardScreen(
         val demoVariant = uiState.preferences.demoWeatherVariant
         val demoMm = uiState.preferences.demoPrecipitationMmH
         val baseScene = when {
-            demoVariant != null -> demoVariant.toDemoScene(
-                fallbackTimeOfDay = realTimeOfDay,
-                extraPhenomena = uiState.preferences.demoPhenomena
-            ).copy(
-                moonInfo = resolvedMoon,
-                precipitationRateMmH = demoMm,
-                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                isPrecipitationDemo = demoMm != null
+            demoVariant != null -> com.example.model.SkyRealismEnricher.enrichFallback(
+                scene = demoVariant.toDemoScene(
+                    fallbackTimeOfDay = realTimeOfDay,
+                    extraPhenomena = uiState.preferences.demoPhenomena
+                ).copy(
+                    moonInfo = resolvedMoon,
+                    precipitationRateMmH = demoMm,
+                    snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                    isPrecipitationDemo = demoMm != null
+                ),
+                epochMillis = nowEpochMillis,
+                latitude = uiState.activeCity.latitude,
+                longitude = uiState.activeCity.longitude,
+                zoneId = zone
             )
             activeSnapshot != null -> {
                 val realScene = activeSnapshot.currentScene(
@@ -210,18 +216,24 @@ fun WeatherDashboardScreen(
                     realScene
                 }
             }
-            else -> WeatherScene(
-                kind = SceneKind.CLEAR_DAY,
-                timeOfDay = TimeOfDay.DAY,
-                intensity = 0,
-                windSpeedKmh = 8.0,
-                windDirectionDeg = 0.0,
-                cloudCoverage = 0.1f,
-                phenomena = uiState.preferences.demoPhenomena,
-                moonInfo = resolvedMoon,
-                precipitationRateMmH = demoMm,
-                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                isPrecipitationDemo = demoMm != null
+            else -> com.example.model.SkyRealismEnricher.enrichFallback(
+                scene = WeatherScene(
+                    kind = SceneKind.CLEAR_DAY,
+                    timeOfDay = TimeOfDay.DAY,
+                    intensity = 0,
+                    windSpeedKmh = 8.0,
+                    windDirectionDeg = 0.0,
+                    cloudCoverage = 0.1f,
+                    phenomena = uiState.preferences.demoPhenomena,
+                    moonInfo = resolvedMoon,
+                    precipitationRateMmH = demoMm,
+                    snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                    isPrecipitationDemo = demoMm != null
+                ),
+                epochMillis = nowEpochMillis,
+                latitude = uiState.activeCity.latitude,
+                longitude = uiState.activeCity.longitude,
+                zoneId = zone
             )
         }
         if (uiState.preferences.demoForceNight) {

@@ -38,6 +38,10 @@ data class VariantInput(
     val pm25UgM3: Double? = null,
     /** Indique explicitement si la ville est côtière (sinon déduit via [CoastalZoneHelper]). */
     val isCoastalCity: Boolean? = null,
+    /** Hauteur solaire réelle en degrés (calculée localement via [SunCalculator.computeSolarPosition]). */
+    val sunAltitudeDeg: Double? = null,
+    /** Couches de nuages réelles Open-Meteo (bas, moyens, hauts) si disponibles. */
+    val cloudLayers: CloudLayers? = null,
     /** Alertes officielles actives (hors démo) permettant de déclencher tornades & cyclones tropicaux. */
     val activeAlerts: List<WeatherAlert> = emptyList()
 )
@@ -550,11 +554,24 @@ object WeatherVariantSelector {
         val prevPrecip = input.previousHourPrecipitationMm ?: 0.0
         val currentPrecip = input.precipitationMm ?: 0.0
 
-        // Arc-en-ciel après averse avec soleil bas
-        val lowSun = input.sunProgress != null &&
-            (input.sunProgress in 0.02f..0.28f || input.sunProgress in 0.72f..0.98f)
-        if (input.timeOfDay != TimeOfDay.NIGHT && lowSun && prevPrecip >= 0.4 && currentPrecip <= 0.3 &&
-            (cloud == null || cloud < 90)
+        // Arc-en-ciel uniquement quand le soleil est bas au-dessus de l'horizon et que la pluie est active/toute récente face au soleil
+        val lowSun = if (input.sunAltitudeDeg != null) {
+            input.sunAltitudeDeg in 1.0..42.0
+        } else {
+            input.sunProgress != null &&
+                (input.sunProgress in 0.02f..0.28f || input.sunProgress in 0.72f..0.98f)
+        }
+        val effectiveCloudOpacity = input.cloudLayers?.effectiveOpacity
+            ?: (cloud?.div(100f) ?: 0.5f)
+        val rainOpposite = (currentPrecip >= 0.2 || prevPrecip >= 0.3)
+        val notSolidlyOvercast = input.cloudLayers?.isUniformOvercast != true && effectiveCloudOpacity < 0.88f
+        if (input.timeOfDay != TimeOfDay.NIGHT && lowSun && rainOpposite && notSolidlyOvercast &&
+            variant !in setOf(
+                WeatherVariant.DENSE_FOG,
+                WeatherVariant.FREEZING_FOG,
+                WeatherVariant.SANDSTORM,
+                WeatherVariant.HABOOB
+            )
         ) {
             result.add(ScenePhenomenon.RAINBOW)
         }
@@ -571,8 +588,8 @@ object WeatherVariantSelector {
             result.add(ScenePhenomenon.AURORA)
         }
 
-        // Étoiles filantes occasionnelles par nuit très claire
-        if (input.timeOfDay == TimeOfDay.NIGHT && input.weatherCode == 0 && (cloud == null || cloud <= 10)) {
+        // Étoiles filantes par nuit claire (plus fréquentes lors d'une pluie de météores connue)
+        if (input.timeOfDay == TimeOfDay.NIGHT && input.weatherCode <= 1 && effectiveCloudOpacity <= 0.32f) {
             result.add(ScenePhenomenon.SHOOTING_STARS)
         }
 

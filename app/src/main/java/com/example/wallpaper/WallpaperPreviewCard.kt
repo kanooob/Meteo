@@ -364,11 +364,17 @@ fun buildPreviewScene(
     } ?: ZoneId.systemDefault()
     val moon = MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone, cityLongitude)
     val raw = when {
-        demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
-            moonInfo = moon,
-            precipitationRateMmH = demoPrecipitationMmH,
-            snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
-            isPrecipitationDemo = demoPrecipitationMmH != null
+        demoWeatherVariant != null -> com.example.model.SkyRealismEnricher.enrichFallback(
+            scene = demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
+                moonInfo = moon,
+                precipitationRateMmH = demoPrecipitationMmH,
+                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+                isPrecipitationDemo = demoPrecipitationMmH != null
+            ),
+            epochMillis = now,
+            latitude = cityLatitude,
+            longitude = cityLongitude,
+            zoneId = zone
         )
         snapshot != null -> {
             val real = snapshot.currentScene(
@@ -382,18 +388,24 @@ fun buildPreviewScene(
             )
             if (demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + demoPhenomena) else real
         }
-        else -> WeatherScene(
-            kind = SceneKind.CLEAR_DAY,
-            timeOfDay = TimeOfDay.DAY,
-            intensity = 0,
-            windSpeedKmh = 10.0,
-            windDirectionDeg = 0.0,
-            cloudCoverage = 0.2f,
-            phenomena = demoPhenomena,
-            moonInfo = moon,
-            precipitationRateMmH = demoPrecipitationMmH,
-            snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
-            isPrecipitationDemo = demoPrecipitationMmH != null
+        else -> com.example.model.SkyRealismEnricher.enrichFallback(
+            scene = WeatherScene(
+                kind = SceneKind.CLEAR_DAY,
+                timeOfDay = TimeOfDay.DAY,
+                intensity = 0,
+                windSpeedKmh = 10.0,
+                windDirectionDeg = 0.0,
+                cloudCoverage = 0.2f,
+                phenomena = demoPhenomena,
+                moonInfo = moon,
+                precipitationRateMmH = demoPrecipitationMmH,
+                snowfallRateCmH = PrecipitationScale.demoSnowfallFromMmH(demoPrecipitationMmH),
+                isPrecipitationDemo = demoPrecipitationMmH != null
+            ),
+            epochMillis = now,
+            latitude = cityLatitude,
+            longitude = cityLongitude,
+            zoneId = zone
         )
     }
     return if (demoForceNight) {

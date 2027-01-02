@@ -210,6 +210,20 @@ class ParticleEngine(seed: Int = 42) {
     var windVelocityX: Float = 0.02f
         private set
 
+    /** Vitesses et directions horizontales par étage nuageux (bas / moyens / hauts cirrus). */
+    var cloudVelLowX: Float = 0.022f
+        private set
+    var cloudVelMidX: Float = 0.017f
+        private set
+    var cloudVelHighX: Float = 0.010f
+        private set
+    var cloudDirXLow: Float = 1f
+        private set
+    var cloudDirXMid: Float = 1f
+        private set
+    var cloudDirXHigh: Float = 1f
+        private set
+
     /** Facteur de déformation / étirement / effilochage des nuages [0..1]. */
     var windStretchFactor: Float = 0f
         private set
@@ -274,10 +288,14 @@ class ParticleEngine(seed: Int = 42) {
             alertFloor = windFloor
         )
 
+        val justInitialized = !windInitialized
         if (!windInitialized) {
             effectiveMeanWindKmh = target.speedKmh.toFloat()
             effectiveGustKmh = target.gustsKmh.toFloat()
             windDirX = targetDirX
+            cloudDirXLow = targetDirX
+            cloudDirXMid = targetDirX
+            cloudDirXHigh = targetDirX
             windInitialized = true
         } else {
             // Fondu exponentiel fluide lors de l'apparition/disparition d'alerte ou changement de variante
@@ -309,17 +327,67 @@ class ParticleEngine(seed: Int = 42) {
         val stretchBase = ((effectiveWindKmh - 16f) / 78f).coerceIn(0f, 1f)
         windStretchFactor = (stretchBase + gustFactor * 0.25f).coerceIn(0f, 1f)
 
+        // 4b. Vents par étage nuageux (850 hPa bas, 700 hPa moyen, 300 hPa haut cirrus) avec perspective d'altitude
+        val layers = scene?.cloudLayers
+        val layerDirBlend = (1f - exp(-dt / WIND_DIR_FADE_TAU_SEC)).coerceIn(0f, 1f)
+        val layerSpeedBlend = (1f - exp(-dt / WIND_SPEED_FADE_TAU_SEC)).coerceIn(0f, 1f)
+
+        val targetDirLow = layers?.windLowDirDeg?.let(::metDirToScreenX) ?: windDirX
+        val targetDirMid = layers?.windMidDirDeg?.let(::metDirToScreenX) ?: windDirX
+        val targetDirHigh = layers?.windHighDirDeg?.let(::metDirToScreenX) ?: windDirX
+        if (justInitialized) {
+            cloudDirXLow = targetDirLow
+            cloudDirXMid = targetDirMid
+            cloudDirXHigh = targetDirHigh
+        } else {
+            cloudDirXLow += (targetDirLow - cloudDirXLow) * layerDirBlend
+            cloudDirXMid += (targetDirMid - cloudDirXMid) * layerDirBlend
+            cloudDirXHigh += (targetDirHigh - cloudDirXHigh) * layerDirBlend
+        }
+
+        val targetVelLow = if (layers?.windLowKmh != null) {
+            windSpeedToBaseNorm((layers.windLowKmh.toFloat() * 0.78f).coerceAtLeast(effectiveWindKmh * 0.65f)) *
+                cloudDirXLow.coerceIn(-1f, 1f) * PARALLAX_CLOUD_NEAR
+        } else {
+            windVelocityX * PARALLAX_CLOUD_NEAR
+        }
+        val targetVelMid = if (layers?.windMidKmh != null) {
+            windSpeedToBaseNorm((layers.windMidKmh.toFloat() * 0.50f).coerceAtLeast(4f)) *
+                cloudDirXMid.coerceIn(-1f, 1f) * PARALLAX_CLOUD_MID
+        } else {
+            windVelocityX * PARALLAX_CLOUD_MID
+        }
+        val targetVelHigh = if (layers?.windHighKmh != null) {
+            windSpeedToBaseNorm((layers.windHighKmh.toFloat() * 0.24f).coerceAtLeast(2.5f)) *
+                cloudDirXHigh.coerceIn(-1f, 1f) * 0.58f
+        } else {
+            windVelocityX * PARALLAX_CLOUD_FAR * 0.62f
+        }
+        cloudVelLowX = if (justInitialized || layers?.windLowKmh == null) targetVelLow else cloudVelLowX + (targetVelLow - cloudVelLowX) * layerSpeedBlend
+        cloudVelMidX = if (justInitialized || layers?.windMidKmh == null) targetVelMid else cloudVelMidX + (targetVelMid - cloudVelMidX) * layerSpeedBlend
+        cloudVelHighX = if (justInitialized || layers?.windHighKmh == null) targetVelHigh else cloudVelHighX + (targetVelHigh - cloudVelHighX) * layerSpeedBlend
+
         // 5. Intégration des phases bornées (aucun saut, aucune dérive de précision)
         windStreakPhaseFar = wrapPositive(windStreakPhaseFar + windVelocityX * PARALLAX_STREAK_FAR * dt, STREAK_WRAP_PERIOD)
         windStreakPhaseNear = wrapPositive(windStreakPhaseNear + windVelocityX * PARALLAX_STREAK_NEAR * dt, STREAK_WRAP_PERIOD)
-        windCirrusPhase = wrapPositive(windCirrusPhase + windVelocityX * PARALLAX_CIRRUS * dt, CIRRUS_WRAP_PERIOD)
-        windShadowPhase = wrapPositive(windShadowPhase + windVelocityX * PARALLAX_SHADOW * dt, SHADOW_WRAP_PERIOD)
+        windCirrusPhase = wrapPositive(windCirrusPhase + cloudVelHighX * 0.90f * dt, CIRRUS_WRAP_PERIOD)
+        windShadowPhase = wrapPositive(windShadowPhase + cloudVelLowX * 0.85f * dt, SHADOW_WRAP_PERIOD)
         windSmokePhase = wrapPositive(windSmokePhase + windVelocityX * PARALLAX_SMOKE * dt, 1f)
 
-        // Nuages (3 plans en parallaxe autour de windVelocityX)
+        // Nuages (3 plans indépendants : bas rapides, moyens intermédiaires, cirrus hauts lents)
         // Recyclage strictement hors écran selon la largeur réelle (étirement + cisaillement + volutes + marge de flou)
         for (cloud in clouds) {
-            cloud.x += windVelocityX * cloud.speed * dt
+            val jitter = (cloud.speed / when (cloud.layer) {
+                0 -> PARALLAX_CLOUD_FAR
+                1 -> PARALLAX_CLOUD_MID
+                else -> PARALLAX_CLOUD_NEAR
+            }).coerceIn(0.85f, 1.18f)
+            val layerVel = when (cloud.layer) {
+                0 -> cloudVelHighX
+                1 -> cloudVelMidX
+                else -> cloudVelLowX
+            }
+            cloud.x += layerVel * jitter * dt
             val halfW = cloudHalfWidthNorm(cloud, windStretchFactor, gustFactor)
             val minX = -halfW
             val maxX = 1f + halfW
@@ -439,15 +507,16 @@ class ParticleEngine(seed: Int = 42) {
             nextLightningInSec = 2.8f + random.nextFloat() * 6.5f
         }
 
-        // Étoile filante occasionnelle (1 à la fois)
+        // Étoile filante (fréquence renforcée pendant les pluies de météores connues)
+        val showerMult = (scene?.meteorShower?.rateMultiplier ?: 1f).coerceIn(1f, 5f)
         if (shootingStarProgress >= 0f) {
-            shootingStarProgress += dt * 1.15f
+            shootingStarProgress += dt * (1.15f + (showerMult - 1f) * 0.08f)
             if (shootingStarProgress > 1f) {
                 shootingStarProgress = -1f
-                nextShootingStarInSec = 6.0f + random.nextFloat() * 8.0f
+                nextShootingStarInSec = (6.0f + random.nextFloat() * 8.0f) / showerMult
             }
         } else {
-            nextShootingStarInSec -= dt
+            nextShootingStarInSec -= dt * (if (showerMult > 1.2f) 1.0f + (showerMult - 1f) * 0.35f else 1f)
             if (nextShootingStarInSec <= 0f) {
                 shootingStarProgress = 0f
                 shootingStarStartX = 0.12f + random.nextFloat() * 0.62f
@@ -680,6 +749,15 @@ class ParticleEngine(seed: Int = 42) {
             val safe = kmh.coerceAtLeast(0f)
             val curved = 0.004f + (safe / 100f).pow(1.45f) * 0.44f
             return curved.coerceIn(0.004f, MAX_BASE_WIND_SPEED_NORM)
+        }
+
+        private fun metDirToScreenX(windDirectionDeg: Double): Float {
+            val raw = -sin(Math.toRadians(windDirectionDeg)).toFloat()
+            return if (abs(raw) < MIN_WIND_DIR_MAG) {
+                if (raw >= 0f) MIN_WIND_DIR_MAG else -MIN_WIND_DIR_MAG
+            } else {
+                raw
+            }
         }
 
         internal fun wrapPositive(value: Float, period: Float): Float {

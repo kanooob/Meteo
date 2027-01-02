@@ -1,8 +1,42 @@
 # Météo
 
-**Version actuelle : `0.16.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.17.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
+
+## Résumé des changements (`0.17.0` — scène proche du vrai ciel)
+
+Chaque effet s'appuie exclusivement sur des **données réelles Open-Meteo** ou des **calculs astronomiques/physiques locaux** (zéro invention, repli propre si une donnée manque).
+
+1. **Soleil à sa vraie place**
+   - *Donnée / calcul* : position solaire calculée localement (`SunCalculator.computeSolarPosition`, équations NOAA/Meeus depuis latitude, longitude et heure UTC).
+   - *Effet* : disque bas et chaud le matin/soir, haut à midi, absent sous l'horizon, halo de crête et éclairage directionnel cohérents sur toutes les scènes diurnes.
+   - *Vérifier en démo* : comparer la hauteur du soleil entre une ville à l'est (ex. Tokyo) et une ville à l'ouest (ex. Pau) ou au crépuscule.
+
+2. **Couches de nuages**
+   - *Donnée / calcul* : `cloud_cover_low`, `cloud_cover_mid`, `cloud_cover_high` (`current` + `hourly`) et vents d'altitude `850 hPa`, `700 hPa`, `300 hPa` Open-Meteo (`CloudLayers`), repli sur `cloud_cover` + code WMO si absents.
+   - *Effet* : cirrus fins et lents en altitude, nuages moyens diffus, nuages bas gris et rapides ; ciel couvert uniforme **uniquement** quand les trois couches sont très chargées.
+   - *Vérifier en démo* : observer la vitesse différentielle et la transparence des cirrus vs nuages bas sous **Réglages > Démo > Nuages / Couvert / Averses**.
+
+3. **Vent réel**
+   - *Donnée / calcul* : `wind_speed_10m`, `wind_gusts_10m`, `wind_direction_10m` et vents par niveau (`ParticleEngine`).
+   - *Effet* : pluie et débris inclinés/portés dans le sens réel du vent, arbres et herbes du premier plan penchés par les rafales synchronisées, nuages dérivant selon la direction réelle de leur étage.
+   - *Vérifier en démo* : tester les variantes **Rafales**, **Coup de vent**, **Vent d'ouest** ou **Tempête** dans **Réglages > Démo**.
+
+4. **Sol et saisons**
+   - *Donnée / calcul* : date locale + latitude + température (`SeasonResolver`, hémisphère sud inversé, zones tropicale/subtropicale/tempérée/boréale) et historique 12 h Open-Meteo (`GroundPhysicsResolver` : chutes de neige récentes, heures depuis dernière pluie, rayonnement et hauteur solaire).
+   - *Effet* : collines et feuillus printemps vert, été sec, automne orange, branches nues en hiver tempéré (conifères persistants) ; neige au sol qui fond selon T° ; flaques qui sèchent après la pluie ; brouillard matinal qui se lève avec le soleil.
+   - *Vérifier en démo* : tester une ville tempérée vs tropicale / hémisphère sud, puis les variantes **Neige**, **Brouillard matinal** et **Pluie** (curseur mm/h).
+
+5. **Ciel nocturne réel**
+   - *Donnée / calcul* : position/illumination lunaire réelle (`MoonCalculator`), opacité effective des couches nuageuses et calendrier réel des pluies de météores (`NightSkyResolver` : Quadrantides, Lyrides, Êta Aquarides, Perséides, Orionides, Léonides, Géminides, Ursides).
+   - *Effet* : étoiles atténuées par la pleine lune (uniquement si levée) et les nuages ; voie lactée visible uniquement par nuit claire sans lune lumineuse ; lumière cendrée renforcée sur les croissants ; étoiles filantes intensifiées pendant les essaims connus.
+   - *Vérifier en démo* : dans **Réglages > Démo**, activer **Forcer la nuit**, comparer **Nouvelle lune** / **Premier croissant** / **Pleine lune** et cocher **Étoiles filantes**.
+
+6. **Détails vivants**
+   - *Donnée / calcul* : fenêtre solaire aube/crépuscule sans pluie ni vent fort (`LivingDetailsResolver`), détection côtière/lacustre (`CoastalZoneHelper` + `WaterBodyHelper`), hauteur solaire `1°..42°` + pluie active/récente pour l'arc-en-ciel (`WeatherVariantSelector`).
+   - *Effet* : oiseaux matin/crépuscule par beau temps (absents sous pluie battante, neige, orage ou vent fort) ; plan d'eau et reflets du soleil/de la lune si ville côtière ou lacustre (ex. Brest, Genève, Annecy) ; arc-en-ciel centré **à l'opposé** du soleil bas et absent sinon.
+   - *Vérifier en démo* : choisir **Genève** ou **Brest** pour le plan d'eau et les reflets, **Aube/Crépuscule** calme pour les oiseaux, et activer **Arc-en-ciel** dans **Réglages > Démo** (visible uniquement si les conditions solaires/démo le permettent).
 
 ## Résumé des changements (`0.16.0` — correctifs test Ramus, suite)
 
@@ -130,7 +164,9 @@ Toutes les clés `DataStore` existantes sont conservées à l'identique dans `Lo
 
 ## Versioning (SemVer)
 
-- **`0.15.0`** *(actuelle — bump `MINOR` unique depuis `0.14.0`)* : correctifs issus du test Ramus (haut des réglages sans chevauchement, démo honnête avec bandeau/reset 1 tap et arrêt au changement de ville, avalanche recalée sur la colline, suppression du liseré blanc et des artefacts visuels, dates/déduplication/icône avalanche, icônes 10 jours cohérentes, fuseau horaire local de « Mis à jour à » et notice ReliefWeb sobre une seule fois).
+- **`0.17.0`** *(actuelle — bump `MINOR` unique depuis `0.16.0`)* : rapprochement de la scène avec le vrai ciel sans casser l'existant (soleil astronomique local, couches de nuages et vents 850/700/300 hPa Open-Meteo, vent/rafales sur herbe et arbres, saisons et physique du sol, ciel nocturne/météores réels, oiseaux, reflets eau côtière/lacustre et arc-en-ciel antisolaire). Auto-évaluation SimVer : `MINOR` car ajout de fonctionnalités visuelles et champs optionnels rétrocompatibles.
+- **`0.16.0`** : correctifs issus du test Ramus (suite) — haut des réglages lisible, démo honnête, artefacts graphiques corrigés, calcul astronomique lunaire complet et tuile Lune.
+- **`0.15.0`** : correctifs issus du test Ramus (haut des réglages sans chevauchement, démo honnête avec bandeau/reset 1 tap et arrêt au changement de ville, avalanche recalée sur la colline, suppression du liseré blanc et des artefacts visuels, dates/déduplication/icône avalanche, icônes 10 jours cohérentes, fuseau horaire local de « Mis à jour à » et notice ReliefWeb sobre une seule fois).
 - **`0.14.0`** : arbre unique de réglages en 9 catégories avec recherche/état/démo isolée, luminosité des scènes pilotée par le rayonnement solaire Open-Meteo (pluie/brouillard/neige/couvert réalistes de jour), Material You synchronisé via `WallpaperColors` + image statique régénérée + icône monochrome propre, persistance du masquage des sources injoignables et polish accessibilité `48 dp`.
 - **`0.13.0`** : palettes de fond, modes nuit forcée et animations festives locales.
 - **`0.12.0`** : paysage unifié, phénomènes démo visibles, cohérence données/UI et tri recherche France/proximité.

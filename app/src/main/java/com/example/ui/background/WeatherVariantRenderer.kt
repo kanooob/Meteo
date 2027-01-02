@@ -115,7 +115,8 @@ class WeatherVariantRenderer(
         height: Float,
         scene: WeatherScene,
         engine: ParticleEngine,
-        alpha: Float
+        alpha: Float,
+        light: CelestialLight? = null
     ) {
         if (alpha <= 0.005f) return
         val time = engine.elapsedSeconds
@@ -127,8 +128,9 @@ class WeatherVariantRenderer(
                 drawAurora(canvas, width, height, time, alpha)
             }
 
-            // Étoile filante occasionnelle
-            if (ScenePhenomenon.SHOOTING_STARS in scene.phenomena && engine.shootingStarProgress >= 0f) {
+            // Étoile filante (renforcée pendant les pluies de météores connues)
+            val clearEnoughForMeteors = (scene.cloudLayers?.effectiveOpacity ?: scene.cloudCoverage) <= 0.45f
+            if (ScenePhenomenon.SHOOTING_STARS in scene.phenomena && clearEnoughForMeteors && engine.shootingStarProgress >= 0f) {
                 drawShootingStar(canvas, width, height, engine, alpha)
             }
 
@@ -137,17 +139,25 @@ class WeatherVariantRenderer(
                 drawCirrusVeil(canvas, width, height, engine, alpha)
             }
 
-            // Halo solaire ou lunaire 22°
+            // Halo solaire ou lunaire 22° aligné sur la position réelle de l'astre
             if (ScenePhenomenon.SOLAR_HALO in scene.phenomena) {
                 val isNight = scene.timeOfDay == TimeOfDay.NIGHT
-                val cx = if (isNight) width * 0.78f else width * 0.80f
-                val cy = if (isNight) height * 0.16f else height * 0.15f
-                drawHaloRing(canvas, cx, cy, min(width, height) * 0.24f, isNight, alpha)
+                val sunVisible = scene.sunPosition?.isAboveHorizon ?: !isNight
+                val cx = if (light != null) width * light.xFraction else if (isNight) width * 0.78f else width * 0.80f
+                val cy = if (light != null) height * light.yFraction else if (isNight) height * 0.16f else height * 0.15f
+                if (isNight || sunVisible) {
+                    drawHaloRing(canvas, cx, cy, min(width, height) * 0.24f, isNight, alpha)
+                }
             }
 
-            // Arc-en-ciel après averse avec soleil bas
+            // Arc-en-ciel opposé au soleil bas (hauteur <= 42°)
             if (ScenePhenomenon.RAINBOW in scene.phenomena) {
-                drawRainbow(canvas, width, height, alpha)
+                val sunPos = scene.sunPosition
+                val rainbowAllowed = sunPos == null || sunPos.isLowSunForRainbow
+                if (rainbowAllowed) {
+                    val sunXFrac = light?.xFraction ?: sunPos?.skyArcProgress?.let { 0.12f + it * 0.76f } ?: 0.22f
+                    drawRainbow(canvas, width, height, alpha, sunXFrac, sunPos?.altitudeDeg)
+                }
             }
 
             // Fumée d'incendie lointain teintant le ciel orange
@@ -441,9 +451,24 @@ class WeatherVariantRenderer(
         strokePaint.resetStroke()
     }
 
-    private fun drawRainbow(canvas: Canvas, width: Float, height: Float, alpha: Float) {
-        val cx = width * 0.5f
-        val cy = height * 0.88f
+    private fun drawRainbow(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        alpha: Float,
+        sunXFraction: Float = 0.5f,
+        sunAltitudeDeg: Double? = null
+    ) {
+        // L'arc-en-ciel est toujours centré au point antisolaire (opposé au soleil)
+        val antiSunX = (1f - sunXFraction.coerceIn(0.1f, 0.9f)).coerceIn(0.24f, 0.76f)
+        val cx = width * antiSunX
+        // Plus le soleil est bas, plus l'arc monte dans le ciel
+        val elevOffset = if (sunAltitudeDeg != null) {
+            ((sunAltitudeDeg / 42.0).coerceIn(0.0, 1.0).toFloat()) * 0.24f
+        } else {
+            0f
+        }
+        val cy = height * (0.86f + elevOffset)
         val baseR = min(width, height) * 0.62f
         val colors = intArrayOf(
             0xFFFF5E5B.toInt(), 0xFFFFA64D.toInt(), 0xFFFFE566.toInt(),
@@ -453,7 +478,7 @@ class WeatherVariantRenderer(
         colors.forEachIndexed { idx, col ->
             val r = baseR - idx * 6.5f
             rect.set(cx - r, cy - r, cx + r, cy + r)
-            strokePaint.color = NativeSceneRenderer.applyAlpha(col, 0.20f * alpha)
+            strokePaint.color = NativeSceneRenderer.applyAlpha(col, 0.22f * alpha)
             canvas.drawArc(rect, 200f, 140f, false, strokePaint)
         }
         strokePaint.resetStroke()
@@ -490,15 +515,24 @@ class WeatherVariantRenderer(
         val fade = sin(p * PI.toFloat())
         val x1 = (engine.shootingStarStartX + p * 0.24f) * width
         val y1 = (engine.shootingStarStartY + p * 0.12f) * height
-        val x0 = x1 - width * 0.09f
-        val y0 = y1 - height * 0.045f
+        val x0 = x1 - width * 0.105f
+        val y0 = y1 - height * 0.052f
         strokePaint.resetStroke(2.4f)
-        strokePaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, 0.85f * fade * alpha)
+        strokePaint.shader = LinearGradient(
+            x0, y0, x1, y1,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(Color.WHITE, 0f),
+                NativeSceneRenderer.applyAlpha(0xFFE0EEFF.toInt(), 0.45f * fade * alpha),
+                NativeSceneRenderer.applyAlpha(Color.WHITE, 0.92f * fade * alpha)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawLine(x0, y0, x1, y1, strokePaint)
         strokePaint.resetStroke()
         fillPaint.resetFill()
         fillPaint.color = NativeSceneRenderer.applyAlpha(Color.WHITE, fade * alpha)
-        canvas.drawCircle(x1, y1, 3.0f, fillPaint)
+        canvas.drawCircle(x1, y1, 2.8f, fillPaint)
         fillPaint.resetFill()
     }
 

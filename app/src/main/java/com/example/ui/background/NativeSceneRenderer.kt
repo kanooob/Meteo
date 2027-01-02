@@ -805,7 +805,8 @@ class NativeSceneRenderer {
             height = height,
             scene = scene,
             engine = engine,
-            alpha = alpha * wallpaperTone
+            alpha = alpha * wallpaperTone,
+            light = light
         )
 
         val celestialTransition = scene.celestialTransition
@@ -823,27 +824,38 @@ class NativeSceneRenderer {
             )
         }
 
+        val effectiveCloudOpacity = scene.cloudLayers?.effectiveOpacity ?: scene.cloudCoverage
+        val hasAnyCloudLayer = scene.cloudLayers?.let { it.low > 0.06f || it.mid > 0.06f || it.high > 0.06f }
+            ?: (scene.cloudCoverage > 0.12f)
+        val sunVisible = scene.sunPosition?.isAboveHorizon ?: (scene.timeOfDay != TimeOfDay.NIGHT)
+        val sunHorizonFade = scene.sunPosition?.horizonFade ?: 1f
+        val isLowWarmSun = (scene.sunPosition?.altitudeDeg ?: 30.0) < 14.0
+
         val v = scene.variant
         when (scene.kind) {
             SceneKind.CLEAR_DAY -> {
-                if (celestialTransition == null) {
+                if (celestialTransition == null && sunVisible) {
                     atmosphericDrawer.drawSunPremium(
                         canvas = canvas,
                         cx = width * light.xFraction,
                         cy = height * light.yFraction,
                         minDim = min(width, height),
                         time = time,
-                        alpha = alpha * wallpaperTone * if (v == WeatherVariant.SUNNY_BRIGHT) 1.0f else 0.90f,
-                        warmColor = if (v == WeatherVariant.HEAT_WAVE || v == WeatherVariant.TORRID) 0xFFFFB24D.toInt() else 0xFFFFD873.toInt(),
+                        alpha = alpha * wallpaperTone * sunHorizonFade * if (v == WeatherVariant.SUNNY_BRIGHT) 1.0f else 0.90f,
+                        warmColor = when {
+                            v == WeatherVariant.HEAT_WAVE || v == WeatherVariant.TORRID -> 0xFFFFB24D.toInt()
+                            isLowWarmSun -> 0xFFFFB673.toInt()
+                            else -> 0xFFFFD873.toInt()
+                        },
                         sizeFactor = if (v == WeatherVariant.SUNNY_BRIGHT || v == WeatherVariant.TORRID) 1.15f else 1.0f,
-                        showCrepuscularRays = false
+                        showCrepuscularRays = isLowWarmSun
                     )
                 }
                 val dayMoon = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
                 val dayMoonIllum = scene.moonInfo?.illuminationFraction ?: 0f
                 if (celestialTransition == null && dayMoon != null && dayMoonIllum > 0.08f) {
                     val dayMoonAlpha = alpha * wallpaperTone * dayMoon.horizonAlpha *
-                        (0.24f + 0.22f * dayMoonIllum) * (1f - scene.cloudCoverage * 0.65f).coerceIn(0.2f, 1f)
+                        (0.24f + 0.22f * dayMoonIllum) * (1f - effectiveCloudOpacity * 0.65f).coerceIn(0.2f, 1f)
                     atmosphericDrawer.drawMoonPremium(
                         canvas = canvas,
                         cx = dayMoon.cx,
@@ -853,10 +865,11 @@ class NativeSceneRenderer {
                         moonInfo = scene.moonInfo
                     )
                 }
-                if (scene.cloudCoverage > 0.14f) {
+                if (hasAnyCloudLayer) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage * 0.65f,
-                        light, alpha * 0.42f * wallpaperTone, particleScale, isStormy = false
+                        light, alpha * 0.48f * wallpaperTone, particleScale, isStormy = false,
+                        cloudLayers = scene.cloudLayers
                     )
                 }
             }
@@ -864,18 +877,25 @@ class NativeSceneRenderer {
             SceneKind.CLEAR_NIGHT -> {
                 if (celestialTransition == null) {
                     val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
-                    val moonIllum = if (moonPlacement != null) {
+                    val moonAbove = moonPlacement != null
+                    val moonIllum = if (moonAbove) {
                         (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
-                    if (scene.cloudCoverage <= 0.25f) {
-                        val milkyWayFactor = ((1f - moonIllum * 0.88f) * (1f - scene.cloudCoverage * 2.2f)).coerceIn(0f, 1f)
-                        if (milkyWayFactor > 0.04f) {
-                            atmosphericDrawer.drawMilkyWay(canvas, width, height, alpha * wallpaperTone * milkyWayFactor * 1.25f)
-                        }
+                    val milkyWayFactor = com.example.model.NightSkyResolver.milkyWayVisibility(
+                        moonIllumination = moonIllum,
+                        moonAboveHorizon = moonAbove,
+                        effectiveCloudOpacity = effectiveCloudOpacity
+                    )
+                    if (milkyWayFactor > 0.03f) {
+                        atmosphericDrawer.drawMilkyWay(canvas, width, height, alpha * wallpaperTone * milkyWayFactor * 1.25f)
                     }
-                    val starsFactor = (1.12f - moonIllum * 0.52f).coerceIn(0.45f, 1.15f)
+                    val starsFactor = com.example.model.NightSkyResolver.starVisibility(
+                        moonIllumination = moonIllum,
+                        moonAboveHorizon = moonAbove,
+                        effectiveCloudOpacity = effectiveCloudOpacity
+                    )
                     atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * wallpaperTone * starsFactor)
                     if (moonPlacement != null) {
                         atmosphericDrawer.drawMoonPremium(
@@ -888,10 +908,11 @@ class NativeSceneRenderer {
                         )
                     }
                 }
-                if (scene.cloudCoverage > 0.10f) {
+                if (hasAnyCloudLayer) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage,
-                        light, alpha * 0.52f * wallpaperTone, particleScale, isStormy = false
+                        light, alpha * 0.52f * wallpaperTone, particleScale, isStormy = false,
+                        cloudLayers = scene.cloudLayers
                     )
                 }
             }
@@ -900,23 +921,29 @@ class NativeSceneRenderer {
                 if (celestialTransition == null) {
                     val sunX = width * light.xFraction
                     val sunY = light.yFraction
-                    drawHorizonGlow(canvas, width, height, sunY, alpha * wallpaperTone, scene.timeOfDay == TimeOfDay.DAWN)
-                    atmosphericDrawer.drawSunPremium(
-                        canvas = canvas,
-                        cx = sunX,
-                        cy = height * sunY,
-                        minDim = min(width, height),
-                        time = time,
-                        alpha = alpha * 0.88f * wallpaperTone,
-                        warmColor = if (scene.timeOfDay == TimeOfDay.DAWN) 0xFFFFB980.toInt() else 0xFFFF935C.toInt(),
-                        sizeFactor = 1.22f,
-                        showCrepuscularRays = true
+                    drawHorizonGlow(
+                        canvas, width, height, sunY, alpha * wallpaperTone,
+                        scene.timeOfDay == TimeOfDay.DAWN, xFraction = light.xFraction
                     )
+                    if (sunVisible) {
+                        atmosphericDrawer.drawSunPremium(
+                            canvas = canvas,
+                            cx = sunX,
+                            cy = height * sunY,
+                            minDim = min(width, height),
+                            time = time,
+                            alpha = alpha * 0.88f * wallpaperTone * sunHorizonFade,
+                            warmColor = if (scene.timeOfDay == TimeOfDay.DAWN) 0xFFFFB980.toInt() else 0xFFFF935C.toInt(),
+                            sizeFactor = 1.22f,
+                            showCrepuscularRays = true
+                        )
+                    }
                 }
-                if (scene.cloudCoverage > 0.08f) {
+                if (hasAnyCloudLayer) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.28f),
-                        light, alpha * 0.62f * wallpaperTone, particleScale, isStormy = false
+                        light, alpha * 0.62f * wallpaperTone, particleScale, isStormy = false,
+                        cloudLayers = scene.cloudLayers
                     )
                 }
             }
@@ -925,13 +952,20 @@ class NativeSceneRenderer {
                 if (celestialTransition == null) {
                     if (isNight) {
                         val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
-                        val moonIllum = if (moonPlacement != null) {
+                        val moonAbove = moonPlacement != null
+                        val moonIllum = if (moonAbove) {
                             (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
                         } else {
                             0f
                         }
-                        val starsFactor = (1.0f - moonIllum * 0.45f).coerceIn(0.4f, 1.0f)
-                        atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * 0.44f * starsFactor * wallpaperTone)
+                        val starsFactor = com.example.model.NightSkyResolver.starVisibility(
+                            moonIllumination = moonIllum,
+                            moonAboveHorizon = moonAbove,
+                            effectiveCloudOpacity = effectiveCloudOpacity
+                        )
+                        if (starsFactor > 0.04f) {
+                            atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * 0.65f * starsFactor * wallpaperTone)
+                        }
                         if (moonPlacement != null) {
                             atmosphericDrawer.drawMoonPremium(
                                 canvas = canvas,
@@ -942,13 +976,13 @@ class NativeSceneRenderer {
                                 moonInfo = scene.moonInfo
                             )
                         }
-                    } else if (scene.cloudCoverage < 0.85f || v == WeatherVariant.VEILED || v == WeatherVariant.SUNNY_BREAKS) {
+                    } else if (sunVisible && (effectiveCloudOpacity < 0.85f || v == WeatherVariant.VEILED || v == WeatherVariant.SUNNY_BREAKS)) {
                         val sunAlpha = when (v) {
                             WeatherVariant.VEILED -> 0.48f
                             WeatherVariant.SUNNY_SLIGHT -> 0.56f
                             WeatherVariant.SUNNY_BREAKS -> 0.72f
                             else -> 0.58f
-                        }
+                        } * sunHorizonFade
                         atmosphericDrawer.drawSunPremium(
                             canvas = canvas,
                             cx = width * light.xFraction,
@@ -956,15 +990,15 @@ class NativeSceneRenderer {
                             minDim = min(width, height),
                             time = time,
                             alpha = alpha * sunAlpha * wallpaperTone,
-                            warmColor = 0xFFFFD975.toInt(),
+                            warmColor = if (isLowWarmSun) 0xFFFFBA73.toInt() else 0xFFFFD975.toInt(),
                             sizeFactor = if (v == WeatherVariant.VEILED) 1.05f else 0.86f,
                             showCrepuscularRays = v == WeatherVariant.SUNNY_BREAKS
                         )
                         val dayMoon = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
                         val dayMoonIllum = scene.moonInfo?.illuminationFraction ?: 0f
-                        if (scene.cloudCoverage < 0.72f && dayMoon != null && dayMoonIllum > 0.08f) {
+                        if (effectiveCloudOpacity < 0.72f && dayMoon != null && dayMoonIllum > 0.08f) {
                             val dayMoonAlpha = alpha * wallpaperTone * dayMoon.horizonAlpha *
-                                (0.20f + 0.18f * dayMoonIllum) * (1f - scene.cloudCoverage * 0.70f).coerceIn(0.15f, 1f)
+                                (0.20f + 0.18f * dayMoonIllum) * (1f - effectiveCloudOpacity * 0.70f).coerceIn(0.15f, 1f)
                             atmosphericDrawer.drawMoonPremium(
                                 canvas = canvas,
                                 cx = dayMoon.cx,
@@ -979,7 +1013,8 @@ class NativeSceneRenderer {
                 if (v != WeatherVariant.VEILED) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage,
-                        light, alpha * wallpaperTone, particleScale, isStormy = v == WeatherVariant.GREY
+                        light, alpha * wallpaperTone, particleScale, isStormy = v == WeatherVariant.GREY,
+                        cloudLayers = scene.cloudLayers
                     )
                 }
             }
@@ -997,7 +1032,8 @@ class NativeSceneRenderer {
             SceneKind.RAIN -> {
                 atmosphericDrawer.drawVolumetricClouds(
                     canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.82f),
-                    light, alpha * 0.86f * wallpaperTone, particleScale, isStormy = true
+                    light, alpha * 0.86f * wallpaperTone, particleScale, isStormy = true,
+                    cloudLayers = scene.cloudLayers
                 )
                 val isIceRain = v == WeatherVariant.SLEET || v == WeatherVariant.FREEZING_SLEET || v == WeatherVariant.FREEZING_RAIN
                 if (isIceRain && scene.precipitationRateMmH != null) {
@@ -1042,7 +1078,8 @@ class NativeSceneRenderer {
             SceneKind.HEAVY_SHOWERS -> {
                 atmosphericDrawer.drawVolumetricClouds(
                     canvas, width, height, engine, 1.0f,
-                    light, alpha * 0.92f * wallpaperTone, particleScale, isStormy = true
+                    light, alpha * 0.92f * wallpaperTone, particleScale, isStormy = true,
+                    cloudLayers = scene.cloudLayers
                 )
                 val pulse = if (v == WeatherVariant.SHOWERS) {
                     (0.65f + 0.35f * sin(time * 0.55f)).coerceIn(0.45f, 1.0f)
@@ -1074,7 +1111,8 @@ class NativeSceneRenderer {
             SceneKind.SNOW -> {
                 atmosphericDrawer.drawVolumetricClouds(
                     canvas, width, height, engine, scene.cloudCoverage.coerceAtLeast(0.76f),
-                    light, alpha * 0.78f * wallpaperTone, particleScale, isStormy = false
+                    light, alpha * 0.78f * wallpaperTone, particleScale, isStormy = false,
+                    cloudLayers = scene.cloudLayers
                 )
                 val snow = PrecipitationScale.snowParams(
                     snowfallCmH = scene.snowfallRateCmH,
@@ -1103,7 +1141,8 @@ class NativeSceneRenderer {
             SceneKind.THUNDERSTORM -> {
                 atmosphericDrawer.drawVolumetricClouds(
                     canvas, width, height, engine, 1.0f,
-                    light, alpha * 0.96f * wallpaperTone, particleScale, isStormy = true
+                    light, alpha * 0.96f * wallpaperTone, particleScale, isStormy = true,
+                    cloudLayers = scene.cloudLayers
                 )
                 if (v != WeatherVariant.DRY_THUNDERSTORM) {
                     val rain = PrecipitationScale.rainParams(
@@ -1144,7 +1183,8 @@ class NativeSceneRenderer {
             SceneKind.HAIL -> {
                 atmosphericDrawer.drawVolumetricClouds(
                     canvas, width, height, engine, 1.0f,
-                    light, alpha * 0.94f * wallpaperTone, particleScale, isStormy = true
+                    light, alpha * 0.94f * wallpaperTone, particleScale, isStormy = true,
+                    cloudLayers = scene.cloudLayers
                 )
                 val rain = PrecipitationScale.rainParams(
                     precipitationMmH = scene.precipitationRateMmH,
@@ -1187,6 +1227,19 @@ class NativeSceneRenderer {
                     fillPaint.resetFill()
                 }
             }
+        }
+
+        // Oiseaux en vol (matin / crépuscule par beau temps uniquement)
+        if (scene.showBirds) {
+            atmosphericDrawer.drawBirds(
+                canvas = canvas,
+                width = width,
+                height = height,
+                time = time,
+                windDir = engine.windDirX,
+                alpha = alpha * wallpaperTone,
+                isSilhouetteDark = scene.timeOfDay != TimeOfDay.NIGHT
+            )
         }
 
         // Horizon en couches (collines, ville douce, neige, givre, ruissellement, crue, feu, sécheresse, végétation)
@@ -1241,12 +1294,24 @@ class NativeSceneRenderer {
     ) {
         val starVis = transition.starVisibility * alpha
         if (starVis > 0.01f) {
-            val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
-            val milkyWayFactor = ((1f - moonIllum * 0.85f) * (1f - scene.cloudCoverage * 1.4f)).coerceIn(0f, 1f)
-            if (milkyWayFactor > 0.04f) {
+            val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+            val moonAbove = moonPlacement != null && transition.moonElevation > 0.005f
+            val moonIllum = if (moonAbove) (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f) else 0f
+            val effCloud = scene.cloudLayers?.effectiveOpacity ?: scene.cloudCoverage
+            val milkyWayFactor = com.example.model.NightSkyResolver.milkyWayVisibility(
+                moonIllumination = moonIllum,
+                moonAboveHorizon = moonAbove,
+                effectiveCloudOpacity = effCloud
+            )
+            if (milkyWayFactor > 0.03f) {
                 atmosphericDrawer.drawMilkyWay(canvas, width, height, starVis * milkyWayFactor * 1.15f)
             }
-            atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, starVis * (1.05f - moonIllum * 0.42f))
+            val starsFactor = com.example.model.NightSkyResolver.starVisibility(
+                moonIllumination = moonIllum,
+                moonAboveHorizon = moonAbove,
+                effectiveCloudOpacity = effCloud
+            )
+            atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, starVis * starsFactor)
         }
 
         val ridgeHideY = AtmosphericSceneDrawer.FAR_RIDGE_Y + 0.085f
@@ -1321,12 +1386,13 @@ class NativeSceneRenderer {
         height: Float,
         yFraction: Float,
         alpha: Float,
-        isDawn: Boolean
+        isDawn: Boolean,
+        xFraction: Float = 0.5f
     ) {
         val glowColor = if (isDawn) 0xFFFFB07A.toInt() else 0xFFFF7F5E.toInt()
         fillPaint.resetFill()
         fillPaint.shader = RadialGradient(
-            width * 0.5f,
+            width * xFraction.coerceIn(0.12f, 0.88f),
             height * yFraction,
             width * 0.9f,
             intArrayOf(

@@ -87,14 +87,20 @@ object MeteoWidgetRenderer {
         val realTimeOfDay = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
         val demoMm = appPrefs.demoPrecipitationMmH
         val baseScene = when {
-            appPrefs.demoWeatherVariant != null -> appPrefs.demoWeatherVariant.toDemoScene(
-                fallbackTimeOfDay = realTimeOfDay,
-                extraPhenomena = appPrefs.demoPhenomena
-            ).copy(
-                moonInfo = moon,
-                precipitationRateMmH = demoMm,
-                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                isPrecipitationDemo = demoMm != null
+            appPrefs.demoWeatherVariant != null -> com.example.model.SkyRealismEnricher.enrichFallback(
+                scene = appPrefs.demoWeatherVariant.toDemoScene(
+                    fallbackTimeOfDay = realTimeOfDay,
+                    extraPhenomena = appPrefs.demoPhenomena
+                ).copy(
+                    moonInfo = moon,
+                    precipitationRateMmH = demoMm,
+                    snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                    isPrecipitationDemo = demoMm != null
+                ),
+                epochMillis = now,
+                latitude = city.latitude,
+                longitude = city.longitude,
+                zoneId = zone
             )
             snapshot != null -> {
                 val real = snapshot.currentScene(
@@ -108,17 +114,23 @@ object MeteoWidgetRenderer {
                 )
                 if (appPrefs.demoPhenomena.isNotEmpty()) real.copy(phenomena = real.phenomena + appPrefs.demoPhenomena) else real
             }
-            else -> WeatherScene(
-                kind = SceneKind.CLEAR_DAY,
-                timeOfDay = TimeOfDay.DAY,
-                intensity = 0,
-                windSpeedKmh = 10.0,
-                windDirectionDeg = 270.0,
-                cloudCoverage = 0.2f,
-                moonInfo = moon,
-                precipitationRateMmH = demoMm,
-                snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
-                isPrecipitationDemo = demoMm != null
+            else -> com.example.model.SkyRealismEnricher.enrichFallback(
+                scene = WeatherScene(
+                    kind = SceneKind.CLEAR_DAY,
+                    timeOfDay = TimeOfDay.DAY,
+                    intensity = 0,
+                    windSpeedKmh = 10.0,
+                    windDirectionDeg = 270.0,
+                    cloudCoverage = 0.2f,
+                    moonInfo = moon,
+                    precipitationRateMmH = demoMm,
+                    snowfallRateCmH = com.example.model.PrecipitationScale.demoSnowfallFromMmH(demoMm),
+                    isPrecipitationDemo = demoMm != null
+                ),
+                epochMillis = now,
+                latitude = city.latitude,
+                longitude = city.longitude,
+                zoneId = zone
             )
         }
         val scene = if (appPrefs.demoForceNight) {

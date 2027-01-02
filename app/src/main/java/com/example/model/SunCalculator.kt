@@ -10,6 +10,13 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.tan
 
 /**
  * État solaire réel pour une ville donnée, calculé dans son fuseau horaire local.
@@ -326,4 +333,136 @@ object SunCalculator {
         val timePart = iso.substring(tIndex + 1)
         return timePart.contains('+') || timePart.contains('-')
     }
+
+    /** Altitude apparente du centre du soleil au lever/coucher (réfraction -0,57° - demi-diamètre 0,27°). */
+    const val SUN_HORIZON_ALTITUDE_DEG: Double = -0.833
+
+    private const val MILLIS_PER_DAY: Double = 86_400_000.0
+    private const val DEG_TO_RAD: Double = PI / 180.0
+    private const val RAD_TO_DEG: Double = 180.0 / PI
+
+    /**
+     * Calcule localement (sans réseau) la hauteur angulaire, l'azimut, la présence au-dessus
+     * de l'horizon et la progression le long de l'arc diurne du soleil d'après les formules
+     * astronomiques simplifiées NOAA / Meeus (chapitres 12 & 25).
+     */
+    fun computeSolarPosition(
+        epochMillis: Long,
+        latitudeDeg: Double,
+        longitudeDeg: Double
+    ): SolarPosition {
+        val jd = epochMillis / MILLIS_PER_DAY + 2440587.5
+        val n = jd - 2451545.0
+        val t = n / 36525.0
+
+        // Longitude moyenne et anomalie moyenne du soleil (degrés)
+        val l0 = normalize360(280.46646 + 36000.76983 * t + 0.0003032 * t * t)
+        val mDeg = normalize360(357.52911 + 35999.05029 * t - 0.0001537 * t * t)
+        val mRad = mDeg * DEG_TO_RAD
+
+        // Équation du centre solaire
+        val cDeg = (1.914602 - 0.004817 * t - 0.000014 * t * t) * sin(mRad) +
+            (0.019993 - 0.000101 * t) * sin(2.0 * mRad) +
+            0.000289 * sin(3.0 * mRad)
+        val trueLon = l0 + cDeg
+        val omegaRad = (125.04 - 1934.136 * t) * DEG_TO_RAD
+        val lambdaRad = (trueLon - 0.00569 - 0.00478 * sin(omegaRad)) * DEG_TO_RAD
+
+        // Obliquité moyenne corrigée de l'écliptique
+        val eps0 = 23.439291 - 0.0130042 * t
+        val epsRad = (eps0 + 0.00256 * cos(omegaRad)) * DEG_TO_RAD
+
+        // Coordonnées équatoriales (RA, Dec)
+        val sinDec = (sin(epsRad) * sin(lambdaRad)).coerceIn(-1.0, 1.0)
+        val decRad = asin(sinDec)
+        val raRad = atan2(cos(epsRad) * sin(lambdaRad), cos(lambdaRad))
+        val raDeg = normalize360(raRad * RAD_TO_DEG)
+
+        // Temps sidéral moyen de Greenwich et angle horaire local
+        val gmstDeg = normalize360(280.46061837 + 360.98564736629 * n + 0.000387933 * t * t)
+        val lstDeg = normalize360(gmstDeg + longitudeDeg)
+        val hourAngleDeg = normalize180(lstDeg - raDeg)
+        val hRad = hourAngleDeg * DEG_TO_RAD
+
+        // Coordonnées horizontales (hauteur & azimut : 0° = Nord, 90° = Est, 180° = Sud, 270° = Ouest)
+        val latRad = latitudeDeg.coerceIn(-89.9, 89.9) * DEG_TO_RAD
+        val sinAlt = (sin(latRad) * sin(decRad) + cos(latRad) * cos(decRad) * cos(hRad)).coerceIn(-1.0, 1.0)
+        val altRad = asin(sinAlt)
+        val altDeg = altRad * RAD_TO_DEG
+        val cosAlt = cos(altRad).coerceAtLeast(1e-6)
+        val cosAz = (sin(decRad) - sin(latRad) * sinAlt) / (cos(latRad).coerceAtLeast(1e-6) * cosAlt)
+        val sinAz = (-sin(hRad) * cos(decRad)) / cosAlt
+        val azDeg = normalize360(atan2(sinAz, cosAz.coerceIn(-1.0, 1.0)) * RAD_TO_DEG)
+
+        val isAbove = altDeg > SUN_HORIZON_ALTITUDE_DEG
+        val skyArcProgress: Float? = if (isAbove) {
+            val h0Sin = sin(SUN_HORIZON_ALTITUDE_DEG * DEG_TO_RAD)
+            val denom = (cos(latRad) * cos(decRad)).coerceAtLeast(1e-6)
+            val cosH0 = (h0Sin - sin(latRad) * sin(decRad)) / denom
+            if (cosH0 in -1.0..1.0) {
+                val h0Deg = (acos(cosH0) * RAD_TO_DEG).coerceAtLeast(1.0)
+                ((hourAngleDeg + h0Deg) / (2.0 * h0Deg)).coerceIn(0.0, 1.0).toFloat()
+            } else {
+                // Soleil de minuit (polaire)
+                ((hourAngleDeg + 180.0) / 360.0).coerceIn(0.0, 1.0).toFloat()
+            }
+        } else {
+            null
+        }
+
+        // Hauteur maximale théorique au midi solaire pour normaliser la hauteur relative
+        val maxAltDeg = (90.0 - kotlin.math.abs(latitudeDeg - decRad * RAD_TO_DEG)).coerceIn(10.0, 90.0)
+
+        return SolarPosition(
+            altitudeDeg = altDeg,
+            azimuthDeg = azDeg,
+            isAboveHorizon = isAbove,
+            skyArcProgress = skyArcProgress,
+            maxAltitudeTodayDeg = maxAltDeg,
+            hourAngleDeg = hourAngleDeg,
+            declinationDeg = decRad * RAD_TO_DEG
+        )
+    }
+
+    private fun normalize360(deg: Double): Double {
+        var r = deg % 360.0
+        if (r < 0.0) r += 360.0
+        return r
+    }
+
+    private fun normalize180(deg: Double): Double {
+        var r = normalize360(deg)
+        if (r > 180.0) r -= 360.0
+        return r
+    }
+}
+
+/**
+ * Position locale réelle du soleil calculée à partir des coordonnées de la ville et de l'heure UTC.
+ */
+data class SolarPosition(
+    /** Hauteur angulaire du centre du soleil au-dessus de l'horizon (degrés, négative la nuit). */
+    val altitudeDeg: Double,
+    /** Azimut astronomique (0° = Nord, 90° = Est, 180° = Sud, 270° = Ouest). */
+    val azimuthDeg: Double,
+    /** Vrai lorsque le disque solaire est au-dessus de l'horizon (réfraction comprise). */
+    val isAboveHorizon: Boolean,
+    /** Progression `[0f = lever, 0.5f = midi solaire, 1f = coucher]` quand visible, null sous l'horizon. */
+    val skyArcProgress: Float?,
+    /** Hauteur maximale du soleil au midi solaire pour cette latitude et cette date. */
+    val maxAltitudeTodayDeg: Double = 45.0,
+    val hourAngleDeg: Double = 0.0,
+    val declinationDeg: Double = 0.0
+) {
+    /** Transparence douce près de l'horizon (0f sous l'horizon, 1f dès +5°). */
+    val horizonFade: Float
+        get() = if (!isAboveHorizon) 0f else ((altitudeDeg - SunCalculator.SUN_HORIZON_ALTITUDE_DEG) / 5.5).coerceIn(0.0, 1.0).toFloat()
+
+    /** Vrai pendant la bande d'aube/crépuscule solaire (`-8°..+12°`). */
+    val isTwilightBand: Boolean
+        get() = altitudeDeg in -8.0..12.0
+
+    /** Vrai quand le soleil est bas et propice aux teintes chaudes ou à l'arc-en-ciel (`0°..42°`). */
+    val isLowSunForRainbow: Boolean
+        get() = isAboveHorizon && altitudeDeg in 1.0..42.0
 }

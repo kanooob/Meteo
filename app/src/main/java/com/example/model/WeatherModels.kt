@@ -67,7 +67,7 @@ data class WeatherSnapshot(
             windDirectionDeg = current.windDirectionDeg
         )
         val currentHour = hourly.firstOrNull()
-        val prevHour = resolvePreviousHourPrecipitation()
+        val prevHour = current.previousHourPrecipitationMm ?: resolvePreviousHourPrecipitation()
         val dryDays = computeConsecutiveDryDays()
         val resolvedVisibility = current.visibilityMeters ?: currentHour?.visibilityMeters
         val realPrecipRate = current.precipitationMm
@@ -80,6 +80,46 @@ data class WeatherSnapshot(
         } else {
             realSnowRate
         }
+        val resolvedSunPosition = if (latitude != null && longitude != null) {
+            SunCalculator.computeSolarPosition(nowEpochMillis, latitude, longitude)
+        } else {
+            null
+        }
+        val resolvedCloudLayers = CloudLayers.resolve(
+            lowPercent = current.cloudCoverLowPercent ?: currentHour?.cloudCoverLowPercent,
+            midPercent = current.cloudCoverMidPercent ?: currentHour?.cloudCoverMidPercent,
+            highPercent = current.cloudCoverHighPercent ?: currentHour?.cloudCoverHighPercent,
+            totalPercent = current.cloudCoverPercent ?: currentHour?.cloudCoverPercent,
+            weatherCode = current.weatherCode,
+            windLowKmh = current.windSpeedLowKmh ?: currentHour?.windSpeedLowKmh,
+            windLowDirDeg = current.windDirectionLowDeg ?: currentHour?.windDirectionLowDeg,
+            windMidKmh = current.windSpeedMidKmh ?: currentHour?.windSpeedMidKmh,
+            windMidDirDeg = current.windDirectionMidDeg ?: currentHour?.windDirectionMidDeg,
+            windHighKmh = current.windSpeedHighKmh ?: currentHour?.windSpeedHighKmh,
+            windHighDirDeg = current.windDirectionHighDeg ?: currentHour?.windDirectionHighDeg
+        )
+        val localDate = status.cityLocalNow.toLocalDate()
+        val resolvedSeasonVisuals = SeasonResolver.resolve(
+            localDate = localDate,
+            latitudeDeg = latitude,
+            temperatureC = current.temperatureC
+        )
+        val resolvedRadiation = current.shortwaveRadiationWm2 ?: currentHour?.shortwaveRadiationWm2
+        val resolvedGroundPhysics = GroundPhysicsResolver.resolve(
+            currentTempC = current.temperatureC,
+            recentSnowfallCm = current.recentSnowfallCm,
+            currentSnowfallCm = effectiveSnowRate,
+            hoursSinceRain = current.hoursSinceRain,
+            shortwaveRadiationWm2 = resolvedRadiation,
+            sunAltitudeDeg = resolvedSunPosition?.altitudeDeg,
+            relativeHumidity = current.relativeHumidity,
+            dewPointC = current.dewPointC ?: currentHour?.dewPointC,
+            weatherCode = current.weatherCode
+        )
+        val resolvedMeteorShower = NightSkyResolver.activeMeteorShower(localDate)
+        val isLakeside = WaterBodyHelper.isLikelyLakeside(latitude, longitude)
+        val hasWaterBody = WaterBodyHelper.hasNearbyWater(latitude, longitude)
+
         val selection = WeatherVariantSelector.select(
             VariantInput(
                 weatherCode = current.weatherCode,
@@ -101,6 +141,8 @@ data class WeatherSnapshot(
                 visibilityMeters = resolvedVisibility,
                 capeJkg = current.capeJkg ?: currentHour?.capeJkg,
                 sunProgress = status.progress,
+                sunAltitudeDeg = resolvedSunPosition?.altitudeDeg,
+                cloudLayers = resolvedCloudLayers,
                 dryDaysCount = dryDays,
                 latitude = latitude,
                 longitude = longitude,
@@ -140,15 +182,24 @@ data class WeatherSnapshot(
             demoMoonPhase = demoMoonPhase,
             longitude = longitude ?: -0.37
         )
+        val resolvedCloudForScene = if (demoPrecipitationMmH != null && demoPrecipitationMmH > 0.0) {
+            maxOf(variantCloudCoverage, 0.85f)
+        } else {
+            variantCloudCoverage
+        }
+        val showBirds = LivingDetailsResolver.shouldShowBirds(
+            timeOfDay = timeOfDay,
+            sunAltitudeDeg = resolvedSunPosition?.altitudeDeg,
+            sceneKind = resolvedKind,
+            precipitationRateMmH = effectivePrecipRate,
+            windSpeedKmh = current.windSpeedKmh,
+            cloudCoverage = resolvedCloudForScene
+        )
 
         return baseScene.copy(
             kind = resolvedKind,
             windGustsKmh = current.windGustsKmh,
-            cloudCoverage = if (demoPrecipitationMmH != null && demoPrecipitationMmH > 0.0) {
-                maxOf(variantCloudCoverage, 0.85f)
-            } else {
-                variantCloudCoverage
-            },
+            cloudCoverage = resolvedCloudForScene,
             variant = selection.variant,
             dryIntensity = selection.dryIntensity,
             phenomena = selection.phenomena,
@@ -156,11 +207,19 @@ data class WeatherSnapshot(
             visibilityMeters = resolvedVisibility,
             moonInfo = resolvedMoon,
             sunProgress = status.progress,
+            sunPosition = resolvedSunPosition,
+            cloudLayers = resolvedCloudLayers,
+            seasonVisuals = resolvedSeasonVisuals,
+            groundPhysics = resolvedGroundPhysics,
+            meteorShower = resolvedMeteorShower,
+            hasWaterBody = hasWaterBody,
+            isLakeside = isLakeside,
+            showBirds = showBirds,
             precipitationRateMmH = effectivePrecipRate,
             snowfallRateCmH = effectiveSnowRate,
             isPrecipitationDemo = demoPrecipitationMmH != null,
             reliefType = ReliefResolver.resolve(latitude, longitude),
-            shortwaveRadiationWm2 = current.shortwaveRadiationWm2 ?: currentHour?.shortwaveRadiationWm2,
+            shortwaveRadiationWm2 = resolvedRadiation,
             directRadiationWm2 = current.directRadiationWm2 ?: currentHour?.directRadiationWm2,
             diffuseRadiationWm2 = current.diffuseRadiationWm2 ?: currentHour?.diffuseRadiationWm2
         )
@@ -203,10 +262,22 @@ data class CurrentWeather(
     val pressureHpa: Double,
     val isDay: Boolean,
     val cloudCoverPercent: Int? = null,
+    val cloudCoverLowPercent: Int? = null,
+    val cloudCoverMidPercent: Int? = null,
+    val cloudCoverHighPercent: Int? = null,
+    val windSpeedLowKmh: Double? = null,
+    val windDirectionLowDeg: Double? = null,
+    val windSpeedMidKmh: Double? = null,
+    val windDirectionMidDeg: Double? = null,
+    val windSpeedHighKmh: Double? = null,
+    val windDirectionHighDeg: Double? = null,
     val precipitationMm: Double? = null,
     val rainMm: Double? = null,
     val showersMm: Double? = null,
     val snowfallCm: Double? = null,
+    val recentSnowfallCm: Double? = null,
+    val previousHourPrecipitationMm: Double? = null,
+    val hoursSinceRain: Int? = null,
     val dewPointC: Double? = null,
     val visibilityMeters: Double? = null,
     val capeJkg: Double? = null,
@@ -227,6 +298,9 @@ data class HourlyForecast(
     val precipitationMm: Double,
     val isDay: Boolean,
     val cloudCoverPercent: Int? = null,
+    val cloudCoverLowPercent: Int? = null,
+    val cloudCoverMidPercent: Int? = null,
+    val cloudCoverHighPercent: Int? = null,
     val dewPointC: Double? = null,
     val visibilityMeters: Double? = null,
     val capeJkg: Double? = null,
@@ -236,6 +310,12 @@ data class HourlyForecast(
     val windSpeedKmh: Double? = null,
     val windGustsKmh: Double? = null,
     val windDirectionDeg: Double? = null,
+    val windSpeedLowKmh: Double? = null,
+    val windDirectionLowDeg: Double? = null,
+    val windSpeedMidKmh: Double? = null,
+    val windDirectionMidDeg: Double? = null,
+    val windSpeedHighKmh: Double? = null,
+    val windDirectionHighDeg: Double? = null,
     val pressureHpa: Double? = null,
     val uvIndex: Double? = null,
     val shortwaveRadiationWm2: Double? = null,

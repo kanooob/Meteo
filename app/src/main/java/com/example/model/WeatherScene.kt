@@ -97,7 +97,23 @@ data class WeatherScene(
     /** Rayonnement solaire direct Open-Meteo (W/m²) ou null si indisponible. */
     val directRadiationWm2: Double? = null,
     /** Rayonnement solaire diffus Open-Meteo (W/m²) ou null si indisponible. */
-    val diffuseRadiationWm2: Double? = null
+    val diffuseRadiationWm2: Double? = null,
+    /** Position astronomique locale du soleil (hauteur, azimut, présence au-dessus de l'horizon). */
+    val sunPosition: SolarPosition? = null,
+    /** Couches de nuages Open-Meteo (bas, moyens, hauts) et vents par niveau si disponibles. */
+    val cloudLayers: CloudLayers? = null,
+    /** Teintes saisonnières des collines et du feuillage selon la date et la latitude. */
+    val seasonVisuals: SeasonVisuals? = null,
+    /** État physique du sol : fonte de la neige, séchage des flaques, brouillard matinal. */
+    val groundPhysics: GroundPhysics? = null,
+    /** Pluie de météores annuelle active à cette date ou null hors période connue. */
+    val meteorShower: MeteorShowerInfo? = null,
+    /** Vrai si la ville est côtière ou lacustre (plan d'eau et reflets soleil/lune). */
+    val hasWaterBody: Boolean = false,
+    /** Vrai si la ville est située au bord d'un lac majeur (vs côte marine). */
+    val isLakeside: Boolean = false,
+    /** Vrai si des oiseaux doivent traverser la scène (matin/crépuscule par beau temps). */
+    val showBirds: Boolean = false
 ) {
     /** Clé utilisée pour déclencher un fondu enchaîné lorsque la scène ou sa variante change. */
     val transitionKey: String

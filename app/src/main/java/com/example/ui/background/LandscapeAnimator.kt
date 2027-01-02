@@ -76,7 +76,8 @@ class LandscapeAnimator {
         val phenom = disaster?.phenomenon
         val sev = disaster?.intensityFactor ?: 0f
 
-        val snowTarget = when {
+        val gp = scene?.groundPhysics
+        val baseSnowTarget = when {
             phenom == AlertPhenomenon.SNOW -> maxOf(0.55f, sev)
             phenom == AlertPhenomenon.AVALANCHE -> maxOf(0.75f, sev)
             v == WeatherVariant.BLIZZARD || v == WeatherVariant.WINTER_STORM || v == WeatherVariant.SNOW_DRIFTS -> 1.0f
@@ -85,6 +86,7 @@ class LandscapeAnimator {
             kind == SceneKind.SNOW -> 0.55f + ((scene.intensity).coerceIn(0, 3) * 0.14f)
             else -> 0f
         }.coerceIn(0f, 1f)
+        val snowTarget = maxOf(baseSnowTarget, gp?.snowGroundTarget ?: 0f).coerceIn(0f, 1f)
 
         val frostTarget = when {
             phenom == AlertPhenomenon.ICE || phenom == AlertPhenomenon.EXTREME_COLD -> maxOf(0.60f, sev)
@@ -95,7 +97,7 @@ class LandscapeAnimator {
             else -> 0f
         }.coerceIn(0f, 1f)
 
-        val rainTarget = when {
+        val baseRainTarget = when {
             kind == SceneKind.HEAVY_SHOWERS || kind == SceneKind.THUNDERSTORM || kind == SceneKind.HAIL -> {
                 if (scene?.precipitationRateMmH != null) {
                     PrecipitationScale.rivuletIntensity(
@@ -117,6 +119,7 @@ class LandscapeAnimator {
             phenom == AlertPhenomenon.FLOOD || phenom == AlertPhenomenon.FLASH_FLOOD -> 0.80f
             else -> 0f
         }.coerceIn(0f, 1f)
+        val rainTarget = maxOf(baseRainTarget, gp?.puddleResidualTarget ?: 0f).coerceIn(0f, 1f)
 
         val floodTarget = when {
             phenom == AlertPhenomenon.FLOOD -> (0.38f + sev * 0.52f)
@@ -126,15 +129,17 @@ class LandscapeAnimator {
             else -> 0f
         }.coerceIn(0f, 1f)
 
-        val fogTarget = when {
+        val baseFogTarget = when {
             phenom == AlertPhenomenon.DENSE_FOG -> maxOf(0.65f, sev)
             v == WeatherVariant.DENSE_FOG || v == WeatherVariant.FREEZING_FOG -> 0.95f
-            v == WeatherVariant.MORNING_FOG || v == WeatherVariant.COASTAL_FOG -> 0.78f
+            v == WeatherVariant.MORNING_FOG -> (gp?.morningFogLiftFactor ?: 0.78f).coerceIn(0.28f, 0.92f)
+            v == WeatherVariant.COASTAL_FOG -> 0.78f
             v == WeatherVariant.FOG_BANKS -> 0.62f
-            kind == SceneKind.FOG -> 0.72f
+            kind == SceneKind.FOG -> maxOf(0.45f, gp?.morningFogLiftFactor ?: 0.72f)
             scene?.phenomena?.contains(ScenePhenomenon.MORNING_DEW) == true -> 0.32f
-            else -> 0f
+            else -> gp?.morningFogLiftFactor ?: 0f
         }.coerceIn(0f, 1f)
+        val fogTarget = baseFogTarget
 
         val wildfireTarget = when {
             phenom == AlertPhenomenon.WILDFIRE -> (0.48f + sev * 0.52f)
