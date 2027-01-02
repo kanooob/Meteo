@@ -240,7 +240,7 @@ fun WallpaperColorPaletteSection(
                 color = TextTertiaryWhite
             )
             Text(
-                text = "${(prefs.paletteIntensity * 100f).roundToInt()} %",
+                text = "${(prefs.paletteIntensity * 100f).roundToInt()}\u00A0%",
                 style = MaterialTheme.typography.labelMedium,
                 color = RainAccent,
                 fontWeight = FontWeight.SemiBold

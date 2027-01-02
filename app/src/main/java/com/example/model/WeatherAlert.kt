@@ -198,7 +198,7 @@ object AlertUtils {
 
     private const val EARTH_RADIUS_KM = 6371.0
     private val PERIOD_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
-    private val PERIOD_DAY_TIME_FORMAT = DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.FRANCE)
+    private val PERIOD_DAY_TIME_FORMAT = DateTimeFormatter.ofPattern("dd/MM 'à' HH:mm", Locale.FRANCE)
 
     fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dLat = Math.toRadians(lat2 - lat1)
@@ -318,14 +318,15 @@ object AlertUtils {
         if (!arePhenomenaCompatible(a.phenomenon, b.phenomenon)) return false
 
         // Deux alertes d'une même source avec des IDs distincts ne sont fusionnées que si
-        // elles décrivent strictement le même créneau et la même zone.
+        // elles décrivent strictement le même créneau, le même niveau et la même zone.
         if (a.source == b.source) {
             val areaA = normalizeText(a.area)
             val areaB = normalizeText(b.area)
             val sameArea = areaA.isNotEmpty() && areaA == areaB
+            val sameSeverity = a.severity == b.severity
             val sameStart = kotlin.math.abs(a.startsAtEpochMillis - b.startsAtEpochMillis) <= 5L * 60L * 1000L
             val sameTitle = normalizeText(a.title) == normalizeText(b.title)
-            return sameArea && sameStart && sameTitle
+            return sameArea && sameSeverity && sameStart && sameTitle
         }
 
         // Déduplication inter-sources pour les catastrophes ponctuelles avec coordonnées

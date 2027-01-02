@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -127,6 +128,7 @@ fun UnifiedSettingsContent(
     onDemoDisasterChange: (DemoDisasterConfig?) -> Unit,
     onDemoVariantChange: (WeatherVariant?) -> Unit,
     onToggleDemoPhenomenon: (ScenePhenomenon) -> Unit,
+    onClearDemoPhenomena: () -> Unit = {},
     onDemoMoonPhaseChange: (MoonPhase?) -> Unit,
     onDemoForceNightChange: (Boolean) -> Unit,
     onDemoPrecipitationChange: (Double?) -> Unit,
@@ -210,6 +212,7 @@ fun UnifiedSettingsContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp)
@@ -270,8 +273,15 @@ fun UnifiedSettingsContent(
 
         AnimatedContent(
             targetState = selectedCategory,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "settings_category_transition"
+            transitionSpec = {
+                (fadeIn(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 140, delayMillis = 100)
+                ) togetherWith fadeOut(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 90)
+                )) using androidx.compose.animation.SizeTransform(clip = true)
+            },
+            label = "settings_category_transition",
+            modifier = Modifier.fillMaxWidth()
         ) { category ->
             if (category == null) {
                 SettingsRootView(
@@ -381,6 +391,7 @@ fun UnifiedSettingsContent(
                             onDemoDisasterChange = onDemoDisasterChange,
                             onDemoVariantChange = onDemoVariantChange,
                             onToggleDemoPhenomenon = onToggleDemoPhenomenon,
+                            onClearDemoPhenomena = onClearDemoPhenomena,
                             onDemoMoonPhaseChange = onDemoMoonPhaseChange,
                             onDemoForceNightChange = onDemoForceNightChange,
                             onDemoPrecipitationChange = onDemoPrecipitationChange,
@@ -412,92 +423,95 @@ private fun SettingsRootView(
     val defaultCityName = cities.firstOrNull { it.id == appPreferences.defaultCityId }?.name ?: City.DEFAULT_PAU.name
     val activeDemoCount = countActiveDemoOverrides(appPreferences, wallpaperPreferences)
 
-    // Résumé d'état en haut des réglages
-    SettingsStatusSummaryCard(
-        defaultCityName = defaultCityName,
-        isLiveWallpaperActive = isLiveWallpaperActive,
-        isNightForced = isNightForcedNow,
-        activeAlertsCount = activeAlertsCount,
-        activeDemoCount = activeDemoCount,
-        onResetAllDemo = onResetAllDemo
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Résumé d'état en haut des réglages
+        SettingsStatusSummaryCard(
+            defaultCityName = defaultCityName,
+            isLiveWallpaperActive = isLiveWallpaperActive,
+            isNightForced = isNightForcedNow,
+            activeAlertsCount = activeAlertsCount,
+            activeDemoCount = activeDemoCount,
+            onResetAllDemo = onResetAllDemo
+        )
 
-    Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-    // Recherche dans les réglages
-    OutlinedTextField(
-        value = searchQuery,
-        onValueChange = onSearchQueryChange,
-        placeholder = { Text("Rechercher un réglage…", color = TextTertiaryWhite) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = TextSecondaryWhite
+        // Recherche dans les réglages
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text("Rechercher un réglage…", color = TextTertiaryWhite) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = TextSecondaryWhite
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Effacer la recherche",
+                            tint = TextSecondaryWhite
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = RainAccent,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = RainAccent,
+                focusedContainerColor = Color(0xFF1D273B),
+                unfocusedContainerColor = Color(0xFF1A2233)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .testTag("settings_search_input")
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val filtered = remember(searchQuery) { SettingsCategory.filterByQuery(searchQuery) }
+        if (filtered.isEmpty()) {
+            Text(
+                text = "Aucun réglage ne correspond à « $searchQuery ».",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondaryWhite,
+                modifier = Modifier.padding(vertical = 20.dp)
             )
-        },
-        trailingIcon = {
-            if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { onSearchQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Effacer la recherche",
-                        tint = TextSecondaryWhite
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                filtered.forEach { category ->
+                    if (category == SettingsCategory.DEMO && searchQuery.isBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    val summary = category.summaryFr(
+                        appPrefs = appPreferences,
+                        wpPrefs = wallpaperPreferences,
+                        cities = cities,
+                        isLiveWallpaperActive = isLiveWallpaperActive,
+                        isPowerSaveMode = isPowerSaveMode,
+                        activeAlertsCount = activeAlertsCount,
+                        appVersion = BuildConfig.VERSION_NAME
+                    )
+                    val matchHint = category.matchingKeywordHint(searchQuery)
+                    CategoryRowCard(
+                        category = category,
+                        summary = summary,
+                        matchHint = matchHint,
+                        isActiveDemo = category == SettingsCategory.DEMO && activeDemoCount > 0,
+                        onClick = { onSelectCategory(category) }
                     )
                 }
-            }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = RainAccent,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            cursorColor = RainAccent,
-            focusedContainerColor = Color.White.copy(alpha = 0.06f),
-            unfocusedContainerColor = Color.White.copy(alpha = 0.04f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("settings_search_input")
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    val filtered = remember(searchQuery) { SettingsCategory.filterByQuery(searchQuery) }
-    if (filtered.isEmpty()) {
-        Text(
-            text = "Aucun réglage ne correspond à « $searchQuery ».",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondaryWhite,
-            modifier = Modifier.padding(vertical = 20.dp)
-        )
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            filtered.forEach { category ->
-                if (category == SettingsCategory.DEMO && searchQuery.isBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                val summary = category.summaryFr(
-                    appPrefs = appPreferences,
-                    wpPrefs = wallpaperPreferences,
-                    cities = cities,
-                    isLiveWallpaperActive = isLiveWallpaperActive,
-                    isPowerSaveMode = isPowerSaveMode,
-                    activeAlertsCount = activeAlertsCount,
-                    appVersion = BuildConfig.VERSION_NAME
-                )
-                val matchHint = category.matchingKeywordHint(searchQuery)
-                CategoryRowCard(
-                    category = category,
-                    summary = summary,
-                    matchHint = matchHint,
-                    isActiveDemo = category == SettingsCategory.DEMO && activeDemoCount > 0,
-                    onClick = { onSelectCategory(category) }
-                )
             }
         }
     }

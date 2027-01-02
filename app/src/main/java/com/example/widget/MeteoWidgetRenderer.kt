@@ -83,7 +83,7 @@ object MeteoWidgetRenderer {
         }
         val zone = snapshot?.let { SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds) }
             ?: ZoneId.systemDefault()
-        val moon = MoonCalculator.resolve(appPrefs.demoMoonPhase, now, city.latitude, zone)
+        val moon = MoonCalculator.resolve(appPrefs.demoMoonPhase, now, city.latitude, zone, city.longitude)
         val realTimeOfDay = snapshot?.currentTimeOfDay(now) ?: TimeOfDay.DAY
         val demoMm = appPrefs.demoPrecipitationMmH
         val baseScene = when {

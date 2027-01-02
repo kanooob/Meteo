@@ -36,14 +36,16 @@ data class WeatherSnapshot(
     fun moonInfo(
         nowEpochMillis: Long = System.currentTimeMillis(),
         latitude: Double = 43.3,
-        demoMoonPhase: MoonPhase? = null
+        demoMoonPhase: MoonPhase? = null,
+        longitude: Double = -0.37
     ): MoonInfo {
         val zone = SunCalculator.resolveZoneId(timezone, utcOffsetSeconds)
         return MoonCalculator.resolve(
             demoPhase = demoMoonPhase,
             epochMillis = nowEpochMillis,
             latitude = latitude,
-            zoneId = zone
+            zoneId = zone,
+            longitude = longitude
         )
     }
 
@@ -135,7 +137,8 @@ data class WeatherSnapshot(
         val resolvedMoon = moonInfo(
             nowEpochMillis = nowEpochMillis,
             latitude = latitude ?: 43.3,
-            demoMoonPhase = demoMoonPhase
+            demoMoonPhase = demoMoonPhase,
+            longitude = longitude ?: -0.37
         )
 
         return baseScene.copy(

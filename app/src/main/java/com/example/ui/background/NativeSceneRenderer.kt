@@ -683,12 +683,16 @@ class NativeSceneRenderer {
         if (width <= 0f || height <= 0f || visible.isEmpty()) return
         val density = min(width, height) / 360f
         val baseTextSize = (11.2f * density).coerceIn(13f, 36f)
-        val firstCenterY = if (belowDiscreetInfo) {
+        val safeTopMargin = (12f * density).coerceAtLeast(10f)
+        val safeBottomMargin = (28f * density).coerceAtLeast(24f)
+        val minFirstCenterY = safeTopMargin + (baseTextSize * 1.92f) * 0.5f
+        val rawFirstCenterY = if (belowDiscreetInfo) {
             height * 0.145f + 54f * density
         } else {
-            height * 0.088f
+            height * 0.105f
         }
-        val maxRows = 3
+        val firstCenterY = rawFirstCenterY.coerceAtLeast(minFirstCenterY)
+        val maxRows = if (height < 620f) 2 else 3
         val renderList = if (visible.size <= maxRows) {
             visible
         } else {
@@ -703,14 +707,23 @@ class NativeSceneRenderer {
             var currentCenterY = firstCenterY
             renderList.forEachIndexed { idx, spec ->
                 val textSize = if (idx == 0) baseTextSize else baseTextSize * 0.90f
+                val pillHeightCheck = textSize * 1.92f
+                if (currentCenterY + pillHeightCheck * 0.5f > height - safeBottomMargin && idx > 0) return@forEachIndexed
                 overlaySubPaint.resetOverlayText(Paint.Align.LEFT, badgeTypeface)
                 overlaySubPaint.textSize = textSize
 
-                val textWidth = overlaySubPaint.measureText(spec.labelText)
                 val dotRadius = textSize * 0.33f
                 val hPad = textSize * 0.90f
                 val gap = textSize * 0.52f
                 val maxAllowedWidth = width * 0.90f
+                val maxTextWidth = (maxAllowedWidth - hPad - dotRadius * 2f - gap - hPad).coerceAtLeast(24f)
+                val ellipsized = android.text.TextUtils.ellipsize(
+                    spec.labelText,
+                    android.text.TextPaint(overlaySubPaint),
+                    maxTextWidth,
+                    android.text.TextUtils.TruncateAt.END
+                ).toString()
+                val textWidth = overlaySubPaint.measureText(ellipsized)
                 val pillWidth = (hPad + dotRadius * 2f + gap + textWidth + hPad).coerceAtMost(maxAllowedWidth)
                 val pillHeight = textSize * 1.92f
 
@@ -738,7 +751,7 @@ class NativeSceneRenderer {
                 val fm = overlaySubPaint.fontMetrics
                 val textBaseline = currentCenterY - (fm.ascent + fm.descent) * 0.5f
                 overlaySubPaint.color = applyAlpha(Color.WHITE, if (idx == 0) 0.95f else 0.88f)
-                canvas.drawText(spec.labelText, textX, textBaseline, overlaySubPaint)
+                canvas.drawText(ellipsized, textX, textBaseline, overlaySubPaint)
 
                 currentCenterY += pillHeight + 6f * density
             }
@@ -826,6 +839,20 @@ class NativeSceneRenderer {
                         showCrepuscularRays = false
                     )
                 }
+                val dayMoon = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+                val dayMoonIllum = scene.moonInfo?.illuminationFraction ?: 0f
+                if (celestialTransition == null && dayMoon != null && dayMoonIllum > 0.08f) {
+                    val dayMoonAlpha = alpha * wallpaperTone * dayMoon.horizonAlpha *
+                        (0.24f + 0.22f * dayMoonIllum) * (1f - scene.cloudCoverage * 0.65f).coerceIn(0.2f, 1f)
+                    atmosphericDrawer.drawMoonPremium(
+                        canvas = canvas,
+                        cx = dayMoon.cx,
+                        cy = dayMoon.cy,
+                        radius = min(width, height) * 0.052f,
+                        alpha = dayMoonAlpha,
+                        moonInfo = scene.moonInfo
+                    )
+                }
                 if (scene.cloudCoverage > 0.14f) {
                     atmosphericDrawer.drawVolumetricClouds(
                         canvas, width, height, engine, scene.cloudCoverage * 0.65f,
@@ -836,7 +863,12 @@ class NativeSceneRenderer {
 
             SceneKind.CLEAR_NIGHT -> {
                 if (celestialTransition == null) {
-                    val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                    val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+                    val moonIllum = if (moonPlacement != null) {
+                        (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
                     if (scene.cloudCoverage <= 0.25f) {
                         val milkyWayFactor = ((1f - moonIllum * 0.88f) * (1f - scene.cloudCoverage * 2.2f)).coerceIn(0f, 1f)
                         if (milkyWayFactor > 0.04f) {
@@ -845,14 +877,16 @@ class NativeSceneRenderer {
                     }
                     val starsFactor = (1.12f - moonIllum * 0.52f).coerceIn(0.45f, 1.15f)
                     atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * wallpaperTone * starsFactor)
-                    atmosphericDrawer.drawMoonPremium(
-                        canvas = canvas,
-                        cx = width * light.xFraction,
-                        cy = height * light.yFraction,
-                        radius = min(width, height) * 0.068f,
-                        alpha = alpha * wallpaperTone,
-                        moonInfo = scene.moonInfo
-                    )
+                    if (moonPlacement != null) {
+                        atmosphericDrawer.drawMoonPremium(
+                            canvas = canvas,
+                            cx = moonPlacement.cx,
+                            cy = moonPlacement.cy,
+                            radius = min(width, height) * 0.068f,
+                            alpha = alpha * wallpaperTone * moonPlacement.horizonAlpha,
+                            moonInfo = scene.moonInfo
+                        )
+                    }
                 }
                 if (scene.cloudCoverage > 0.10f) {
                     atmosphericDrawer.drawVolumetricClouds(
@@ -890,17 +924,24 @@ class NativeSceneRenderer {
             SceneKind.CLOUDY -> {
                 if (celestialTransition == null) {
                     if (isNight) {
-                        val moonIllum = (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                        val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+                        val moonIllum = if (moonPlacement != null) {
+                            (scene.moonInfo?.illuminationFraction ?: 0.35f).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
                         val starsFactor = (1.0f - moonIllum * 0.45f).coerceIn(0.4f, 1.0f)
                         atmosphericDrawer.drawStarsRich(canvas, width, height, engine, time, alpha * 0.44f * starsFactor * wallpaperTone)
-                        atmosphericDrawer.drawMoonPremium(
-                            canvas = canvas,
-                            cx = width * light.xFraction,
-                            cy = height * light.yFraction,
-                            radius = min(width, height) * 0.056f,
-                            alpha = alpha * 0.72f * wallpaperTone,
-                            moonInfo = scene.moonInfo
-                        )
+                        if (moonPlacement != null) {
+                            atmosphericDrawer.drawMoonPremium(
+                                canvas = canvas,
+                                cx = moonPlacement.cx,
+                                cy = moonPlacement.cy,
+                                radius = min(width, height) * 0.056f,
+                                alpha = alpha * 0.72f * wallpaperTone * moonPlacement.horizonAlpha,
+                                moonInfo = scene.moonInfo
+                            )
+                        }
                     } else if (scene.cloudCoverage < 0.85f || v == WeatherVariant.VEILED || v == WeatherVariant.SUNNY_BREAKS) {
                         val sunAlpha = when (v) {
                             WeatherVariant.VEILED -> 0.48f
@@ -919,6 +960,20 @@ class NativeSceneRenderer {
                             sizeFactor = if (v == WeatherVariant.VEILED) 1.05f else 0.86f,
                             showCrepuscularRays = v == WeatherVariant.SUNNY_BREAKS
                         )
+                        val dayMoon = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+                        val dayMoonIllum = scene.moonInfo?.illuminationFraction ?: 0f
+                        if (scene.cloudCoverage < 0.72f && dayMoon != null && dayMoonIllum > 0.08f) {
+                            val dayMoonAlpha = alpha * wallpaperTone * dayMoon.horizonAlpha *
+                                (0.20f + 0.18f * dayMoonIllum) * (1f - scene.cloudCoverage * 0.70f).coerceIn(0.15f, 1f)
+                            atmosphericDrawer.drawMoonPremium(
+                                canvas = canvas,
+                                cx = dayMoon.cx,
+                                cy = dayMoon.cy,
+                                radius = min(width, height) * 0.048f,
+                                alpha = dayMoonAlpha,
+                                moonInfo = scene.moonInfo
+                            )
+                        }
                     }
                 }
                 if (v != WeatherVariant.VEILED) {
@@ -1207,16 +1262,15 @@ class NativeSceneRenderer {
             )
         }
 
-        // Lune qui descend derrière la colline gauche avec son halo rasant
+        // Lune affichée uniquement lorsqu'elle est réellement au-dessus de l'horizon
         val moonElev = transition.moonElevation
-        val moonX = width * (if (transition.isRisingToDay) 0.25f else 0.74f)
-        val moonYFrac = ridgeHideY - moonElev * (ridgeHideY - 0.17f)
-        if (moonElev > 0.005f) {
-            val moonAlpha = alpha * (moonElev * 1.35f).coerceIn(0f, 1f)
+        val moonPlacement = resolveVisibleMoonPlacement(width, height, scene.moonInfo)
+        if (moonElev > 0.005f && moonPlacement != null) {
+            val moonAlpha = alpha * (moonElev * 1.35f).coerceIn(0f, 1f) * moonPlacement.horizonAlpha
             atmosphericDrawer.drawMoonPremium(
                 canvas = canvas,
-                cx = moonX,
-                cy = height * moonYFrac,
+                cx = moonPlacement.cx,
+                cy = moonPlacement.cy,
                 radius = min(width, height) * 0.068f,
                 alpha = moonAlpha,
                 moonInfo = scene.moonInfo
@@ -1243,6 +1297,22 @@ class NativeSceneRenderer {
                 showCrepuscularRays = sunElev in 0.15f..0.85f
             )
         }
+    }
+
+    private data class MoonPlacement(val cx: Float, val cy: Float, val horizonAlpha: Float)
+
+    private fun resolveVisibleMoonPlacement(
+        width: Float,
+        height: Float,
+        moonInfo: com.example.model.MoonInfo?
+    ): MoonPlacement? {
+        if (moonInfo == null || !moonInfo.isAboveHorizon) return null
+        val xFrac = 0.14f + (moonInfo.skyArcProgress ?: 0.5f).coerceIn(0f, 1f) * 0.72f
+        val altFrac = (moonInfo.altitudeDeg / 68.0).coerceIn(0.0, 1.0).toFloat()
+        val yFrac = (0.68f - altFrac * 0.50f).coerceIn(0.16f, 0.68f)
+        val horizonAlpha = (moonInfo.altitudeDeg / 6.0).coerceIn(0.0, 1.0).toFloat()
+        if (horizonAlpha <= 0.01f) return null
+        return MoonPlacement(cx = width * xFrac, cy = height * yFrac, horizonAlpha = horizonAlpha)
     }
 
     private fun drawHorizonGlow(

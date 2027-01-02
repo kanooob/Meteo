@@ -154,9 +154,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     fun hasLocationPermission(): Boolean = locationHelper.hasLocationPermission()
 
     fun onPageSelected(index: Int) {
-        val cities = _uiState.value.cities
+        val stateBefore = _uiState.value
+        val cities = stateBefore.cities
         if (index !in cities.indices) return
+        val cityChanged = isBootstrapped && (index != stateBefore.selectedCityIndex || stateBefore.transientPreviewCity != null)
         _uiState.update { it.copy(selectedCityIndex = index, transientPreviewCity = null) }
+        if (cityChanged) clearDemoOverridesIfActive()
         val city = cities[index]
         val state = _uiState.value.weatherByCityId[city.id]
         val now = System.currentTimeMillis()
@@ -324,11 +327,13 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             }
             repository.saveCities(updatedCities)
 
+            val previousCityId = _uiState.value.activeCity.id
             val cached = repository.loadCachedWeather(gpsCity.id)
             _uiState.update { state ->
                 state.copy(
                     cities = updatedCities,
                     selectedCityIndex = 0,
+                    transientPreviewCity = null,
                     isLocating = false,
                     weatherByCityId = state.weatherByCityId + (gpsCity.id to CityWeatherState(
                         city = gpsCity,
@@ -338,6 +343,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     ))
                 )
             }
+            if (gpsCity.id != previousCityId) clearDemoOverridesIfActive()
             fetchCityWeather(gpsCity, isPullRefresh = false)
         }
     }
@@ -433,6 +439,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 repository.saveCities(newList)
             }
 
+            val previousCityId = _uiState.value.activeCity.id
             _uiState.update {
                 it.copy(
                     cities = newList,
@@ -441,6 +448,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     isSearchSheetOpen = false
                 )
             }
+            if (resolvedCity.id != previousCityId) clearDemoOverridesIfActive()
             fetchCityWeather(resolvedCity, isPullRefresh = false)
         }
     }
@@ -448,8 +456,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     /** Consulte la météo d'une ville cherchée sans jamais l'ajouter silencieusement aux favoris. */
     fun previewCityWithoutSaving(city: City) {
         viewModelScope.launch {
+            val previousCityId = _uiState.value.activeCity.id
             val existingIdx = _uiState.value.cities.indexOfFirst { it.id == city.id }
             if (existingIdx >= 0) {
+                val existing = _uiState.value.cities[existingIdx]
                 _uiState.update {
                     it.copy(
                         selectedCityIndex = existingIdx,
@@ -457,7 +467,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                         isSearchSheetOpen = false
                     )
                 }
-                val existing = _uiState.value.cities[existingIdx]
+                if (existing.id != previousCityId) clearDemoOverridesIfActive()
                 if (isCityDataStale(_uiState.value.weatherByCityId[existing.id], System.currentTimeMillis())) {
                     fetchCityWeather(existing, isPullRefresh = false)
                 }
@@ -469,6 +479,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     isSearchSheetOpen = false
                 )
             }
+            if (city.id != previousCityId) clearDemoOverridesIfActive()
             fetchCityWeather(city, isPullRefresh = false)
         }
     }
@@ -481,6 +492,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 weatherByCityId = state.weatherByCityId - preview.id
             )
         }
+        clearDemoOverridesIfActive()
     }
 
     fun saveTransientPreviewToFavorites() {
@@ -498,8 +510,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectFavoriteCity(city: City) {
-        val idx = _uiState.value.cities.indexOfFirst { it.id == city.id }
+        val stateBefore = _uiState.value
+        val idx = stateBefore.cities.indexOfFirst { it.id == city.id }
         if (idx >= 0) {
+            val cityChanged = idx != stateBefore.selectedCityIndex || stateBefore.transientPreviewCity != null
             _uiState.update {
                 it.copy(
                     selectedCityIndex = idx,
@@ -507,6 +521,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     isFavoritesSheetOpen = false
                 )
             }
+            if (cityChanged) clearDemoOverridesIfActive()
         }
     }
 
@@ -524,6 +539,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             repository.saveCities(newList)
             repository.removeCityCache(city.id)
 
+            val previousActiveCityId = _uiState.value.activeCity.id
             _uiState.update { state ->
                 state.copy(
                     cities = newList,
@@ -531,6 +547,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     preferences = prefs,
                     weatherByCityId = state.weatherByCityId - city.id
                 )
+            }
+            if (city.id == previousActiveCityId) {
+                clearDemoOverridesIfActive()
             }
         }
     }
@@ -601,6 +620,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun clearDemoPhenomena() {
+        updatePreferences { it.copy(demoPhenomena = emptySet()) }
+    }
+
     fun setDemoMoonPhase(phase: MoonPhase?) {
         updatePreferences { it.copy(demoMoonPhase = phase) }
     }
@@ -636,6 +659,24 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 demoWeatherVariant = null,
                 demoPhenomena = emptySet()
             )
+        }
+    }
+
+    private fun hasActiveDemoOverrides(): Boolean {
+        val prefs = _uiState.value.preferences
+        val wp = _uiState.value.wallpaperPreferences
+        return prefs.demoDisaster != null ||
+            prefs.demoWeatherVariant != null ||
+            prefs.demoPhenomena.isNotEmpty() ||
+            prefs.demoMoonPhase != null ||
+            prefs.demoForceNight ||
+            prefs.demoPrecipitationMmH != null ||
+            wp.demoFestiveEvent != null
+    }
+
+    private fun clearDemoOverridesIfActive() {
+        if (hasActiveDemoOverrides()) {
+            clearAllDemoOverrides()
         }
     }
 

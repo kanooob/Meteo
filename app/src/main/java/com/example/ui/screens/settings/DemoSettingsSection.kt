@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +61,7 @@ import com.example.model.ScenePhenomenon
 import com.example.model.VariantFamily
 import com.example.model.WallpaperPreferences
 import com.example.model.WeatherVariant
+import com.example.ui.components.AlertPhenomenonIcon
 import com.example.ui.components.accentColor
 import com.example.ui.components.iconVector
 import com.example.ui.components.onAccentColor
@@ -84,6 +87,7 @@ fun DemoSettingsSection(
     onDemoDisasterChange: (DemoDisasterConfig?) -> Unit,
     onDemoVariantChange: (WeatherVariant?) -> Unit,
     onToggleDemoPhenomenon: (ScenePhenomenon) -> Unit,
+    onClearDemoPhenomena: () -> Unit = {},
     onDemoMoonPhaseChange: (MoonPhase?) -> Unit,
     onDemoForceNightChange: (Boolean) -> Unit,
     onDemoPrecipitationChange: (Double?) -> Unit,
@@ -119,7 +123,7 @@ fun DemoSettingsSection(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Ces simulations ne modifient jamais vos réglages réels et restent locales à votre appareil. Les alertes réelles actives demeurent prioritaires.",
+                text = "Aperçu visuel local sur la ville active uniquement. Les données météo API ne sont jamais modifiées : un bandeau DÉMO reste affiché sur l'écran principal tant qu'une simulation est active, avec retour au réel en un appui. Changer de ville désactive automatiquement la démo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.88f)
             )
@@ -191,7 +195,8 @@ fun DemoSettingsSection(
         activeVariant = appPrefs.demoWeatherVariant,
         activePhenomena = appPrefs.demoPhenomena,
         onVariantChange = onDemoVariantChange,
-        onTogglePhenomenon = onToggleDemoPhenomenon
+        onTogglePhenomenon = onToggleDemoPhenomenon,
+        onClearPhenomena = onClearDemoPhenomena
     )
 
     Spacer(modifier = Modifier.height(18.dp))
@@ -286,7 +291,7 @@ private fun DemoNightAndMoonSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun DemoPrecipitationSection(
     activeMmH: Double?,
@@ -387,6 +392,11 @@ private fun DemoPrecipitationSection(
         }
     }
     Spacer(modifier = Modifier.height(4.dp))
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = RainAccent,
+        inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+    )
     Slider(
         value = dragPos,
         onValueChange = {
@@ -398,7 +408,43 @@ private fun DemoPrecipitationSection(
             onChange(sliderToMm(dragPos))
         },
         valueRange = 0f..1f,
-        colors = SliderDefaults.colors(thumbColor = RainAccent, activeTrackColor = RainAccent),
+        colors = sliderColors,
+        thumb = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(2.5.dp, RainAccent, CircleShape)
+                )
+            }
+        },
+        track = { sliderState ->
+            val range = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(0.0001f)
+            val fraction = ((sliderState.value - sliderState.valueRange.start) / range).coerceIn(0f, 1f)
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.24f))
+            ) {
+                if (fraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(RainAccent)
+                    )
+                }
+            }
+        },
         modifier = Modifier
             .fillMaxWidth()
             .testTag("demo_precip_slider")
@@ -468,11 +514,12 @@ private fun DemoWeatherVariantsSection(
     activeVariant: WeatherVariant?,
     activePhenomena: Set<ScenePhenomenon>,
     onVariantChange: (WeatherVariant?) -> Unit,
-    onTogglePhenomenon: (ScenePhenomenon) -> Unit
+    onTogglePhenomenon: (ScenePhenomenon) -> Unit,
+    onClearPhenomena: () -> Unit
 ) {
-    var selectedFamily by remember { mutableStateOf(activeVariant?.family ?: VariantFamily.RAIN) }
+    var selectedFamily by remember { mutableStateOf<VariantFamily?>(activeVariant?.family) }
     LaunchedEffect(activeVariant) {
-        if (activeVariant != null) selectedFamily = activeVariant.family
+        selectedFamily = activeVariant?.family
     }
 
     Text(
@@ -486,9 +533,16 @@ private fun DemoWeatherVariantsSection(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
+        val isAutoSelected = activeVariant == null && activePhenomena.isEmpty() && selectedFamily == null
         FilterChip(
-            selected = activeVariant == null && activePhenomena.isEmpty(),
-            onClick = { onVariantChange(null) },
+            selected = isAutoSelected,
+            onClick = {
+                selectedFamily = null
+                onVariantChange(null)
+                if (activePhenomena.isNotEmpty()) {
+                    onClearPhenomena()
+                }
+            },
             label = { Text("Automatique") },
             shape = RoundedCornerShape(12.dp),
             colors = FilterChipDefaults.filterChipColors(
@@ -496,12 +550,21 @@ private fun DemoWeatherVariantsSection(
                 selectedLabelColor = Color.White,
                 labelColor = TextSecondaryWhite
             ),
-            modifier = Modifier.heightIn(min = 48.dp)
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("demo_variant_AUTO")
         )
         VariantFamily.entries.forEach { family ->
+            val familySelected = selectedFamily == family
             FilterChip(
-                selected = selectedFamily == family,
-                onClick = { selectedFamily = family },
+                selected = familySelected,
+                onClick = {
+                    selectedFamily = family
+                    val variants = WeatherVariant.byFamily(family)
+                    if (activeVariant?.family != family) {
+                        variants.firstOrNull()?.let(onVariantChange)
+                    }
+                },
                 label = { Text(family.labelFr) },
                 shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
@@ -516,35 +579,52 @@ private fun DemoWeatherVariantsSection(
         }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
-    Text(
-        text = selectedFamily.labelFr,
-        style = MaterialTheme.typography.titleSmall,
-        color = RainAccent
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        WeatherVariant.byFamily(selectedFamily).forEach { variant ->
-            val isSelected = activeVariant == variant
-            FilterChip(
-                selected = isSelected,
-                onClick = { onVariantChange(if (isSelected) null else variant) },
-                label = { Text(variant.labelFr) },
-                shape = RoundedCornerShape(12.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = RainAccent.copy(alpha = 0.28f),
-                    selectedLabelColor = Color.White,
-                    labelColor = TextSecondaryWhite
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("demo_variant_${variant.name}")
-            )
+    val activeFamily = selectedFamily
+    if (activeFamily != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "${activeFamily.labelFr} — variante appliquée, affinez ci-dessous :",
+            style = MaterialTheme.typography.titleSmall,
+            color = RainAccent
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            WeatherVariant.byFamily(activeFamily).forEach { variant ->
+                val isSelected = activeVariant == variant
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        if (isSelected) {
+                            selectedFamily = null
+                            onVariantChange(null)
+                        } else {
+                            onVariantChange(variant)
+                        }
+                    },
+                    label = { Text(variant.labelFr) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = RainAccent.copy(alpha = 0.28f),
+                        selectedLabelColor = Color.White,
+                        labelColor = TextSecondaryWhite
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("demo_variant_${variant.name}")
+                )
+            }
         }
+    } else {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Touchez une famille (Pluie, Neige, Orages…) pour appliquer immédiatement un aperçu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondaryWhite
+        )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -690,8 +770,8 @@ private fun DemoDisasterSection(
                     }
                 },
                 leadingIcon = {
-                    Icon(
-                        imageVector = option.phenomenon.iconVector(),
+                    AlertPhenomenonIcon(
+                        phenomenon = option.phenomenon,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )

@@ -140,6 +140,7 @@ class WallpaperSettingsActivity : ComponentActivity() {
                             }
                             saveAppPrefs(appPrefs.copy(demoPhenomena = updated))
                         },
+                        onClearDemoPhenomena = { saveAppPrefs(appPrefs.copy(demoPhenomena = emptySet())) },
                         onDemoMoonPhaseChange = { saveAppPrefs(appPrefs.copy(demoMoonPhase = it)) },
                         onDemoForceNightChange = { saveAppPrefs(appPrefs.copy(demoForceNight = it)) },
                         onDemoPrecipitationChange = { saveAppPrefs(appPrefs.copy(demoPrecipitationMmH = it?.coerceIn(0.0, 40.0))) },

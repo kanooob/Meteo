@@ -133,7 +133,7 @@ class FestiveOverlayRenderer {
             when (event) {
                 FestiveEvent.NEW_YEAR,
                 FestiveEvent.NATIONAL_DAY -> drawFireworks(canvas, width, height, t, intensity, isNational = event == FestiveEvent.NATIONAL_DAY)
-                FestiveEvent.CHRISTMAS -> drawChristmas(canvas, width, height, t, intensity)
+                FestiveEvent.CHRISTMAS -> drawChristmas(canvas, width, height, t, intensity, forWallpaper = forWallpaper)
                 FestiveEvent.HALLOWEEN -> drawHalloween(canvas, width, height, t, intensity)
                 FestiveEvent.VALENTINES -> drawHearts(canvas, width, height, t, intensity)
                 FestiveEvent.EASTER -> drawEaster(canvas, width, height, t, intensity)
@@ -177,33 +177,34 @@ class FestiveOverlayRenderer {
             val localT = ((time + burstIdx * 2.1f) % period) / period
             val cycle = ((time + burstIdx * 2.1f) / period).toInt()
             val rng = Random(9100 + burstIdx * 97 + (cycle % 12) * 19)
-            val cx = width * (0.24f + rng.nextFloat() * 0.52f)
-            val cy = height * (0.14f + rng.nextFloat() * 0.20f)
+            val cx = width * (0.20f + rng.nextFloat() * 0.60f)
+            val cy = height * (0.38f + rng.nextFloat() * 0.16f)
             val colors = palettes[(burstIdx + cycle) % palettes.size]
 
             if (localT < 0.22f) {
                 // Ascension discrète de la fusée
                 val p = localT / 0.22f
-                val startY = height * 0.62f
+                val startY = height * 0.66f
                 val y = startY + (cy - startY) * p
                 fillPaint.resetFill()
-                fillPaint.color = applyAlpha(colors[0], alpha * 0.72f * (1f - p * 0.25f))
-                canvas.drawCircle(cx, y, (2.2f + minDim * 0.004f), fillPaint)
+                fillPaint.color = applyAlpha(colors[0], alpha * 0.58f * (1f - p * 0.25f))
+                canvas.drawCircle(cx, y, (2.0f + minDim * 0.0038f), fillPaint)
             } else {
-                // Éclosion douce
+                // Éclosion douce dans le ciel médian (sous l'en-tête ville/icônes)
                 val bp = ((localT - 0.22f) / 0.78f).coerceIn(0f, 1f)
                 val eased = 1f - (1f - bp).pow(2.4f)
-                val fade = (1f - bp).pow(1.4f) * alpha * 0.85f
-                val maxR = minDim * (0.13f + (burstIdx % 2) * 0.03f)
+                val fade = (1f - bp).pow(1.4f) * alpha * 0.68f
+                if (fade <= 0.015f) continue
+                val maxR = minDim * (0.105f + (burstIdx % 2) * 0.020f)
 
                 // Halo central doux
                 fillPaint.resetFill()
                 fillPaint.shader = RadialGradient(
-                    cx, cy, maxR * 0.65f,
-                    intArrayOf(applyAlpha(colors[0], fade * 0.26f), applyAlpha(colors[0], 0f)),
+                    cx, cy, maxR * 0.62f,
+                    intArrayOf(applyAlpha(colors[0], fade * 0.22f), applyAlpha(colors[0], 0f)),
                     null, Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(cx, cy, maxR * 0.65f, fillPaint)
+                canvas.drawCircle(cx, cy, maxR * 0.62f, fillPaint)
                 fillPaint.resetFill()
 
                 val sparkCount = 16
@@ -225,11 +226,11 @@ class FestiveOverlayRenderer {
         }
     }
 
-    private fun drawChristmas(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float) {
+    private fun drawChristmas(canvas: Canvas, width: Float, height: Float, time: Float, alpha: Float, forWallpaper: Boolean = true) {
         val minDim = min(width, height)
-        // 1. Guirlande lumineuse discrète en haut
-        val baseY = height * 0.065f
-        val sag = height * 0.038f
+        // 1. Guirlande lumineuse discrète en haut (bord supérieur en mode app pour ne jamais masquer titre/icônes)
+        val baseY = if (forWallpaper) height * 0.065f else height * 0.022f
+        val sag = if (forWallpaper) height * 0.036f else height * 0.020f
         val bulbs = 11
         strokePaint.resetStroke((minDim * 0.0032f).coerceIn(1.2f, 3.0f))
         strokePaint.color = applyAlpha(0xFF1F2D3A.toInt(), alpha * 0.55f)

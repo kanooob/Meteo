@@ -200,6 +200,20 @@ internal fun effectiveHourlyWeatherCode(item: HourlyForecast): Int {
     }
 }
 
+internal fun effectiveDailyWeatherCode(day: DailyForecast): Int {
+    val code = day.weatherCode
+    if (code >= 51) return code
+    val isCold = day.tempMaxC <= 1.0
+    val prob = day.precipitationProbabilityMax
+    val sum = day.precipitationSumMm ?: 0.0
+    return when {
+        prob >= 85 || sum >= 2.5 -> if (isCold) 73 else 63
+        prob >= 70 || sum >= 0.5 -> if (isCold) 71 else 61
+        prob >= 55 && sum > 0.1 -> if (isCold) 71 else 51
+        else -> code
+    }
+}
+
 @Composable
 fun DailyForecastCard(
     daily: List<DailyForecast>,
@@ -235,13 +249,14 @@ fun DailyForecastCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium,
                     color = Color.White,
-                    modifier = Modifier.width(88.dp)
+                    maxLines = 1,
+                    modifier = Modifier.width(82.dp)
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.width(46.dp)
+                    modifier = Modifier.width(64.dp)
                 ) {
                     if (day.precipitationProbabilityMax >= 10) {
                         Icon(
@@ -254,15 +269,17 @@ fun DailyForecastCard(
                         Text(
                             text = "${day.precipitationProbabilityMax}%",
                             style = MaterialTheme.typography.labelSmall,
-                            color = RainAccent
+                            color = RainAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 WeatherVectorIcon(
-                    weatherCode = day.weatherCode,
+                    weatherCode = effectiveDailyWeatherCode(day),
                     isDay = true,
                     size = 26.dp
                 )

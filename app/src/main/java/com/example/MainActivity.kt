@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     onAlertClick = viewModel::openAlertDetail,
                     onMetricClick = viewModel::openMetricDetail,
                     onDisableDemo = viewModel::disableDemoDisaster,
+                    onResetAllDemo = viewModel::clearAllDemoOverrides,
                     onDismissUnreachableSources = viewModel::dismissUnreachableSources,
                     onClosePreviewCity = viewModel::closeTransientPreview,
                     onSavePreviewCity = viewModel::saveTransientPreviewToFavorites
@@ -138,6 +139,7 @@ class MainActivity : ComponentActivity() {
                         onDemoDisasterChange = viewModel::setDemoDisaster,
                         onDemoVariantChange = viewModel::setDemoWeatherVariant,
                         onToggleDemoPhenomenon = viewModel::toggleDemoPhenomenon,
+                        onClearDemoPhenomena = viewModel::clearDemoPhenomena,
                         onDemoMoonPhaseChange = viewModel::setDemoMoonPhase,
                         onDemoForceNightChange = viewModel::setDemoForceNight,
                         onDemoPrecipitationChange = viewModel::setDemoPrecipitationMmH,
@@ -168,7 +170,8 @@ class MainActivity : ComponentActivity() {
                     val moon = activeSnapshot.moonInfo(
                         nowEpochMillis = now,
                         latitude = uiState.activeCity.latitude,
-                        demoMoonPhase = uiState.preferences.demoMoonPhase
+                        demoMoonPhase = uiState.preferences.demoMoonPhase,
+                        longitude = uiState.activeCity.longitude
                     )
                     MetricDetailSheet(
                         metric = selectedMetric,

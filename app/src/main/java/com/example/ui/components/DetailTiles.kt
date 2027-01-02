@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Speed
@@ -47,6 +48,7 @@ import com.example.model.MetricDetailType
 import com.example.model.MoonCalculator
 import com.example.model.MoonInfo
 import com.example.model.SunPhase
+import com.example.model.SunCalculator
 import com.example.model.SunStatus
 import com.example.model.TimeOfDay
 import com.example.model.WeatherFormatter
@@ -132,7 +134,6 @@ fun WeatherDetailGrid(
             )
             SunArcTile(
                 sunStatus = snapshot.sunStatus(nowEpochMillis),
-                moonInfo = resolvedMoon,
                 onClick = { onTileClick(MetricDetailType.SUN_MOON) },
                 modifier = Modifier
                     .weight(1f)
@@ -170,7 +171,16 @@ fun WeatherDetailGrid(
             )
         }
 
-        // Ligne 4 : Qualité de l'air (pleine largeur, honnête si source injoignable)
+        // Ligne 4 : Lune dédiée (phase réelle, nom complet, lever/coucher locaux)
+        val cityZone = SunCalculator.resolveZoneId(snapshot.timezone, snapshot.utcOffsetSeconds)
+        MoonTile(
+            moonInfo = resolvedMoon,
+            zoneId = cityZone,
+            onClick = { onTileClick(MetricDetailType.MOON) },
+            modifier = Modifier.testTag("tile_moon")
+        )
+
+        // Ligne 5 : Qualité de l'air (pleine largeur, honnête si source injoignable)
         AirQualityTile(
             snapshot = snapshot,
             onClick = { onTileClick(MetricDetailType.AIR_QUALITY) },
@@ -371,7 +381,6 @@ private fun UvTile(
 @Composable
 private fun SunArcTile(
     sunStatus: SunStatus,
-    moonInfo: MoonInfo,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -538,30 +547,91 @@ private fun SunArcTile(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun MoonTile(
+    moonInfo: MoonInfo,
+    zoneId: java.time.ZoneId,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(modifier = modifier, contentPadding = 16.dp, onClick = onClick) {
+        TileHeader(icon = Icons.Rounded.Bedtime, title = "Lune")
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             MiniMoonPhaseDisc(
                 moonInfo = moonInfo,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(54.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = moonInfo.phase.labelFr + if (moonInfo.isDemo) " • Démo" else "",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${moonInfo.illuminationPercent}\u00A0% éclairée • ${moonInfo.formatAgeDays()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryWhite,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = moonInfo.horizonStatusFr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (moonInfo.isAboveHorizon) Color(0xFFD6E6FF) else TextTertiaryWhite,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${moonInfo.illuminationPercent} % • ${moonInfo.formatAgeDays()}",
+                    text = "Lever de la lune",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiaryWhite,
-                    maxLines = 1
+                    color = TextTertiaryWhite
+                )
+                Text(
+                    text = moonInfo.formatMoonrise(zoneId),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "Coucher de la lune",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiaryWhite
+                )
+                Text(
+                    text = moonInfo.formatMoonset(zoneId),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -721,10 +791,11 @@ private fun PrecipitationTile(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "Probabilité maximale $maxProb %",
+            text = "Max\u00A0: $maxProb\u00A0%",
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondaryWhite,
-            maxLines = 2,
+            maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(10.dp))

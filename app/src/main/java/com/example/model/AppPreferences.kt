@@ -59,17 +59,22 @@ object WeatherFormatter {
         return if (isoTime.length >= 16) isoTime.substring(11, 16) else isoTime
     }
 
+    private val TIME_FORMATTER_HH_MM: java.time.format.DateTimeFormatter =
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.FRANCE)
+
     fun formatTimestamp(
         epochMillis: Long,
         timezoneId: String? = null,
         utcOffsetSeconds: Int? = null
     ): String {
-        val formatter = java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE)
-        if (!timezoneId.isNullOrBlank() || utcOffsetSeconds != null) {
-            val zone = SunCalculator.resolveZoneId(timezoneId, utcOffsetSeconds)
-            formatter.timeZone = java.util.TimeZone.getTimeZone(zone)
-        }
-        return formatter.format(java.util.Date(epochMillis))
+        val zone = SunCalculator.resolveZoneId(
+            timezone = timezoneId,
+            utcOffsetSeconds = utcOffsetSeconds,
+            fallbackZoneId = java.time.ZoneId.systemDefault()
+        )
+        return java.time.Instant.ofEpochMilli(epochMillis)
+            .atZone(zone)
+            .format(TIME_FORMATTER_HH_MM)
     }
 
     fun formatDayLabel(dateIso: String, index: Int): String {

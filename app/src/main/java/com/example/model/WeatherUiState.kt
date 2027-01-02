@@ -29,7 +29,8 @@ enum class MetricDetailType(val labelFr: String) {
     PRESSURE("Pression & tendance"),
     UV("Indice UV & conseils"),
     PRECIPITATION("Précipitations"),
-    SUN_MOON("Soleil & lune"),
+    SUN_MOON("Soleil"),
+    MOON("Lune"),
     AIR_QUALITY("Qualité de l'air"),
     HOURLY("Prévisions 48 h"),
     DAILY("Prévisions 10 jours")

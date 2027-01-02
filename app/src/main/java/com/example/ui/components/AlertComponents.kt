@@ -115,6 +115,30 @@ fun AlertPhenomenon.iconVector(): ImageVector = when (this) {
     AlertPhenomenon.OTHER -> Icons.Rounded.Warning
 }
 
+@Composable
+fun AlertPhenomenonIcon(
+    phenomenon: AlertPhenomenon,
+    contentDescription: String?,
+    tint: Color = androidx.compose.material3.LocalContentColor.current,
+    modifier: Modifier = Modifier
+) {
+    if (phenomenon == AlertPhenomenon.AVALANCHE) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_avalanche),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
+    } else {
+        Icon(
+            imageVector = phenomenon.iconVector(),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
+    }
+}
+
 fun AlertSeverity.accentColor(): Color = Color(accentColorArgb.toInt())
 fun AlertSeverity.containerColor(): Color = Color(containerColorArgb.toInt())
 fun AlertSeverity.onAccentColor(): Color = Color(onAccentColorArgb.toInt())
@@ -123,6 +147,28 @@ fun AlertSeverity.onAccentColor(): Color = Color(onAccentColorArgb.toInt())
  * Empilement visible en haut de l'écran principal lorsque des alertes officielles sont actives.
  * N'affiche rien s'il n'y a aucune alerte active (ou si les sources sont injoignables sans cache valide).
  */
+internal fun deduplicateAlertsForDisplay(
+    alerts: List<WeatherAlert>,
+    timezoneId: String?,
+    utcOffsetSeconds: Int?
+): List<WeatherAlert> {
+    if (alerts.size <= 1) return alerts
+    val zone = SunCalculator.resolveZoneId(timezoneId, utcOffsetSeconds)
+    val seenKeys = mutableSetOf<String>()
+    return alerts.filter { alert ->
+        val isPointSeismic = alert.phenomenon == AlertPhenomenon.EARTHQUAKE ||
+            alert.phenomenon == AlertPhenomenon.TSUNAMI
+        if (isPointSeismic || alert.isDemo) {
+            true
+        } else {
+            val localDay = Instant.ofEpochMilli(alert.startsAtEpochMillis).atZone(zone).toLocalDate()
+            val key = "${alert.source.name}|${alert.phenomenon.name}|${alert.severity.name}|" +
+                "${AlertUtils.normalizeText(alert.area)}|$localDay"
+            seenKeys.add(key)
+        }
+    }
+}
+
 @Composable
 fun AlertBannerStack(
     alerts: List<WeatherAlert>,
@@ -134,9 +180,18 @@ fun AlertBannerStack(
 ) {
     if (alerts.isEmpty()) return
 
-    var expanded by remember(alerts.size) { mutableStateOf(false) }
-    val visibleAlerts = if (expanded || alerts.size <= 2) alerts else alerts.take(2)
-    val hiddenCount = (alerts.size - visibleAlerts.size).coerceAtLeast(0)
+    val displayAlerts = remember(alerts, timezoneId, utcOffsetSeconds) {
+        deduplicateAlertsForDisplay(alerts, timezoneId, utcOffsetSeconds)
+    }
+    var expanded by remember(displayAlerts.size) { mutableStateOf(false) }
+    val visibleAlerts = if (expanded || displayAlerts.size <= 2) {
+        displayAlerts
+    } else {
+        val topReal = displayAlerts.take(2)
+        val missingDemo = displayAlerts.filter { it.isDemo && it !in topReal }
+        topReal + missingDemo
+    }
+    val hiddenCount = (displayAlerts.size - visibleAlerts.size).coerceAtLeast(0)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -156,7 +211,7 @@ fun AlertBannerStack(
         }
 
         AnimatedVisibility(
-            visible = alerts.size > 2,
+            visible = hiddenCount > 0 || (expanded && displayAlerts.size > 2),
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -238,8 +293,8 @@ private fun AlertBannerItem(
                 .clip(CircleShape)
                 .background(accent)
         ) {
-            Icon(
-                imageVector = alert.phenomenon.iconVector(),
+            AlertPhenomenonIcon(
+                phenomenon = alert.phenomenon,
                 contentDescription = alert.phenomenon.labelFr,
                 tint = alert.severity.onAccentColor(),
                 modifier = Modifier.size(20.dp)
@@ -388,8 +443,8 @@ fun AlertDetailSheet(
                         .clip(CircleShape)
                         .background(accent)
                 ) {
-                    Icon(
-                        imageVector = alert.phenomenon.iconVector(),
+                    AlertPhenomenonIcon(
+                        phenomenon = alert.phenomenon,
                         contentDescription = alert.phenomenon.labelFr,
                         tint = alert.severity.onAccentColor(),
                         modifier = Modifier.size(24.dp)

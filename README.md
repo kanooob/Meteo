@@ -1,8 +1,61 @@
 # Météo
 
-**Version actuelle : `0.14.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
+**Version actuelle : `0.16.0`** (versioning [SemVer](https://semver.org/lang/fr/) synchronisé entre `app/build.gradle.kts`, `strings.xml`, les réglages de l'application et ce README).
 
 Application Android météo moderne, conçue en **Kotlin + Jetpack Compose** (`minSdk 26`, `targetSdk 37`), visuellement inspirée de l'expérience Samsung Météo sans reprendre aucune image, icône ou fond propriétaire.
+
+## Résumé des changements (`0.16.0` — correctifs test Ramus, suite)
+
+### Lot 1 — Haut des réglages lisible
+- Remise à zéro propre du défilement à chaque changement de catégorie dans `UnifiedSettingsScreen`.
+- Champ « Rechercher un réglage… » rendu opaque avec hauteur confortable et espacement franc avant la liste.
+- Transitions entre catégories adoucies sans texte fantôme superposé.
+- *Vérifier* : ouvrir **Réglages**, vérifier l'absence de chevauchement avec « État actuel » et la recherche, taper un mot-clé puis ouvrir/fermer plusieurs catégories.
+
+### Lot 2 — Démo honnête et lisible
+- Réinitialisation des simulations démo également lors de la suppression de la ville active.
+- Bouton « Automatique » dans les variantes démo efface désormais aussi les phénomènes démo actifs (jamais deux sélections contradictoires).
+- Curseur de quantité de précipitations centré graphiquement sur la piste avec pastille nette.
+- *Vérifier* : dans **Réglages > Démo**, activer un effet + une variante + la quantité de pluie, puis revenir sur **Automatique** ou changer de ville / toucher **Réel** sur l'écran principal.
+
+### Lot 3 — Artefacts graphiques
+- Image statique du fond d'écran et aperçu écran de verrouillage recalculés selon la vraie source choisie (`Personnalisée`, `Prédéfinie`, `Material You`, `Scène active` ou palette d'icône).
+- Rendu nocturne réaliste (croissant de lune + étoiles, sans soleil jaune ni nuage blanc forcé) dès que la palette est sombre, fichier versionné par empreinte et purge préalable du cache système écran de verrouillage (`FLAG_LOCK`) sur Samsung One UI.
+- Guirlande de Noël remontée le long du bord supérieur en mode app pour ne jamais croiser les icônes d'en-tête ; pastilles d'alerte bornées en hauteur dans les aperçus compacts ; opacité des cartes légèrement renforcée.
+- *Vérifier* : dans **Réglages > Couleurs et palettes**, changer de palette (dont **Nuit** ou une couleur sombre personnalisée), vérifier que l'aperçu change instantanément puis réappliquer à l'écran de verrouillage.
+
+### Lot 4 — Données et textes
+- Calcul astronomique local complet de la lune (algorithmes Meeus sans réseau) : altitude, azimut, présence au-dessus de l'horizon, arc céleste, heures exactes de lever et de coucher dans le fuseau de la ville.
+- Nouvelle tuile **Lune** dédiée (phase illustrée, nom complet, illumination, statut d'horizon, lever/coucher) et fiche détail enrichie ; la phase démo conserve les vraies heures locales.
+- Lune affichée dans le ciel (app, fond d'écran animé et widget) uniquement lorsqu'elle est réellement au-dessus de l'horizon, y compris de jour lorsqu'elle y est visible.
+- Probabilité `100%` / `Max : 100 %` empêchée de couper sur deux lignes dans les prévisions 10 jours et la tuile Précipitations.
+- *Vérifier* : faire défiler jusqu'à la tuile **Lune**, toucher la tuile pour voir azimut/hauteur/lever/coucher, et vérifier la tuile **Précipitations** et la liste **10 jours**.
+
+## Résumé des changements (`0.15.0` — correctifs test Ramus)
+
+### Lot 1 — Haut des réglages lisible
+- Correction de l'empilement vertical dans `SettingsRootView` : la carte « État actuel », la barre « Rechercher un réglage… » et les cartes de catégories (`Affichage et unités`, `Fond d'écran animé`, etc.) ne se chevauchent plus à aucune taille d'écran.
+- Recherche immédiatement accessible et fonctionnelle sans cliquer sur la catégorie derrière, gestion propre du clavier (`imePadding`).
+- Transitions entre catégories fluidifiées sans texte fantôme superposé.
+
+### Lot 2 — Démo honnête et lisible
+- Bandeau **`DÉMO active · aperçu local`** toujours visible en haut de l'écran principal dès qu'une simulation est active (catastrophe, variante, précipitations, nuit forcée, phase lunaire, effets ou fête), avec bouton **« Réel »** en un appui.
+- Réinitialisation automatique des simulations démo dès un changement de ville (balayage, favoris, recherche, consultation temporaire, GPS).
+- Avalanche simulée recalée sur la crête réelle du paysage (`phase = 0.6f`), avec ombre de front contrastée, volutes de poudreuse plus denses et panache au pied de la colline.
+- Cartes d'alerte simulées (ex. tornade, inondation) toujours visibles même si plus de 2 vraies alertes sont actives.
+- Familles de variantes météo mutuellement exclusives avec « Automatique » : toucher « Neige » ou « Orages » applique immédiatement une variante représentative et ouvre les sous-variantes ; curseur de précipitations redessiné avec pastille blanche bien visible sur la piste.
+
+### Lot 3 — Artefacts graphiques
+- Suppression du liseré blanc dur sur les crêtes (neige, givre, éclair de crête adoucis) qui traversait cartes, tuiles, aperçus démo et vignettes de nuit.
+- Cartes translucides renforcées (`GlassCard`) et sapins ancrés dans le versant pour que le paysage reste proprement en fond sans silhouettes flottantes dans les cartes.
+- Feux d'artifice déplacés dans le ciel médian, sous l'en-tête ville/icônes.
+- Marge haute sécurisée et troncature propre pour les pastilles d'alerte dans l'aperçu démo ; suppression des libellés tronqués dans « Couleurs et palettes » et boutons de fond statique empilés verticalement.
+
+### Lot 4 — Données et textes
+- Dates d'alerte formatées avec séparateur clair (`01/01 à 16:08`), déduplication des alertes répétées d'une même source sur la même journée (hors séismes/tsunamis distincts) et icône vectorielle dédiée `ic_avalanche`.
+- Prévisions 10 jours : icônes cohérentes quand la probabilité ou le cumul de pluie/neige est élevé (`effectiveDailyWeatherCode`), colonne de probabilité élargie sans retour à la ligne sur `100%`, et espace insécable avant `%` dans les tuiles et fiches de détail.
+- Heure « Mis à jour à » formatée avec `DateTimeFormatter` dans le fuseau horaire de la ville (repli sur le fuseau local de l'appareil au lieu d'UTC).
+- Bannière de source secondaire injoignable (ex. ReliefWeb) affichée sobrement une fois puis masquée automatiquement (état complet toujours visible dans `Réglages > Alertes`).
 
 ## Résumé des changements (`0.14.0`)
 
@@ -77,7 +130,8 @@ Toutes les clés `DataStore` existantes sont conservées à l'identique dans `Lo
 
 ## Versioning (SemVer)
 
-- **`0.14.0`** *(actuelle — bump `MINOR` unique depuis `0.13.0`)* : arbre unique de réglages en 9 catégories avec recherche/état/démo isolée, luminosité des scènes pilotée par le rayonnement solaire Open-Meteo (pluie/brouillard/neige/couvert réalistes de jour), Material You synchronisé via `WallpaperColors` + image statique régénérée + icône monochrome propre, persistance du masquage des sources injoignables et polish accessibilité `48 dp`.
+- **`0.15.0`** *(actuelle — bump `MINOR` unique depuis `0.14.0`)* : correctifs issus du test Ramus (haut des réglages sans chevauchement, démo honnête avec bandeau/reset 1 tap et arrêt au changement de ville, avalanche recalée sur la colline, suppression du liseré blanc et des artefacts visuels, dates/déduplication/icône avalanche, icônes 10 jours cohérentes, fuseau horaire local de « Mis à jour à » et notice ReliefWeb sobre une seule fois).
+- **`0.14.0`** : arbre unique de réglages en 9 catégories avec recherche/état/démo isolée, luminosité des scènes pilotée par le rayonnement solaire Open-Meteo (pluie/brouillard/neige/couvert réalistes de jour), Material You synchronisé via `WallpaperColors` + image statique régénérée + icône monochrome propre, persistance du masquage des sources injoignables et polish accessibilité `48 dp`.
 - **`0.13.0`** : palettes de fond, modes nuit forcée et animations festives locales.
 - **`0.12.0`** : paysage unifié, phénomènes démo visibles, cohérence données/UI et tri recherche France/proximité.
 - **`0.9.1`** : recyclage hors écran des nuages/brouillard et `softPuff` sans contour.

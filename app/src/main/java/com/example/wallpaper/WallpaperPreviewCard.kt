@@ -362,7 +362,7 @@ fun buildPreviewScene(
     val zone = snapshot?.let {
         SunCalculator.resolveZoneId(it.timezone, it.utcOffsetSeconds)
     } ?: ZoneId.systemDefault()
-    val moon = MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone)
+    val moon = MoonCalculator.resolve(demoMoonPhase, now, cityLatitude, zone, cityLongitude)
     val raw = when {
         demoWeatherVariant != null -> demoWeatherVariant.toDemoScene(tod, demoPhenomena).copy(
             moonInfo = moon,

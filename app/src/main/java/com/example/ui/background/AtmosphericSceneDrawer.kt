@@ -1073,9 +1073,9 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
         }
 
         // 2. Relief lointain 100 % opaque (aucune couture ni transparence entre calques)
-        val mountainSnowBoost = if (isMountain) maxOf(snowAmt, 0.38f) else snowAmt
+        val mountainSnowBoost = if (isMountain) maxOf(snowAmt, 0.16f) else snowAmt
         val farRenderedTop = if (mountainSnowBoost > 0.05f) {
-            blendColor(farTopColor, 0xFFEAF3FC.toInt(), mountainSnowBoost * (if (isMountain) 0.54f else 0.36f))
+            blendColor(farTopColor, 0xFFEAF3FC.toInt(), mountainSnowBoost * (if (isMountain) 0.42f else 0.30f))
         } else farTopColor
         val farWetTop = if (rainAmt > 0.06f && snowAmt < 0.25f) {
             blendColor(farRenderedTop, 0xFF132236.toInt(), (rainAmt * 0.28f).coerceAtMost(0.38f))
@@ -1432,13 +1432,13 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             fillPaint.resetFill()
             fillPaint.isDither = true
             fillPaint.shader = LinearGradient(
-                0f, baseY - amp1 * 1.4f - amp2, 0f, baseY + amp1 + thickness * 2.1f,
+                0f, baseY - amp1 * 1.4f - amp2, 0f, baseY + amp1 + thickness * 2.4f,
                 intArrayOf(
-                    applyAlpha(color, alpha * 0.96f),
-                    applyAlpha(color, alpha * (0.42f + 0.34f * snowAmount)),
+                    applyAlpha(color, alpha * (0.28f + 0.18f * snowAmount)),
+                    applyAlpha(color, alpha * (0.18f + 0.16f * snowAmount)),
                     applyAlpha(color, 0f)
                 ),
-                floatArrayOf(0f, 0.52f + snowAmount * 0.24f, 1f),
+                floatArrayOf(0f, 0.48f + snowAmount * 0.22f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawPath(scratchPath, fillPaint)
@@ -1473,8 +1473,8 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             fillPaint.shader = LinearGradient(
                 0f, baseY - amp1 - amp2, 0f, baseY + amp1 + bandDepth,
                 intArrayOf(
-                    applyAlpha(0xFFD8ECFC.toInt(), alpha * 0.50f),
-                    applyAlpha(0xFFC6DFF2.toInt(), alpha * 0.20f),
+                    applyAlpha(0xFFD8ECFC.toInt(), alpha * 0.26f),
+                    applyAlpha(0xFFC6DFF2.toInt(), alpha * 0.10f),
                     applyAlpha(0xFFC6DFF2.toInt(), 0f)
                 ),
                 floatArrayOf(0f, 0.52f, 1f),
@@ -1484,13 +1484,13 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             fillPaint.resetFill()
 
             // Éclats discrets de gelée scintillant légèrement sous la crête
-            for (i in 0 until 14) {
-                val t = 0.05f + (i / 14f) * 0.90f
+            for (i in 0 until 12) {
+                val t = 0.05f + (i / 12f) * 0.90f
                 val glint = 0.30f + 0.70f * ((sin(time * 2.2f + i * 2.7f) + 1f) * 0.5f)
                 val gx = t * width
-                val gy = ridgeY(t, baseY, amp1, amp2, phase) + 4f + ((i * 13) % 9) * 1.8f
-                fillPaint.color = applyAlpha(0xFFEAF6FF.toInt(), alpha * glint * 0.52f)
-                canvas.drawCircle(gx, gy, 1.1f + glint * 0.75f, fillPaint)
+                val gy = ridgeY(t, baseY, amp1, amp2, phase, relief) + 8f + ((i * 13) % 9) * 1.8f
+                fillPaint.color = applyAlpha(0xFFEAF6FF.toInt(), alpha * glint * 0.34f)
+                canvas.drawCircle(gx, gy, 1.0f + glint * 0.65f, fillPaint)
             }
             fillPaint.resetFill()
         } finally {
@@ -1716,20 +1716,20 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             scratchPath.quadTo(x + lean * 0.35f, crestY - h * 0.45f, tipX, tipY)
             canvas.drawPath(scratchPath, strokePaint)
 
-            // Double couronne de sapin inclinée par le vent
-            val crownW = h * 0.36f
+            // Double couronne de sapin ancrée dans le versant (aucun arbre flottant)
+            val crownW = h * 0.38f
             scratchPath.reset()
-            scratchPath.moveTo(x + lean * 0.65f, crestY - h * 0.82f)
-            scratchPath.lineTo(x + lean * 0.20f - crownW, crestY - h * 0.18f)
-            scratchPath.lineTo(x + lean * 0.20f + crownW, crestY - h * 0.18f)
+            scratchPath.moveTo(x + lean * 0.65f, crestY - h * 0.78f)
+            scratchPath.lineTo(x + lean * 0.12f - crownW, crestY + h * 0.06f)
+            scratchPath.lineTo(x + lean * 0.12f + crownW, crestY + h * 0.06f)
             scratchPath.close()
             fillPaint.color = applyAlpha(treeColor, alpha)
             canvas.drawPath(scratchPath, fillPaint)
 
             scratchPath.reset()
-            scratchPath.moveTo(tipX, tipY - h * 0.12f)
-            scratchPath.lineTo(x + lean * 0.45f - crownW * 0.76f, crestY - h * 0.48f)
-            scratchPath.lineTo(x + lean * 0.45f + crownW * 0.76f, crestY - h * 0.48f)
+            scratchPath.moveTo(tipX, tipY - h * 0.08f)
+            scratchPath.lineTo(x + lean * 0.42f - crownW * 0.76f, crestY - h * 0.38f)
+            scratchPath.lineTo(x + lean * 0.42f + crownW * 0.76f, crestY - h * 0.38f)
             scratchPath.close()
             canvas.drawPath(scratchPath, fillPaint)
 
@@ -1845,8 +1845,8 @@ class AtmosphericSceneDrawer(private val textures: AtmosphericTextures) {
             fillPaint.shader = LinearGradient(
                 0f, baseY - amp1 - amp2, 0f, baseY + amp1 + depth,
                 intArrayOf(
-                    applyAlpha(0xFFB5D8FF.toInt(), alpha * 0.42f),
-                    applyAlpha(0xFF7FAEE6.toInt(), alpha * 0.16f),
+                    applyAlpha(0xFFB5D8FF.toInt(), alpha * 0.26f),
+                    applyAlpha(0xFF7FAEE6.toInt(), alpha * 0.11f),
                     applyAlpha(0xFF7FAEE6.toInt(), 0f)
                 ),
                 floatArrayOf(0f, 0.45f, 1f),

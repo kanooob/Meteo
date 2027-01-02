@@ -65,6 +65,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -110,12 +111,21 @@ fun ColorsAndIconSection(
     }
 
     // Couleurs effectives utilisées pour générer l'image statique (Material You / écran de verrouillage)
-    val staticColors = remember(prefs.colorSource, prefs.customPrimaryArgb, prefs.customSecondaryArgb, prefs.customTertiaryArgb, prefs.staticIconPaletteId) {
-        AppIconManager.resolveStaticPaletteColors(prefs)
+    val staticColors = remember(
+        prefs.colorSource,
+        prefs.manualPalettePreset,
+        prefs.customPrimaryArgb,
+        prefs.customSecondaryArgb,
+        prefs.customTertiaryArgb,
+        prefs.staticIconPaletteId,
+        resolvedPalette
+    ) {
+        AppIconManager.resolveStaticPaletteColors(prefs, resolvedPalette)
     }
     val staticPrimary = staticColors.primaryArgb
     val staticSecondary = staticColors.secondaryArgb
     val staticTertiary = staticColors.tertiaryArgb
+    val staticIsDark = staticColors.isDark
 
     // --- 1. Palette de la scène, de l'application et des widgets ---
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,8 +199,7 @@ fun ColorsAndIconSection(
                 text = "Palette active transmise au système",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
             Text(
                 text = "Neige blanche, nuit sombre et alertes rouges préservées",
@@ -416,19 +425,36 @@ fun ColorsAndIconSection(
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(14.dp))
                     .clickable {
-                        onUpdate(prefs.copy(staticIconPaletteId = palette.name))
+                        val matchingPreset = if (prefs.colorSource == WallpaperColorSource.MANUAL) {
+                            ManualPalettePreset.entries.firstOrNull { it.name == palette.name }
+                        } else {
+                            null
+                        }
+                        val updatedPrefs = if (matchingPreset != null) {
+                            prefs.copy(staticIconPaletteId = palette.name, manualPalettePreset = matchingPreset)
+                        } else {
+                            prefs.copy(staticIconPaletteId = palette.name)
+                        }
+                        onUpdate(updatedPrefs)
+                        val effectiveColors = AppIconManager.resolveStaticPaletteColors(updatedPrefs, resolvedPalette)
                         scope.launch {
                             AppIconManager.saveStaticPaletteSnapshot(
                                 context = context,
-                                primaryArgb = palette.bgTopArgb,
-                                secondaryArgb = palette.bgBottomArgb,
-                                tertiaryArgb = palette.sunArgb
+                                primaryArgb = effectiveColors.primaryArgb,
+                                secondaryArgb = effectiveColors.secondaryArgb,
+                                tertiaryArgb = effectiveColors.tertiaryArgb,
+                                isDark = effectiveColors.isDark
                             )
                         }
-                        feedbackMessage = if (isLiveWallpaperActive) {
-                            "Palette « ${palette.labelFr} » enregistrée et transmise à Material You sans réinstaller ni réappliquer le fond d'écran animé."
+                        val sourceHint = if (effectiveColors.sourceLabelFr.startsWith("Icône")) {
+                            "Palette « ${palette.labelFr} » prête."
                         } else {
-                            "Palette « ${palette.labelFr} » prête. Appliquez-la à l'écran de verrouillage ou activez le fond d'écran animé pour la transmettre au système."
+                            "Icône « ${palette.labelFr} » sélectionnée. L'aperçu verrouillage suit la source active (${effectiveColors.sourceLabelFr})."
+                        }
+                        feedbackMessage = if (isLiveWallpaperActive) {
+                            "$sourceHint Touchez « Écran de verrouillage uniquement » pour remplacer le cache système."
+                        } else {
+                            "$sourceHint Appliquez-la à l'écran de verrouillage ou activez le fond d'écran animé."
                         }
                     }
                     .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -465,9 +491,11 @@ fun ColorsAndIconSection(
             primaryArgb = staticPrimary,
             secondaryArgb = staticSecondary,
             tertiaryArgb = staticTertiary,
+            isDark = staticIsDark,
+            sourceLabel = staticColors.sourceLabelFr,
             modifier = Modifier
                 .weight(1.25f)
-                .height(132.dp)
+                .heightIn(min = 140.dp)
         )
         // Aperçu icônes thématiques (standard + monochrome Samsung One UI)
         Column(
@@ -475,7 +503,7 @@ fun ColorsAndIconSection(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .weight(1f)
-                .height(132.dp)
+                .heightIn(min = 132.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color.White.copy(alpha = 0.06f))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
@@ -485,13 +513,12 @@ fun ColorsAndIconSection(
                 text = "Icônes thématiques",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondaryWhite,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AdaptiveIconPreviewBadge(
@@ -533,8 +560,8 @@ fun ColorsAndIconSection(
                 text = "Compatible One UI et Pixel",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextTertiaryWhite,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
         }
     }
@@ -576,8 +603,8 @@ fun ColorsAndIconSection(
     }
 
     Spacer(modifier = Modifier.height(8.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedButton(
@@ -590,11 +617,12 @@ fun ColorsAndIconSection(
                         primaryArgb = staticPrimary,
                         secondaryArgb = staticSecondary,
                         tertiaryArgb = staticTertiary,
-                        targetLockOnly = true
+                        targetLockOnly = true,
+                        isDark = staticIsDark
                     )
                     isApplyingWallpaper = false
                     feedbackMessage = if (ok) {
-                        "Image statique appliquée à l'écran de verrouillage avec vos couleurs."
+                        "Image statique régénérée (${staticColors.sourceLabelFr}) et appliquée à l'écran de verrouillage. Sur Samsung One UI, verrouillez/déverrouillez une fois si l'ancienne image reste en cache."
                     } else {
                         "Le système a refusé la mise à jour de l'écran de verrouillage."
                     }
@@ -602,13 +630,13 @@ fun ColorsAndIconSection(
             },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("apply_static_lock_button")
         ) {
             Icon(imageVector = Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Verrouillage", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Écran de verrouillage uniquement", color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
         }
         OutlinedButton(
             enabled = !isApplyingWallpaper,
@@ -620,11 +648,12 @@ fun ColorsAndIconSection(
                         primaryArgb = staticPrimary,
                         secondaryArgb = staticSecondary,
                         tertiaryArgb = staticTertiary,
-                        targetLockOnly = false
+                        targetLockOnly = false,
+                        isDark = staticIsDark
                     )
                     isApplyingWallpaper = false
                     feedbackMessage = if (ok) {
-                        "Image statique appliquée à l'accueil et au verrouillage. Material You actualisera ses couleurs automatiquement."
+                        "Image statique régénérée (${staticColors.sourceLabelFr}) appliquée à l'accueil et au verrouillage. Material You actualisera ses couleurs automatiquement."
                     } else {
                         "Le système a refusé la mise à jour du fond d'écran statique."
                     }
@@ -632,13 +661,13 @@ fun ColorsAndIconSection(
             },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("apply_static_both_button")
         ) {
             Icon(imageVector = Icons.Rounded.Wallpaper, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Accueil et verrouillage", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Accueil et verrouillage", color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
         }
     }
 
@@ -852,33 +881,65 @@ private fun LockScreenPalettePreview(
     primaryArgb: Int,
     secondaryArgb: Int,
     tertiaryArgb: Int,
+    isDark: Boolean,
+    sourceLabel: String,
     modifier: Modifier = Modifier
 ) {
+    val opaque = 0xFF000000.toInt()
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(18.dp))
-            .semantics { contentDescription = "Aperçu de l'écran de verrouillage avec les couleurs choisies" }
+            .semantics { contentDescription = "Aperçu de l'écran de verrouillage : $sourceLabel" }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val top = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, 0.72f) or 0xFF000000.toInt())
-            val mid = Color(primaryArgb or 0xFF000000.toInt())
-            val bot = Color(secondaryArgb or 0xFF000000.toInt())
+            val top = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, if (isDark) 0.42f else 0.72f) or opaque)
+            val mid = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, if (isDark) 0.76f else 1f) or opaque)
+            val bot = Color(WallpaperPaletteResolver.scaleBrightness(secondaryArgb, if (isDark) 0.60f else 1f) or opaque)
             drawRect(
                 brush = Brush.verticalGradient(listOf(top, mid, bot))
             )
-            drawCircle(
-                color = Color(tertiaryArgb).copy(alpha = 0.45f),
-                radius = w * 0.34f,
-                center = Offset(w * 0.72f, h * 0.32f)
-            )
-            drawCircle(
-                color = Color(WallpaperPaletteResolver.blendRgb(tertiaryArgb, AndroidColor.WHITE, 0.30f)),
-                radius = w * 0.09f,
-                center = Offset(w * 0.72f, h * 0.32f)
-            )
+            if (isDark) {
+                // Étoiles subtiles + fin croissant lunaire (aucun soleil jaune sur palette sombre)
+                drawCircle(color = Color.White.copy(alpha = 0.55f), radius = 1.6f, center = Offset(w * 0.18f, h * 0.26f))
+                drawCircle(color = Color.White.copy(alpha = 0.45f), radius = 1.2f, center = Offset(w * 0.34f, h * 0.16f))
+                drawCircle(color = Color.White.copy(alpha = 0.60f), radius = 1.5f, center = Offset(w * 0.56f, h * 0.22f))
+                drawCircle(color = Color.White.copy(alpha = 0.40f), radius = 1.3f, center = Offset(w * 0.86f, h * 0.18f))
+                drawCircle(
+                    color = Color(tertiaryArgb).copy(alpha = 0.32f),
+                    radius = w * 0.22f,
+                    center = Offset(w * 0.74f, h * 0.34f)
+                )
+                val moonCenter = Offset(w * 0.74f, h * 0.34f)
+                val moonR = w * 0.082f
+                drawCircle(
+                    color = Color(WallpaperPaletteResolver.blendRgb(tertiaryArgb, 0xFFEAF1FF.toInt(), 0.48f)),
+                    radius = moonR,
+                    center = moonCenter
+                )
+                drawCircle(
+                    color = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, 0.58f) or opaque),
+                    radius = moonR * 0.85f,
+                    center = Offset(moonCenter.x - moonR * 0.34f, moonCenter.y - moonR * 0.14f)
+                )
+            } else {
+                drawCircle(
+                    color = Color(tertiaryArgb).copy(alpha = 0.40f),
+                    radius = w * 0.32f,
+                    center = Offset(w * 0.72f, h * 0.32f)
+                )
+                drawCircle(
+                    color = Color(WallpaperPaletteResolver.blendRgb(tertiaryArgb, AndroidColor.WHITE, 0.25f)),
+                    radius = w * 0.08f,
+                    center = Offset(w * 0.72f, h * 0.32f)
+                )
+                val cloudCol = Color(WallpaperPaletteResolver.blendRgb(secondaryArgb, AndroidColor.WHITE, 0.42f)).copy(alpha = 0.48f)
+                drawCircle(cloudCol, radius = w * 0.09f, center = Offset(w * 0.34f, h * 0.52f))
+                drawCircle(cloudCol, radius = w * 0.11f, center = Offset(w * 0.46f, h * 0.49f))
+                drawCircle(cloudCol, radius = w * 0.08f, center = Offset(w * 0.57f, h * 0.53f))
+            }
             val hill = Path().apply {
                 moveTo(0f, h * 0.76f)
                 cubicTo(w * 0.30f, h * 0.68f, w * 0.64f, h * 0.86f, w, h * 0.72f)
@@ -888,14 +949,14 @@ private fun LockScreenPalettePreview(
             }
             drawPath(
                 hill,
-                color = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, 0.34f) or 0xFF000000.toInt())
+                color = Color(WallpaperPaletteResolver.scaleBrightness(primaryArgb, if (isDark) 0.20f else 0.34f) or opaque)
             )
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 14.dp)
+                .padding(top = 14.dp, start = 8.dp, end = 8.dp)
         ) {
             Text(
                 text = "09:41",
@@ -906,7 +967,23 @@ private fun LockScreenPalettePreview(
             Text(
                 text = "Verrouillage",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f)
+                color = Color.White.copy(alpha = 0.88f)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = sourceLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

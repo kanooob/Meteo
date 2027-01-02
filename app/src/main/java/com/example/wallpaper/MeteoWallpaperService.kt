@@ -306,6 +306,7 @@ class MeteoWallpaperService : WallpaperService() {
                 demoPhase = activeDemoMoonPhase,
                 epochMillis = now,
                 latitude = activeCityLatitude,
+                longitude = activeCityLongitude,
                 zoneId = cityZone
             )
             val demoMm = activeDemoPrecipitationMmH

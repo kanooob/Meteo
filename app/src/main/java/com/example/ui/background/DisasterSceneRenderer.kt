@@ -859,38 +859,60 @@ class DisasterSceneRenderer(
         val farAmp2 = height * AtmosphericSceneDrawer.FAR_AMP2 * when { isMountain -> 1.55f; isCoastal -> 0.35f; else -> 1.0f }
         val farBaseY = height * AtmosphericSceneDrawer.FAR_RIDGE_Y
 
-        val speed = 0.28f + severity * 0.20f
-        val startT = 0.14f
-        val endT = 0.78f
-        val ridgePhase = 0.35f
+        val speed = 0.30f + severity * 0.22f
+        val startT = 0.12f
+        val endT = 0.80f
+        val ridgePhase = 0.6f
 
-        // 1. Coulée enneigée épousant la ligne de crête existante (clipsée sous la crête)
+        // 1. Coulée enneigée épousant la crête réelle lointaine (phase = 0.6f) avec sous-couche ombrée pour le contraste
         path.reset()
-        val steps = 20
+        val steps = 24
         val startX = width * startT
         val startY = AtmosphericSceneDrawer.sampleRidgeY(startT, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
+        val flowProgress = (time * speed) % 1f
+        val headU = (0.35f + 0.65f * kotlin.math.sin(flowProgress * PI.toFloat() * 0.5f)).coerceIn(0.35f, 1f)
+        val slabEndT = startT + (endT - startT) * headU
+
         path.moveTo(startX, startY)
         for (s in 1..steps) {
             val u = s / steps.toFloat()
-            val t = startT + (endT - startT) * u
+            val t = startT + (slabEndT - startT) * u
             val cx = width * t
             val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
-            val descendY = ridgeY + (height * 0.96f - ridgeY) * (u * u * 0.85f)
+            val descendY = ridgeY + (height * 0.96f - ridgeY) * (u * u * 0.88f)
             path.lineTo(cx, descendY)
         }
-        path.lineTo(width * (endT + 0.08f), height + 4f)
+        path.lineTo(width * (slabEndT + 0.08f), height + 4f)
         path.lineTo(width * (startT - 0.04f), height + 4f)
         path.close()
 
-        val crestCol = if (isNight) 0xFFADC5DE.toInt() else 0xFFFFFFFF.toInt()
-        val baseCol = if (isNight) 0xFF5D7898.toInt() else 0xFFD9E8F6.toInt()
+        // Ombre bleutée sous le front de coulée pour rester parfaitement lisible sur ciel clair ou enneigé
+        val shadowCol = if (isNight) 0xFF0A1424.toInt() else 0xFF284260.toInt()
+        fillPaint.resetFill()
+        fillPaint.shader = LinearGradient(
+            startX, startY - 6f, width * slabEndT, height * 0.96f,
+            intArrayOf(
+                NativeSceneRenderer.applyAlpha(shadowCol, (0.48f + severity * 0.24f) * alpha),
+                NativeSceneRenderer.applyAlpha(shadowCol, (0.32f + severity * 0.20f) * alpha),
+                NativeSceneRenderer.applyAlpha(shadowCol, 0f)
+            ),
+            floatArrayOf(0f, 0.78f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        canvas.translate(0f, height * 0.012f)
+        canvas.drawPath(path, fillPaint)
+        canvas.restore()
+
+        val crestCol = if (isNight) 0xFFD0E3F6.toInt() else 0xFFFFFFFF.toInt()
+        val baseCol = if (isNight) 0xFF6B89AC.toInt() else 0xFFCFE0F0.toInt()
         fillPaint.resetFill()
         fillPaint.shader = LinearGradient(
             startX, startY, width * endT, height * 0.96f,
             intArrayOf(
-                NativeSceneRenderer.applyAlpha(crestCol, (0.68f + severity * 0.22f) * alpha),
-                NativeSceneRenderer.applyAlpha(baseCol, (0.42f + severity * 0.24f) * alpha),
-                NativeSceneRenderer.applyAlpha(baseCol, 0f)
+                NativeSceneRenderer.applyAlpha(crestCol, (0.86f + severity * 0.12f) * alpha),
+                NativeSceneRenderer.applyAlpha(baseCol, (0.64f + severity * 0.24f) * alpha),
+                NativeSceneRenderer.applyAlpha(baseCol, 0.12f * alpha)
             ),
             floatArrayOf(0f, 0.72f, 1f),
             Shader.TileMode.CLAMP
@@ -898,24 +920,37 @@ class DisasterSceneRenderer(
         canvas.drawPath(path, fillPaint)
         fillPaint.resetFill()
 
-        // 2. Nuage de poudreuse épais dévalant le versant existant (8 volutes multicouches)
-        val cloudRgb = if (isNight) 0xFFD2E3F4.toInt() else 0xFFF7FBFF.toInt()
-        val windBias = engine.windDirX * engine.windStretchFactor * width * 0.05f
-        val puffCount = 9
+        // 2. Nuage de poudreuse épais dévalant le versant existant (12 volutes contrastées)
+        val cloudShadowRgb = if (isNight) 0xFF3E5978.toInt() else 0xFF6B86A3.toInt()
+        val cloudRgb = if (isNight) 0xFFE2EFFB.toInt() else 0xFFFFFFFF.toInt()
+        val windBias = engine.windDirX * engine.windStretchFactor * width * 0.055f
+        val puffCount = 12
         for (i in 0 until puffCount) {
-            val u = ((time * speed * (0.90f + (i % 3) * 0.09f) + i * (1f / puffCount)) % 1f)
-            val fadeIn = (u / 0.14f).coerceIn(0f, 1f)
-            val fadeOut = ((1f - u) / 0.22f).coerceIn(0f, 1f)
-            val puffAlpha = fadeIn * fadeOut * (0.42f + severity * 0.30f) * alpha
+            val u = ((time * speed * (0.92f + (i % 3) * 0.10f) + i * (1f / puffCount)) % 1f)
+            val fadeIn = (u / 0.12f).coerceIn(0f, 1f)
+            val fadeOut = ((1f - u) / 0.20f).coerceIn(0f, 1f)
+            val puffAlpha = fadeIn * fadeOut * (0.62f + severity * 0.30f) * alpha
             if (puffAlpha <= 0.004f) continue
 
             val t = startT + (endT - startT) * u
             val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
-            val flowY = ridgeY + (height * 0.95f - ridgeY) * (u * (0.62f + 0.38f * u))
-            val cx = width * t + windBias * u + sin(time * 1.4f + i * 2.1f) * width * 0.015f
-            val cy = flowY - height * (0.016f + (i % 2) * 0.020f) * sin(u * PI.toFloat())
-            val rx = width * (0.075f + u * 0.135f + severity * 0.025f)
-            val ry = rx * (0.66f + (i % 2) * 0.16f)
+            val flowY = ridgeY + (height * 0.94f - ridgeY) * (u * (0.58f + 0.42f * u))
+            val cx = width * t + windBias * u + sin(time * 1.6f + i * 2.1f) * width * 0.016f
+            val cy = flowY - height * (0.018f + (i % 2) * 0.022f) * sin(u * PI.toFloat())
+            val rx = width * (0.085f + u * 0.155f + severity * 0.032f)
+            val ry = rx * (0.64f + (i % 2) * 0.16f)
+            // Halo d'ombre sous chaque volute pour éviter qu'elle ne se fonde dans la neige
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = cx,
+                cy = cy + ry * 0.22f,
+                radiusX = rx * 1.04f,
+                radiusY = ry * 0.92f,
+                colorRgb = cloudShadowRgb,
+                alpha = puffAlpha * 0.55f
+            )
             atmosphericTextures.drawTintedPuff(
                 canvas = canvas,
                 paint = puffPaint,
@@ -929,21 +964,58 @@ class DisasterSceneRenderer(
             )
         }
 
-        // 3. Embruns de poudreuse (spindrift) soulevés le long de la coulée
-        val sprayCount = (18 + severity * 18).toInt().coerceIn(12, 36)
-        val sprayRgb = if (isNight) 0xFFE2EFFA.toInt() else 0xFFFFFFFF.toInt()
+        // 2b. Panache de poudreuse persistant au pied de la colline
+        val footY = height * 0.91f
+        for (i in 0 until 5) {
+            val drift = ((time * 0.18f + i * 0.21f) % 1f)
+            val fx = width * (0.48f + i * 0.10f) + sin(time * 0.8f + i * 1.7f) * width * 0.025f
+            val fy = footY + (i % 2) * height * 0.018f
+            val frx = width * (0.14f + severity * 0.04f + drift * 0.05f)
+            val fry = frx * 0.42f
+            val fa = (0.36f + severity * 0.28f) * sin(drift * PI.toFloat()).coerceIn(0.25f, 1f) * alpha
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = fx,
+                cy = fy + fry * 0.18f,
+                radiusX = frx,
+                radiusY = fry * 0.85f,
+                colorRgb = cloudShadowRgb,
+                alpha = fa * 0.45f
+            )
+            atmosphericTextures.drawTintedPuff(
+                canvas = canvas,
+                paint = puffPaint,
+                dst = rect,
+                cx = fx,
+                cy = fy,
+                radiusX = frx,
+                radiusY = fry,
+                colorRgb = cloudRgb,
+                alpha = fa
+            )
+        }
+
+        // 3. Embruns de poudreuse et blocs de neige projetés le long de la coulée
+        val sprayCount = (28 + severity * 26).toInt().coerceIn(22, 54)
+        val sprayRgb = if (isNight) 0xFFEAF4FF.toInt() else 0xFFFFFFFF.toInt()
         fillPaint.resetFill()
         for (i in 0 until sprayCount) {
-            val p = ((time * (0.44f + (i % 5) * 0.09f) + i * 0.173f) % 1f)
+            val p = ((time * (0.46f + (i % 5) * 0.09f) + i * 0.173f) % 1f)
             val fade = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-            val a = fade * (0.42f + severity * 0.35f) * alpha
+            val a = fade * (0.58f + severity * 0.34f) * alpha
             if (a <= 0.005f) continue
             val t = startT + (endT - startT + (i % 3) * 0.04f) * p
             val ridgeY = AtmosphericSceneDrawer.sampleRidgeY(t, farBaseY, farAmp1, farAmp2, ridgePhase, relief)
             val sx = width * t + windBias * p
-            val sy = ridgeY + (height * 0.96f - ridgeY) * (p * (0.58f + (i % 3) * 0.16f)) -
-                sin(p * PI.toFloat() * 1.4f + i) * height * 0.05f
-            val r = (1.6f + (i % 4) * 0.95f) * (0.85f + severity * 0.35f)
+            val sy = ridgeY + (height * 0.96f - ridgeY) * (p * (0.55f + (i % 3) * 0.16f)) -
+                sin(p * PI.toFloat() * 1.4f + i) * height * 0.055f
+            val r = (2.0f + (i % 4) * 1.15f) * (0.90f + severity * 0.38f)
+            if (i % 5 == 0) {
+                fillPaint.color = NativeSceneRenderer.applyAlpha(cloudShadowRgb, a * 0.72f)
+                canvas.drawCircle(sx + 1f, sy + 1.5f, r * 1.25f, fillPaint)
+            }
             fillPaint.color = NativeSceneRenderer.applyAlpha(sprayRgb, a)
             canvas.drawCircle(sx, sy, r, fillPaint)
         }

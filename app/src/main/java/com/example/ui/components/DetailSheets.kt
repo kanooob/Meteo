@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -159,6 +160,7 @@ fun MetricDetailSheet(
                 MetricDetailType.UV -> UvDetailContent(snapshot)
                 MetricDetailType.PRECIPITATION -> PrecipitationDetailContent(snapshot)
                 MetricDetailType.SUN_MOON -> SunMoonDetailContent(snapshot, moonInfo, nowEpochMillis)
+                MetricDetailType.MOON -> MoonDetailContent(snapshot, moonInfo, nowEpochMillis)
                 MetricDetailType.AIR_QUALITY -> AirQualityDetailContent(snapshot)
                 MetricDetailType.HOURLY -> HourlyDetailContent(snapshot, tempUnit, windUnit)
                 MetricDetailType.DAILY -> DailyDetailContent(snapshot, tempUnit, windUnit)
@@ -175,6 +177,7 @@ private fun MetricDetailType.icon(): ImageVector = when (this) {
     MetricDetailType.UV -> Icons.Rounded.WbSunny
     MetricDetailType.PRECIPITATION -> Icons.Rounded.WaterDrop
     MetricDetailType.SUN_MOON -> Icons.Rounded.WbTwilight
+    MetricDetailType.MOON -> Icons.Rounded.Bedtime
     MetricDetailType.AIR_QUALITY -> Icons.Rounded.Grain
     MetricDetailType.HOURLY -> Icons.Rounded.Schedule
     MetricDetailType.DAILY -> Icons.Rounded.CalendarMonth
@@ -317,7 +320,7 @@ private fun HumidityDetailContent(snapshot: WeatherSnapshot, tempUnit: Temperatu
     val dewLabel = dewPoint?.let { WeatherFormatter.formatTemp(it, tempUnit, includeUnit = true) } ?: "—"
 
     MetricHeroValue(
-        primary = "${current.relativeHumidity} %",
+        primary = "${current.relativeHumidity}\u00A0%",
         secondary = "${WmoWeather.humidityComfortLabel(current.relativeHumidity)} • Point de rosée $dewLabel"
     )
     Spacer(modifier = Modifier.height(10.dp))
@@ -336,7 +339,7 @@ private fun HumidityDetailContent(snapshot: WeatherSnapshot, tempUnit: Temperatu
             labels = snapshot.hourly.take(24).map { WeatherFormatter.formatHourLabel(it.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds) },
             lineColor = TempCool,
             fillTopColor = RainAccent.copy(alpha = 0.25f),
-            unitFormatter = { "${it.roundToInt()} %" },
+            unitFormatter = { "${it.roundToInt()}\u00A0%" },
             contentDesc = "Courbe d'humidité sur les 24 prochaines heures"
         )
     }
@@ -414,7 +417,7 @@ private fun PrecipitationDetailContent(snapshot: WeatherSnapshot) {
 
     MetricHeroValue(
         primary = WeatherFormatter.formatPrecipitationMm(summary.totalMm24h),
-        secondary = "Cumul sur 24 heures • Probabilité maximale ${summary.maxProbabilityPercent} %"
+        secondary = "Cumul sur 24 heures • Probabilité maximale ${summary.maxProbabilityPercent}\u00A0%"
     )
     Spacer(modifier = Modifier.height(10.dp))
     ExplanationCard(
@@ -437,7 +440,7 @@ private fun PrecipitationDetailContent(snapshot: WeatherSnapshot) {
         rows = next24.map { h ->
             Triple(
                 WeatherFormatter.formatHourLabel(h.timeIso, snapshot.timezone, snapshot.utcOffsetSeconds),
-                "${h.precipitationProbability} %",
+                "${h.precipitationProbability}\u00A0%",
                 WeatherFormatter.formatPrecipitationMm(h.precipitationMm)
             )
         }
@@ -451,6 +454,7 @@ private fun SunMoonDetailContent(
     nowEpochMillis: Long
 ) {
     val sun = snapshot.sunStatus(nowEpochMillis)
+    val cityZone = com.example.model.SunCalculator.resolveZoneId(snapshot.timezone, snapshot.utcOffsetSeconds)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -470,7 +474,7 @@ private fun SunMoonDetailContent(
                 color = Color.White
             )
             Text(
-                text = "${moonInfo.illuminationPercent} % éclairée • Âge ${moonInfo.formatAgeDays()}",
+                text = "${moonInfo.illuminationPercent}\u00A0% éclairée • Âge ${moonInfo.formatAgeDays()}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondaryWhite
             )
@@ -498,6 +502,74 @@ private fun SunMoonDetailContent(
                 KeyValueLine("Prochain lever", sun.nextSunriseLabel)
             }
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            KeyValueLine("Lever de la lune", moonInfo.formatMoonrise(cityZone))
+            KeyValueLine("Coucher de la lune", moonInfo.formatMoonset(cityZone))
+            KeyValueLine("Position actuelle", moonInfo.horizonStatusFr)
+            KeyValueLine("Prochaine pleine lune", moonInfo.formatNextFullMoon())
+            KeyValueLine("Prochaine nouvelle lune", moonInfo.formatNextNewMoon())
+            KeyValueLine("Fuseau de la ville", "${sun.cityLocalTimeLabel} (${sun.timezoneOffsetLabel})")
+        }
+    }
+}
+
+@Composable
+private fun MoonDetailContent(
+    snapshot: WeatherSnapshot,
+    moonInfo: MoonInfo,
+    nowEpochMillis: Long
+) {
+    val sun = snapshot.sunStatus(nowEpochMillis)
+    val cityZone = com.example.model.SunCalculator.resolveZoneId(snapshot.timezone, snapshot.utcOffsetSeconds)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        MiniMoonPhaseDisc(
+            moonInfo = moonInfo,
+            modifier = Modifier
+                .size(80.dp)
+                .semantics { contentDescription = "Phase de la lune : ${moonInfo.phase.labelFr}" }
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = moonInfo.phase.labelFr + if (moonInfo.isDemo) " (Démo)" else "",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Text(
+                text = "${moonInfo.illuminationPercent}\u00A0% éclairée • Âge ${moonInfo.formatAgeDays()}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondaryWhite
+            )
+            Text(
+                text = moonInfo.horizonStatusFr,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (moonInfo.isAboveHorizon) Color(0xFFD6E6FF) else TextTertiaryWhite
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+    ExplanationCard(
+        moonInfo.skyEffectDescriptionFr +
+            if (moonInfo.isDemo) " En mode démo, seule la phase affichée est simulée : les heures de lever, de coucher et la hauteur dans le ciel restent calculées pour la ville réelle." else ""
+    )
+
+    Spacer(modifier = Modifier.height(14.dp))
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.06f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
+            KeyValueLine("Lever de la lune", moonInfo.formatMoonrise(cityZone))
+            KeyValueLine("Coucher de la lune", moonInfo.formatMoonset(cityZone))
+            KeyValueLine("Azimut actuel", "${moonInfo.azimuthDeg.roundToInt()}° (${WmoWeather.windDirectionLabel(moonInfo.azimuthDeg)})")
+            KeyValueLine("Hauteur sur l'horizon", "${moonInfo.altitudeDeg.roundToInt()}°")
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            KeyValueLine("Orientation", if (moonInfo.isSouthernHemisphere) "Hémisphère sud" else "Hémisphère nord")
             KeyValueLine("Prochaine pleine lune", moonInfo.formatNextFullMoon())
             KeyValueLine("Prochaine nouvelle lune", moonInfo.formatNextNewMoon())
             KeyValueLine("Fuseau de la ville", "${sun.cityLocalTimeLabel} (${sun.timezoneOffsetLabel})")
@@ -647,11 +719,11 @@ private fun DailyDetailContent(
                 color = Color.White,
                 modifier = Modifier.width(86.dp)
             )
-            WeatherVectorIcon(weatherCode = d.weatherCode, isDay = true, size = 26.dp)
+            WeatherVectorIcon(weatherCode = effectiveDailyWeatherCode(d), isDay = true, size = 26.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Pluie ${d.precipitationProbabilityMax}% • UV ${d.uvIndexMax.roundToInt()}",
+                    text = "Pluie ${d.precipitationProbabilityMax}\u00A0% • UV ${d.uvIndexMax.roundToInt()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryWhite
                 )

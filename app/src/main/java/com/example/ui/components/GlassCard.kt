@@ -35,7 +35,7 @@ fun GlassCard(
 ) {
     val cardPalette = LocalMeteoCardPalette.current
     val resolvedSurface = if (cardPalette != null && containerColor == GlassWhiteSurface) {
-        Color(cardPalette.cardSurfaceArgb(baseAlpha = 0.50f))
+        Color(cardPalette.cardSurfaceArgb(baseAlpha = 0.78f))
     } else {
         containerColor
     }

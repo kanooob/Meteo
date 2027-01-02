@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -104,6 +107,7 @@ import com.example.model.HolidayCalendar
 import com.example.model.NightHoldResolver
 import com.example.model.WallpaperColorSource
 import com.example.ui.components.LocalMeteoCardPalette
+import com.example.ui.screens.settings.countActiveDemoOverrides
 import com.example.wallpaper.SystemPaletteExtractor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,6 +125,7 @@ fun WeatherDashboardScreen(
     onAlertClick: (WeatherAlert) -> Unit,
     onMetricClick: (MetricDetailType) -> Unit = {},
     onDisableDemo: () -> Unit = {},
+    onResetAllDemo: () -> Unit = {},
     onDismissUnreachableSources: (Collection<com.example.model.AlertSource>) -> Unit = {},
     onClosePreviewCity: () -> Unit = {},
     onSavePreviewCity: () -> Unit = {}
@@ -174,6 +179,7 @@ fun WeatherDashboardScreen(
             demoPhase = uiState.preferences.demoMoonPhase,
             epochMillis = nowEpochMillis,
             latitude = uiState.activeCity.latitude,
+            longitude = uiState.activeCity.longitude,
             zoneId = zone
         )
         val demoVariant = uiState.preferences.demoWeatherVariant
@@ -388,6 +394,106 @@ fun WeatherDashboardScreen(
                 onSettingsClick = onSettingsClick
             )
 
+            // Bandeau DÉMO toujours visible tant qu'une simulation est active, avec retour au réel en un appui
+            val activeDemoCount = remember(uiState.preferences, uiState.wallpaperPreferences) {
+                countActiveDemoOverrides(uiState.preferences, uiState.wallpaperPreferences)
+            }
+            AnimatedVisibility(
+                visible = activeDemoCount > 0,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val demoDetails = remember(
+                    uiState.preferences.demoDisaster,
+                    uiState.preferences.demoWeatherVariant,
+                    uiState.preferences.demoPrecipitationMmH,
+                    uiState.preferences.demoForceNight,
+                    uiState.preferences.demoMoonPhase,
+                    uiState.preferences.demoPhenomena,
+                    uiState.wallpaperPreferences.demoFestiveEvent
+                ) {
+                    buildList {
+                        uiState.preferences.demoDisaster?.let { add(it.phenomenon.shortLabelFr) }
+                        uiState.preferences.demoWeatherVariant?.let { add(it.labelFr) }
+                        uiState.preferences.demoPrecipitationMmH?.let { mm ->
+                            add(String.format(java.util.Locale.FRANCE, "%.1f mm/h", mm))
+                        }
+                        if (uiState.preferences.demoForceNight) add("Nuit")
+                        uiState.preferences.demoMoonPhase?.let { add(it.labelFr) }
+                        if (uiState.preferences.demoPhenomena.isNotEmpty()) {
+                            add("${uiState.preferences.demoPhenomena.size} effet${if (uiState.preferences.demoPhenomena.size > 1) "s" else ""}")
+                        }
+                        uiState.wallpaperPreferences.demoFestiveEvent?.let { add(it.labelFr) }
+                    }.joinToString(" · ")
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF3E2D12).copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, Color(0xFFFFD86B).copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("active_demo_banner")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = "Mode démo actif",
+                            tint = Color(0xFFFFD86B),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "DÉMO active · aperçu local",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFE59E),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (demoDetails.isNotEmpty()) {
+                                Text(
+                                    text = demoDetails,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Button(
+                            onClick = onResetAllDemo,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFFD86B),
+                                contentColor = Color(0xFF1F1606)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("dashboard_exit_demo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Réel",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Bannière informative (GPS refusé, erreur réseau discrète, etc.)
             AnimatedVisibility(
                 visible = uiState.bannerMessage != null,
@@ -490,6 +596,7 @@ fun WeatherDashboardScreen(
                         demoVariant = uiState.preferences.demoWeatherVariant,
                         demoMoonPhase = uiState.preferences.demoMoonPhase,
                         demoForceNight = uiState.preferences.demoForceNight,
+                        hasAnyDemoActive = activeDemoCount > 0,
                         dismissedUnreachableSources = uiState.dismissedUnreachableSources,
                         onDismissUnreachableSources = onDismissUnreachableSources,
                         onAlertClick = onAlertClick,
@@ -516,6 +623,7 @@ fun WeatherDashboardScreen(
                             demoVariant = uiState.preferences.demoWeatherVariant,
                             demoMoonPhase = uiState.preferences.demoMoonPhase,
                             demoForceNight = uiState.preferences.demoForceNight,
+                            hasAnyDemoActive = activeDemoCount > 0,
                             dismissedUnreachableSources = uiState.dismissedUnreachableSources,
                             onDismissUnreachableSources = onDismissUnreachableSources,
                             onAlertClick = onAlertClick,
@@ -637,6 +745,7 @@ private fun CityWeatherPage(
     demoVariant: WeatherVariant?,
     demoMoonPhase: com.example.model.MoonPhase?,
     demoForceNight: Boolean,
+    hasAnyDemoActive: Boolean,
     dismissedUnreachableSources: Set<com.example.model.AlertSource>,
     onDismissUnreachableSources: (Collection<com.example.model.AlertSource>) -> Unit,
     onAlertClick: (WeatherAlert) -> Unit,
@@ -649,6 +758,14 @@ private fun CityWeatherPage(
     val visibleUnreachableEnum = remember(cityState.alertsCache, dismissedUnreachableSources, allUnreachable) {
         val raw = cityState.alertsCache?.unreachableSources.orEmpty()
         if (allUnreachable) raw else raw.filterNot { it in dismissedUnreachableSources }
+    }
+    // Signalement sobre une seule fois pour les sources secondaires (ex. ReliefWeb) ;
+    // l'état détaillé reste visible dans Réglages > Alertes.
+    LaunchedEffect(visibleUnreachableEnum, allUnreachable) {
+        if (!allUnreachable && visibleUnreachableEnum.isNotEmpty()) {
+            delay(7_000L)
+            onDismissUnreachableSources(visibleUnreachableEnum)
+        }
     }
     val unreachableSources = remember(visibleUnreachableEnum, snapshot, allUnreachable) {
         buildList {
@@ -682,6 +799,7 @@ private fun CityWeatherPage(
                     nowEpochMillis = nowEpochMillis,
                     demoVariant = demoVariant,
                     demoForceNight = demoForceNight,
+                    hasAnyDemoActive = hasAnyDemoActive,
                     onClick = if (snapshot != null) {
                         { onMetricClick(MetricDetailType.TEMPERATURE) }
                     } else {
@@ -777,10 +895,11 @@ private fun CityWeatherPage(
                         )
                     }
                     item(key = "details_${cityState.city.id}") {
-                        val moon = remember(snapshot, cityState.city.latitude, demoMoonPhase, nowEpochMillis / 60_000L) {
+                        val moon = remember(snapshot, cityState.city.latitude, cityState.city.longitude, demoMoonPhase, nowEpochMillis / 60_000L) {
                             snapshot.moonInfo(
                                 nowEpochMillis = nowEpochMillis,
                                 latitude = cityState.city.latitude,
+                                longitude = cityState.city.longitude,
                                 demoMoonPhase = demoMoonPhase
                             )
                         }
@@ -886,6 +1005,7 @@ private fun HeroHeader(
     nowEpochMillis: Long,
     demoVariant: WeatherVariant?,
     demoForceNight: Boolean,
+    hasAnyDemoActive: Boolean,
     onClick: (() -> Unit)? = null
 ) {
     val textShadow = Shadow(
@@ -1041,7 +1161,7 @@ private fun HeroHeader(
                     ),
                     color = Color.White
                 )
-                if (demoVariant != null) {
+                if (demoVariant != null || hasAnyDemoActive) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.demo_badge_label),
@@ -1049,7 +1169,7 @@ private fun HeroHeader(
                         color = Color(0xFFFFD86B),
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.40f))
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
